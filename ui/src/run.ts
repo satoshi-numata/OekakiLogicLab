@@ -1,0 +1,251 @@
+// The page-side controller of one reasoning run. The execution Worker owns the authoritative session; this keeps a
+// display copy (trace header + accepted steps) so that a Worker terminated by the watchdog or by Stop still leaves a
+// complete record. Plugin versions are resolved once at start and pinned for the whole run.
+import type { Database } from './db';
+import { ExecutionError, WatchdogError, WorkerStoppedError, type ExecutionClient, type TryResult } from './dotnet';
+import { boardAt, initialRows, newId, now, puzzleBody } from './model';
+import type { PluginRef, PluginStatistics, PuzzleRecord, RunRecord, RunStatus, Settings, Termination, Trace } from './types';
+
+export type Phase = 'idle' | 'starting' | 'ready' | 'running' | 'paused' | 'done';
+
+export interface RunState {
+  puzzle: PuzzleRecord | null;
+  /** Custom start board (manual edit or branch). null: the puzzle's initial cells. */
+  startRows: string[] | null;
+  phase: Phase;
+  busy: boolean;
+  trace: Trace | null;
+  statistics: PluginStatistics[];
+  computeMs: number | null;
+  error: string | null;
+  savedRunId: string | null;
+  preview: (TryResult & { pluginId: string }) | null;
+}
+
+const CHUNK_STEPS = 50;
+const CHUNK_BUDGET_MS = 100;
+const STOP_GRACE_MS = 600;
+
+const terminal = (status: RunStatus | undefined) => status !== undefined && status !== 'RUNNING';
+
+function localTermination(status: RunStatus, code: string, message: string): Termination {
+  return { status, code, message, pluginId: null, deductionIndex: null, exceptionType: null, cell: null, lines: [], puzzleIssues: [] };
+}
+
+export class RunController {
+  state: RunState = {
+    puzzle: null, startRows: null, phase: 'idle', busy: false, trace: null, statistics: [], computeMs: null,
+    error: null, savedRunId: null, preview: null,
+  };
+  private listeners = new Set<() => void>();
+  private pauseRequested = false;
+  private stopRequested = false;
+
+  constructor(private readonly db: Database, private readonly exec: ExecutionClient, private readonly settings: () => Settings) {}
+
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private set(update: Partial<RunState>) {
+    this.state = { ...this.state, ...update };
+    for (const l of this.listeners) l();
+  }
+
+  get active() {
+    return this.state.trace !== null && !terminal(this.state.trace.status);
+  }
+
+  /** Rows the run starts from (before any step). */
+  startBoard(): string[] | null {
+    const { puzzle, startRows } = this.state;
+    if (!puzzle) return null;
+    return startRows ?? initialRows(puzzle);
+  }
+
+  currentBoard(): string[] | null {
+    const { trace } = this.state;
+    return trace ? boardAt(trace, trace.steps.length) : this.startBoard();
+  }
+
+  setPuzzle(puzzle: PuzzleRecord | null) {
+    this.set({ puzzle, startRows: null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
+  }
+
+  /** Discards the session (the Worker session is replaced on the next start). */
+  reset(startRows: string[] | null = this.state.startRows) {
+    if (this.state.busy) return;
+    this.set({ startRows, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
+  }
+
+  private watchdog() {
+    return this.settings().watchdogMs;
+  }
+
+  private async resolveLineup(): Promise<{ refs: PluginRef[]; artifacts: { hash: string; image: Uint8Array; entryType: string }[] }> {
+    const refs: PluginRef[] = [];
+    const artifacts = [];
+    for (const entry of this.settings().lineup.filter(e => e.enabled)) {
+      const version = await this.db.get('pluginVersions', `${entry.pluginId}@${entry.version}`);
+      if (!version) throw new Error(`${entry.pluginId} の版 ${entry.version} が見つかりません。`);
+      const artifact = await this.db.get('artifacts', version.artifactHash);
+      if (!artifact) throw new Error(`${entry.pluginId} 版 ${entry.version} の成果物がありません。スタジオで再コンパイル（ハッシュ照合）してください。`);
+      refs.push({ pluginId: entry.pluginId, version: entry.version, artifactHash: version.artifactHash });
+      artifacts.push({ hash: artifact.hash, image: artifact.image, entryType: artifact.entryType });
+    }
+    return { refs, artifacts };
+  }
+
+  private async ensureSession(): Promise<boolean> {
+    if (this.active) return true;
+    if (this.state.trace) return false; // finished: Reset first
+    const puzzle = this.state.puzzle;
+    if (!puzzle) return false;
+    this.set({ phase: 'starting', busy: true, error: null, preview: null });
+    try {
+      const { refs, artifacts } = await this.resolveLineup();
+      await this.exec.ensureLoaded(artifacts, this.watchdog());
+      const trace = await this.exec.start({
+        puzzle: { schemaVersion: 1, ...puzzleBody(puzzle) },
+        startBoard: this.state.startRows,
+        plugins: refs,
+        limits: this.settings().limits,
+      }, this.watchdog());
+      this.set({ trace, phase: 'ready', busy: false, savedRunId: null, statistics: [], computeMs: 0 });
+      return true;
+    } catch (error) {
+      this.set({ phase: 'idle', busy: false, trace: null, error: error instanceof Error ? error.message : String(error) });
+      return false;
+    }
+  }
+
+  private async chunk(maxSteps: number): Promise<void> {
+    const trace = this.state.trace!;
+    const snapshot = await this.exec.step(maxSteps, CHUNK_BUDGET_MS, this.watchdog());
+    const next: Trace = {
+      ...trace, status: snapshot.status, termination: snapshot.termination, steps: [...trace.steps, ...snapshot.steps],
+    };
+    this.set({ trace: next, statistics: snapshot.statistics, computeMs: snapshot.computeMs, preview: null });
+  }
+
+  private async guarded(work: () => Promise<void>) {
+    this.set({ busy: true, error: null });
+    try {
+      await work();
+      if (this.stopRequested && this.active) await this.cancel();
+    } catch (error) {
+      this.handleFailure(error);
+    } finally {
+      this.pauseRequested = false;
+      this.stopRequested = false;
+      const status = this.state.trace?.status;
+      this.set({ busy: false, phase: terminal(status) ? 'done' : this.state.trace ? 'paused' : 'idle' });
+      if (terminal(status) && !this.state.savedRunId) await this.save();
+    }
+  }
+
+  private handleFailure(error: unknown) {
+    const trace = this.state.trace;
+    if (trace && !terminal(trace.status)) {
+      if (error instanceof WatchdogError) {
+        this.set({ trace: { ...trace, status: 'TIMEOUT', termination: localTermination('TIMEOUT', 'timeout.watchdog', error.message) } });
+        return;
+      }
+      if (error instanceof WorkerStoppedError) {
+        this.set({ trace: { ...trace, status: 'CANCELLED', termination: localTermination('CANCELLED', 'cancelled.terminated', '停止操作により実行 Worker を終了しました。') } });
+        return;
+      }
+    }
+    this.set({ error: error instanceof ExecutionError || error instanceof Error ? error.message : String(error) });
+  }
+
+  async step() {
+    if (this.state.busy) return;
+    if (!(await this.ensureSession())) return;
+    await this.guarded(() => this.chunk(1));
+  }
+
+  async run() {
+    if (this.state.busy) return;
+    if (!(await this.ensureSession())) return;
+    this.pauseRequested = false;
+    await this.guarded(async () => {
+      this.set({ phase: 'running' });
+      while (this.active && !this.pauseRequested && !this.stopRequested) {
+        await this.chunk(CHUNK_STEPS);
+        await new Promise(resolve => setTimeout(resolve, 0)); // let the page paint and accept Pause / Stop
+      }
+    });
+  }
+
+  pause() {
+    if (this.state.phase === 'running') this.pauseRequested = true;
+  }
+
+  /** Stop: between steps the engine records CANCELLED; a busy Worker (plugin not returning) is terminated. */
+  async stop() {
+    if (!this.active) return;
+    if (this.state.busy) {
+      // The run loop cancels at its next pause point. If the Worker is still inside a plugin after a grace
+      // period, it is terminated and the run is recorded as CANCELLED here.
+      this.stopRequested = true;
+      const generation = this.exec.worker.generation;
+      setTimeout(() => {
+        if (this.active && this.exec.worker.busy && this.exec.worker.generation === generation) {
+          this.exec.worker.restart(new WorkerStoppedError());
+        }
+      }, STOP_GRACE_MS);
+    } else {
+      await this.guarded(() => this.cancel());
+    }
+  }
+
+  private async cancel() {
+    const snapshot = await this.exec.cancel(this.watchdog());
+    const trace = this.state.trace!;
+    this.set({ trace: { ...trace, status: snapshot.status, termination: snapshot.termination }, statistics: snapshot.statistics, computeMs: snapshot.computeMs });
+  }
+
+  /** Previews one plugin on the current board without changing the run. */
+  async tryPlugin(pluginId: string) {
+    if (this.state.busy) return;
+    if (!(await this.ensureSession())) return;
+    const ref = this.state.trace!.plugins.find(p => p.pluginId === pluginId);
+    if (!ref?.artifactHash) {
+      this.set({ error: `${pluginId} はこの実行の並びに含まれていません。` });
+      return;
+    }
+    this.set({ busy: true, error: null });
+    try {
+      const result = await this.exec.try(ref.pluginId, ref.version, ref.artifactHash, this.watchdog());
+      this.set({ preview: { ...result, pluginId } });
+    } catch (error) {
+      // A stuck Try terminates the Worker; the run itself did not advance, but its session is gone.
+      if (error instanceof WatchdogError || error instanceof WorkerStoppedError) this.handleFailure(error);
+      else this.set({ error: error instanceof Error ? error.message : String(error) });
+    } finally {
+      const status = this.state.trace?.status;
+      this.set({ busy: false, phase: terminal(status) ? 'done' : this.state.phase });
+      if (terminal(status) && !this.state.savedRunId) await this.save();
+    }
+  }
+
+  clearPreview() {
+    this.set({ preview: null });
+  }
+
+  private async save() {
+    const { trace, puzzle, statistics, computeMs } = this.state;
+    if (!trace || !puzzle) return;
+    const record: RunRecord = {
+      id: newId('run'), puzzleId: puzzle.id, puzzleTitle: puzzle.title, createdAt: now(), trace, computeMs, statistics, note: '',
+    };
+    try {
+      await this.db.put('runs', record);
+      this.set({ savedRunId: record.id });
+    } catch (error) {
+      this.set({ error: '実行記録を保存できませんでした: ' + (error instanceof Error ? error.message : String(error)) });
+    }
+  }
+}

@@ -135,7 +135,7 @@ public static class Interchange
                 writer.WriteNull("initialBoard");
             }
             writer.WriteString("status", StatusName(trace.Status));
-            if (trace.Termination is { } termination) WriteTermination(writer, termination);
+            if (trace.Termination is { } termination) WriteTermination(writer, termination, "termination");
             else writer.WriteNull("termination");
             writer.WriteStartArray("steps");
             foreach (var step in trace.Steps) WriteStep(writer, step);
@@ -186,6 +186,45 @@ public static class Interchange
         if (initial is not null) Replay.Apply(initial, steps); // reject traces that cannot be replayed
         return trace;
     });
+
+    /// <summary>1 手の JSON（実行記録の steps の要素と同じ形）。</summary>
+    public static string SerializeStep(Step step)
+    {
+        ArgumentNullException.ThrowIfNull(step);
+        return Write(writer => WriteStep(writer, step));
+    }
+
+    /// <summary>終了理由の JSON（実行記録の termination と同じ形）。</summary>
+    public static string SerializeTermination(Termination termination)
+    {
+        ArgumentNullException.ThrowIfNull(termination);
+        return Write(writer => WriteTermination(writer, termination, null));
+    }
+
+    /// <summary>問題の構造上の不備の JSON 配列。</summary>
+    public static string SerializeIssues(IEnumerable<PuzzleIssue> issues)
+    {
+        ArgumentNullException.ThrowIfNull(issues);
+        return Write(writer =>
+        {
+            writer.WriteStartArray();
+            foreach (var issue in issues) WriteIssue(writer, issue);
+            writer.WriteEndArray();
+        });
+    }
+
+    /// <summary>行ごとの文字列（<c>#</c> / <c>x</c> / <c>.</c>）から盤面を読む。形式が違えば <see cref="InterchangeFormatException"/>。</summary>
+    public static Board ParseBoardRows(Puzzle puzzle, IEnumerable<string> rows)
+    {
+        try
+        {
+            return Board.Parse(puzzle, rows);
+        }
+        catch (Exception ex) when (ex is FormatException or PuzzleException)
+        {
+            throw Error("盤面を読めません: " + ex.Message, ex);
+        }
+    }
 
     // ---- Names ----------------------------------------------------------------------------
 
@@ -318,9 +357,10 @@ public static class Interchange
         writer.WriteEndObject();
     }
 
-    private static void WriteTermination(Utf8JsonWriter writer, Termination termination)
+    private static void WriteTermination(Utf8JsonWriter writer, Termination termination, string? name)
     {
-        writer.WriteStartObject("termination");
+        if (name is null) writer.WriteStartObject();
+        else writer.WriteStartObject(name);
         writer.WriteString("status", StatusName(termination.Status));
         writer.WriteString("code", termination.Code);
         writer.WriteString("message", termination.Message);
@@ -340,24 +380,26 @@ public static class Interchange
         foreach (var line in termination.Lines) WriteLine(writer, line);
         writer.WriteEndArray();
         writer.WriteStartArray("puzzleIssues");
-        foreach (var issue in termination.PuzzleIssues)
-        {
-            writer.WriteStartObject();
-            writer.WriteString("code", issue.Code);
-            writer.WriteString("message", issue.Message);
-            if (issue.Line is { } line)
-            {
-                writer.WritePropertyName("line");
-                WriteLine(writer, line);
-            }
-            if (issue.Cell is { } issueCell)
-            {
-                writer.WritePropertyName("cell");
-                WriteCell(writer, issueCell);
-            }
-            writer.WriteEndObject();
-        }
+        foreach (var issue in termination.PuzzleIssues) WriteIssue(writer, issue);
         writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteIssue(Utf8JsonWriter writer, PuzzleIssue issue)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("code", issue.Code);
+        writer.WriteString("message", issue.Message);
+        if (issue.Line is { } line)
+        {
+            writer.WritePropertyName("line");
+            WriteLine(writer, line);
+        }
+        if (issue.Cell is { } issueCell)
+        {
+            writer.WritePropertyName("cell");
+            WriteCell(writer, issueCell);
+        }
         writer.WriteEndObject();
     }
 

@@ -1,17 +1,22 @@
-using System.Reflection;
 using System.Runtime.InteropServices.JavaScript;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
-using Microsoft.CodeAnalysis.Recommendations;
 using Microsoft.CodeAnalysis.Formatting;
+using Microsoft.CodeAnalysis.Recommendations;
 using Microsoft.CodeAnalysis.Text;
+using OekakiLogic.Engine;
 
 namespace OekakiLogic.Runtime;
 
+/// <summary>
+/// Language services and compilation. Runs in the compiler Worker only; it never loads or executes plugin code,
+/// so a runaway plugin cannot take the editor down with it.
+/// </summary>
 [System.Runtime.Versioning.SupportedOSPlatform("browser")]
-public static partial class Compiler
+public static partial class CompilerService
 {
+    private const string ContractName = "OekakiLogic.Api.IAlgorithm";
     private static readonly List<MetadataReference> References = [];
     private static Document? document;
     private static string? previousSource;
@@ -27,7 +32,7 @@ public static partial class Compiler
             var workspace = new AdhocWorkspace();
             var project = workspace.AddProject("Plugin", LanguageNames.CSharp)
                 .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                    concurrentBuild: false, nullableContextOptions: NullableContextOptions.Enable))
+                    concurrentBuild: false, deterministic: true, nullableContextOptions: NullableContextOptions.Enable))
                 .WithMetadataReferences(References);
             document = project.AddDocument("Plugin.cs", "");
         }
@@ -85,27 +90,86 @@ public static partial class Compiler
         return JsonSerializer.Serialize(new { start, end, items });
     }
 
+    /// <summary>
+    /// Emits a deterministic DLL. The entry type is found from symbols (the assembly is not loaded here):
+    /// exactly one public, non-abstract class implementing IAlgorithm with a public parameterless constructor.
+    /// </summary>
     [JSExport]
-    public static async Task<string> Run(string source)
+    public static async Task<string> Build(string source, string assemblyName)
     {
+        var compilation = (await Compile(source)).WithAssemblyName(assemblyName);
+        var contract = compilation.GetTypeByMetadataName(ContractName);
         using var image = new MemoryStream();
-        var compilation = (await Compile(source)).WithAssemblyName($"Plugin_{Guid.NewGuid():N}");
         var emit = compilation.Emit(image);
         if (!emit.Success)
             return JsonSerializer.Serialize(new { status = "compile", markers = Markers(emit.Diagnostics) });
-        try
-        {
-            var assembly = Assembly.Load(image.ToArray());
-            var report = PluginRunner.Invoke(assembly);
+        INamedTypeSymbol[] entries = contract is null ? [] : AllTypes(compilation.Assembly.GlobalNamespace)
+            .Where(t => t.TypeKind == TypeKind.Class && !t.IsAbstract && !t.IsGenericType
+                && IsPublic(t)
+                && t.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default)
+                && t.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
+            .ToArray();
+        if (entries.Length != 1)
             return JsonSerializer.Serialize(new
             {
-                status = "ok", assembly = assembly.GetName().Name,
-                runStatus = report.RunStatus, output = report.Output, board = report.Board,
+                status = "contract",
+                message = entries.Length == 0
+                    ? "引数なしで生成できる public な IAlgorithm 実装を1つ定義してください。"
+                    : $"IAlgorithm の実装が {entries.Length} 個あります（{string.Join("、", entries.Select(e => e.Name))}）。1 プラグインに 1 つにしてください。",
+                markers = Markers(emit.Diagnostics),
             });
-        }
-        catch (Exception ex)
+        return JsonSerializer.Serialize(new
         {
-            return JsonSerializer.Serialize(new { status = "runtime", message = ex.GetBaseException().Message });
+            status = "ok",
+            entryType = MetadataName(entries[0]),
+            image = Convert.ToBase64String(image.ToArray()),
+            markers = Markers(emit.Diagnostics),
+        });
+    }
+
+    /// <summary>Reads puzzle JSON and returns its structural issues. Puzzle validation lives in Contracts, not in the UI.</summary>
+    [JSExport]
+    public static string ValidatePuzzle(string json)
+    {
+        try
+        {
+            var document = Interchange.ParsePuzzle(json);
+            return "{\"ok\":true,\"issues\":" + Interchange.SerializeIssues(document.Puzzle.Validate()) + "}";
         }
+        catch (InterchangeFormatException ex)
+        {
+            return JsonSerializer.Serialize(new { ok = false, message = ex.Message });
+        }
+    }
+
+    // Type.GetType-compatible name: Namespace.Outer+Inner.
+    private static string MetadataName(INamedTypeSymbol type)
+    {
+        var name = type.MetadataName;
+        for (var outer = type.ContainingType; outer is not null; outer = outer.ContainingType) name = outer.MetadataName + "+" + name;
+        var ns = type.ContainingNamespace;
+        return ns is null || ns.IsGlobalNamespace ? name : ns.ToDisplayString() + "." + name;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> AllTypes(INamespaceSymbol ns)
+    {
+        foreach (var type in ns.GetTypeMembers())
+            foreach (var nested in WithNested(type)) yield return nested;
+        foreach (var child in ns.GetNamespaceMembers())
+            foreach (var type in AllTypes(child)) yield return type;
+    }
+
+    private static IEnumerable<INamedTypeSymbol> WithNested(INamedTypeSymbol type)
+    {
+        yield return type;
+        foreach (var nested in type.GetTypeMembers())
+            foreach (var inner in WithNested(nested)) yield return inner;
+    }
+
+    private static bool IsPublic(INamedTypeSymbol type)
+    {
+        for (INamedTypeSymbol? t = type; t is not null; t = t.ContainingType)
+            if (t.DeclaredAccessibility != Accessibility.Public) return false;
+        return true;
     }
 }

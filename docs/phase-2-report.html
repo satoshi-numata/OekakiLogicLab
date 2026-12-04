@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>第2段階 基本機能の一括実装 報告書 | Oekaki Logic Lab</title>
+<style>
+:root{font-family:"Hiragino Sans","Yu Gothic",system-ui,sans-serif;color:#203434;background:#f3f6f5;line-height:1.75}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;background:white;padding:clamp(22px,5vw,62px)}header{border-top:6px solid #177662;padding-top:22px}header p:first-child{font-weight:700;color:#286555;letter-spacing:.04em}h1{font-size:clamp(1.9rem,5vw,2.8rem);letter-spacing:-.045em;line-height:1.22;margin:.25em 0}h2{font-size:1.55rem;color:#153d37;border-bottom:1px solid #bccfc8;padding-bottom:6px;margin:2em 0 .65em}h3{font-size:1.08rem;margin:1.5em 0 .2em}p{margin:.55em 0}a{color:#09654e;text-underline-offset:3px}code,pre{font-family:Menlo,Consolas,monospace;font-size:.88em}pre{padding:14px 18px;background:#edf4f1;border-left:3px solid #378f76;overflow:auto;line-height:1.65}table{width:100%;border-collapse:collapse;margin:1em 0;font-size:.94em}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #d9e3df;padding:9px 10px}thead{background:#edf4f1}th:first-child{min-width:6.5em}ul,ol{padding-left:1.6em}li{margin:.4em 0}figure{margin:1em 0}img{width:100%;height:auto;display:block;border:1px solid #d6e1dd}figcaption,.muted{color:#556861;font-size:.9em}.lead{font-size:1.1em}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:1.2em 0}.metrics div{background:#eff6f2;padding:10px 14px;color:#35564c}.metrics strong{display:block;font:600 1.6em system-ui;color:#145444}summary{cursor:pointer;color:#09654e}.wrap{overflow-x:auto}.raw{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:1.3em}footer{margin:2.5em 0 0;border-top:1px solid #ccd9d4;padding-top:1em}@media print{body,main{background:white;padding:0}nav,details{display:none}h2,h3{break-after:avoid}tr,figure{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body><main>
+<header><p>Oekaki Logic Lab · web_oekaki-logic-lab</p>
+<h1>第2段階 基本機能の一括実装 報告書</h1><p class="muted">2026年12月5日 · macOS 27.0.1 / arm64 · .NET SDK 10.0.300 · Node.js 26.12.1 · ローカルの Google Chrome 158.0.8127.108</p>
+<p class="lead"><strong>盤面 UI・プラグインエディタ・保存・履歴・基本操作をひとつのアプリにまとめ、受入試験 A05〜A08 にブラウザで合格した。</strong> 第2段階の完了条件「実際に C# ソースを入力して一手を確認できる」を満たす。あわせて A01 のブラウザ版、第3段階の項目である A12（記録の保存・再読込・再生）と A15（新しい環境への持ち出し）も、IndexedDB の範囲で先に確認した。検証ソルバー（Oracle）は未着手で、第3段階に残している。</p></header>
+<div class="metrics"><div>ネイティブテスト<strong>98 / 98 合格</strong></div><div>ブラウザ操作試験<strong>31 / 31 合格</strong></div><div>Worker 起動（新規セッション）<strong>0.62 秒</strong></div><div>暴走プラグインの打切り<strong>4.06 秒</strong></div></div>
+<nav aria-label="目次"><a href="#scope">範囲</a><a href="#architecture">アーキテクチャ</a><a href="#screens">画面と操作</a><a href="#run">実行の制御</a><a href="#storage">保存と版管理</a><a href="#safety">安全性の扱い</a><a href="#results">試験結果</a><a href="#limits">未解決点と次段階</a><a href="#reproduce">再現手順</a></nav>
+
+<h2 id="scope">第2段階の範囲</h2>
+<p>設計書 16.2 の「2：アプリ・IDE」にあたる。問題入力、盤面、プラグイン編集、版管理、実行、表示、Worker 通信を実装した。推論アルゴリズムは一切書いていない。新規プラグインのひな形は第1段階と同じく何も推論しない骨組みで、試験で盤面を進めるプラグインは <code>tests/browser.js</code> の中に書いた固定の答えを写すテスト専用ルールである。</p>
+<table><thead><tr><th>成果物</th><th>内容</th></tr></thead><tbody>
+<tr><td><code>ui/src</code></td><td>React 19 ＋ TypeScript 7 の画面（推論・問題・プラグイン・記録・データの 5 ページ）。esbuild で <code>dist/wwwroot/assets/app.js</code> に束ねる。<code>npm run check</code> で型検査</td></tr>
+<tr><td><code>src/Runtime</code></td><td>単一の <code>PluginRunner</code> を、言語サービスとコンパイルを担う <code>CompilerService</code>、成果物のロードと実行セッションを担う <code>ExecutionService</code> に分割</td></tr>
+<tr><td><code>src/Runtime/wwwroot/dotnet-worker.js</code></td><td>役割（<code>?role=compiler</code> / <code>execution</code>）ごとに .NET ランタイムを 1 つ起動する Worker</td></tr>
+<tr><td><code>src/Engine/Interchange.cs</code></td><td>Worker から 1 手ずつ送るための <code>SerializeStep</code>・<code>SerializeTermination</code>・<code>SerializeIssues</code>、盤面行の読込 <code>ParseBoardRows</code> を追加（公開 API <code>OekakiLogic.Api</code> は変更なし）</td></tr>
+<tr><td><code>tests</code></td><td>ネイティブテストに 3 メソッドを追加。<code>browser.js</code>・<code>measure.js</code> を新しい画面向けに書き直した</td></tr>
+</tbody></table>
+
+<h2 id="architecture">アーキテクチャ</h2>
+<pre>┌──────────────────────────── ページ（React） ────────────────────────────┐
+│ 推論 / 問題 / プラグイン(Monaco) / 記録 / データ     RunController（表示用の写し）│
+└──────┬──────────────────────────┬──────────────────────────┬───────────┘
+       │ 診断・補完・整形・Build   │ Load・Start・Step・Try    │ 読み書き
+┌──────▼──────────────┐  ┌────────▼──────────────────┐  ┌────▼──────────┐
+│ コンパイラ Worker      │  │ 実行 Worker（監視タイマー付き）│  │ IndexedDB      │
+│ Roslyn・Contracts 検査 │  │ 成果物ロード・ReasoningSession│  │ 問題・版・成果物 │
+│ プラグインは実行しない  │  │ 止まらなければ終了して再起動  │  │ 記録・設定      │
+└─────────────────────┘  └───────────────────────────┘  └───────────────┘</pre>
+<p>コンパイルと実行を別の Worker に分けたので、無限ループで実行 Worker を終了してもエディタの補完・診断は止まらない。実行中の盤面と履歴の正本は実行 Worker 内のセッションで、ページは「開始時の記録の頭部＋受理された手」の写しを持つ。Worker を強制終了しても、その写しから TIMEOUT / CANCELLED の記録を残せる。</p>
+<p>問題の構造検査（ヒントの長さなど）は UI に書き直さず、コンパイラ Worker 経由で Contracts の <code>Puzzle.Validate</code> を呼ぶ。UI 側の純粋関数（<code>ui/src/model.ts</code>）は入力の解析、記録の再生、絵からのヒント生成（問題作成の補助）だけで、マスの推論はしない。</p>
+
+<h2 id="screens">画面と操作</h2>
+<table><thead><tr><th>ページ</th><th>主な機能</th></tr></thead><tbody>
+<tr><td>推論 <code>#/solve</code></td><td>問題の選択、盤面（ヒント・5 マスごとの太線・× 表示・確定/根拠/問題箇所/試行の強調）、<b>1 手進める・実行・一時停止・停止・リセット</b>。推論の並び（有効化・順序・版の選択）、プラグインごとの<b>試す</b>（盤面を変えないプレビュー）、履歴（スライダー・一覧・各手の根拠）、<b>この盤面から分岐</b>、<b>開始盤面の手動編集</b>、終了理由、プラグイン別統計</td></tr>
+<tr><td>問題 <code>#/puzzles</code></td><td>一覧、題名・寸法（1〜100）・行/列ヒント（1 行 1 本、空行または 0 で空ヒント）・タグ・出典とライセンスの編集、Contracts による構造検査の表示、<b>下絵からヒント生成</b>（絵は保存しない）、初期マスの配置、保存・複製・削除、問題 JSON（13.2 形式）の読込・書出し</td></tr>
+<tr><td>プラグイン <code>#/studio</code></td><td>ID（例 <code>human.my-rule</code>）で新規作成、Monaco エディタ（Roslyn による補完・診断・整形、下書きの自動保存）、<b>コンパイルして版を保存</b>、版の一覧（ソース/成果物ハッシュ、下書きへの復元、<code>.cs</code> 書出し、成果物のない版の再コンパイル照合）、名前・由来・作者・手法の分類・習得度・説明・根拠・メモ</td></tr>
+<tr><td>記録 <code>#/runs</code></td><td>終了した実行（中断・時間切れを含む）を自動保存。絞り込み、記録の再生（保存した手を開始盤面に適用するだけでプラグインは実行しない）、概要（エンジン版・実行方式・版・制限・計算時間）、実行記録 JSON（13.3 形式）の書出し、メモ、削除</td></tr>
+<tr><td>データ <code>#/data</code></td><td>保存量と永続化の要求、バックアップの書出し・読込（重複の確認、既存を残す/上書き、設定の取り込み有無）、実行の制限（手数・1 回の推論件数・呼出し/全体の時間・Worker 監視時間）、マスの大きさ、サンプル問題の追加、成果物キャッシュの削除</td></tr>
+</tbody></table>
+<p class="muted">サンプル問題は自作の「十字」「家」と、第3段階の A09 用の「複数解の例（2×2）」の 3 問。いずれも CC0 として同梱した。</p>
+
+<h2 id="run">実行の制御</h2>
+<ul>
+<li><b>版の固定（A08）</b>: 実行開始時に並びの各プラグインを「ID・版・成果物ハッシュ」に解決して実行 Worker に読み込み、その実行の間は変えない。途中でソースを編集・再コンパイルしても、続きは開始時の版で進む。並びの編集は実行中は無効になり、リセット後に反映される。</li>
+<li><b>分割実行</b>: <code>Step(50 手, 100 ms)</code> を繰り返し、合間に画面を更新して一時停止・停止を受け付ける。エンジン側の制限（手数・件数・呼出し時間・全体時間）は第1段階のまま。</li>
+<li><b>監視タイマー（A05）</b>: Worker への各要求に監視時間（既定 8 秒）を設ける。<code>while (true) {}</code> のように列挙を返さないプラグインはエンジンの時間制限では打ち切れないため、Worker を終了・再起動し、記録を <code>TIMEOUT</code>（コード <code>timeout.watchdog</code>）にする。</li>
+<li><b>停止</b>: 手の合間ならエンジンに停止要求を渡して <code>CANCELLED</code>。プラグインが 0.6 秒以内に戻らなければ Worker を終了して <code>CANCELLED</code>（<code>cancelled.terminated</code>）。</li>
+<li><b>試す</b>: 現在の盤面で 1 つのプラグインを呼び、最初に採用される一手を紫で示す。実行の状態・履歴・統計は変えない（エンジンの <code>Try</code>）。</li>
+<li><b>分岐・手動編集</b>: 履歴の任意の盤面、または手で黒・白を置いた盤面を開始盤面にして新しい実行を始める。記録には開始盤面（<code>initialBoard</code>）が残る。</li>
+</ul>
+
+<h2 id="storage">保存と版管理</h2>
+<table><thead><tr><th>ストア</th><th>内容</th></tr></thead><tbody>
+<tr><td><code>puzzles</code></td><td>問題（13.2 形式の本体＋題名・出典・タグ・日時）</td></tr>
+<tr><td><code>plugins</code></td><td>ID、下書き、メタ情報、最新版番号</td></tr>
+<tr><td><code>pluginVersions</code></td><td>不変の版：ソース全文、<code>sourceHash</code>、<code>artifactHash</code>、エントリ型、API 版、コンパイラ、作成日時</td></tr>
+<tr><td><code>artifacts</code></td><td>コンパイル済み DLL（ハッシュをキーにしたキャッシュ。版のソースから再生成できる）</td></tr>
+<tr><td><code>runs</code></td><td>実行記録（13.3 形式）＋統計・計算時間・メモ</td></tr>
+<tr><td><code>settings</code></td><td>推論の並び、制限、監視時間、表示設定</td></tr>
+</tbody></table>
+<ul>
+<li>版は「コンパイルして版を保存」でのみ作られ、番号は 1, 2, 3…。コンパイルエラーや契約違反（<code>IAlgorithm</code> の public 実装がちょうど 1 つでない等）の場合は版を作らず、実行もしない（A07）。直前の版とソースが同じなら新しい版は作らない。</li>
+<li>Roslyn の <code>deterministic</code> 出力とアセンブリ名 <code>Plugin_&lt;ID&gt;_v&lt;版&gt;</code> により、同じソース・同じコンパイラなら成果物ハッシュが一致する。バックアップには成果物を含めず、読み込んだ版は「再コンパイルして照合」でハッシュが一致したときだけ成果物を保存する。</li>
+<li>バックアップの読込は 1 トランザクションで行い、途中で失敗すれば何も変えない。読み込んだプラグインは無効の状態で並びに加わる。</li>
+</ul>
+
+<h2 id="safety">安全性の扱い</h2>
+<p>プラグインはブラウザの Worker で動くが、<strong>これは信頼できないコードを安全に実行する仕組みではない</strong>。Worker はページの DOM には触れないが、同一オリジンのネットワークや IndexedDB の API には原理上アクセスできる。目的は、暴走したプラグインを止めてもエディタと保存データの操作を続けられるようにすることである。第三者から受け取ったバックアップのコードは自動でコンパイル・実行されないが、内容を読んで理解したうえで使う必要がある。コンパイル時の参照は <code>OekakiLogic.Api</code>・<code>System.Runtime</code>・<code>System.Collections</code>・<code>System.Linq</code> に限っているが、これもセキュリティ境界ではない。</p>
+
+<h2 id="results">試験結果</h2>
+<h3>ネイティブ（<code>dotnet test tests/Engine.Tests</code>）</h3>
+<p>第1段階の 95 ケースに、Worker 向けの直列化（1 手・終了理由が実行記録の要素と同じ形になること、構造上の不備の配列、盤面行の読込と拒否）の 3 ケースを加えた 98 ケースすべて合格。</p>
+<h3>ブラウザ（<code>tests/browser.js</code>、Chrome 158）</h3>
+<p>毎回新しいブラウザコンテキスト（空の IndexedDB）で、画面を実際に操作して確かめる。</p>
+<table><thead><tr><th>受入・項目</th><th>確認したこと</th></tr></thead><tbody>
+<tr><td>A01</td><td>プラグインなしで実行すると STALLED、0 手、確定 0 マス</td></tr>
+<tr><td>A05</td><td>例外 → PLUGIN_ERROR（例外型を表示）。無限ループ → 監視タイマーで TIMEOUT（約 4.06 秒、監視 4 秒設定）、Worker 再起動後に別の版で SOLVED まで実行できる。同じ既知マスを返し続ける列挙 → 制限で終了。停止ボタンで戻らないプラグインを CANCELLED</td></tr>
+<tr><td>A06</td><td><code>board.</code> で <code>GetRow</code> など、<code>board.GetRow(0).</code> で <code>Clues</code> などの候補が出る</td></tr>
+<tr><td>A07</td><td>型エラー CS0029 の行・列が一致、コンパイルしても版が作られない。整形は空白だけを変え、その結果が v1 としてコンパイルされる。同じソースでは版が増えない</td></tr>
+<tr><td>A08</td><td>v1 で 1 手進めた後に v2（例外を投げる）をコンパイルしても、続きは v1 のまま 5 手で SOLVED。リセット後は v2 が使われ PLUGIN_ERROR</td></tr>
+<tr><td>A12</td><td>試験中に自動保存された記録（7 件以上）が再読込後も残り、記録ページで 5 手・黒 13 マスが復元される。再生中に実行 Worker への呼出しは 0 回</td></tr>
+<tr><td>A15</td><td>書き出したバックアップを別の新しい環境に取り込むと、版 6・ソース・実行記録・出典・監視時間設定が残り、成果物 0・並びはすべて無効・実行 Worker は再起動なし。再コンパイルで記録と同じ成果物ハッシュが得られる</td></tr>
+<tr><td>その他</td><td>1 手の強調（確定 5 マス・根拠の行）、履歴、試す（盤面不変・5 マスのプレビュー）、開始盤面の手動編集、分岐、下絵からのヒント生成、Contracts の構造検査表示、問題の保存、同一オリジンの GET のみ、ページ例外 0 件</td></tr>
+</tbody></table>
+<h3>計測（<code>tests/measure.js</code>、20 回）</h3>
+<table><thead><tr><th>項目</th><th>新規ブラウザセッション</th><th>同じブラウザの新規コンテキスト</th></tr></thead><tbody>
+<tr><td>2 つの Worker が準備完了まで</td><td>0.55〜0.62 秒</td><td>0.29〜0.46 秒</td></tr>
+<tr><td>補完 中央値 / p95</td><td>7.9 / 10.0 ms</td><td>3.4 / 4.4 ms</td></tr>
+<tr><td>コンパイル（Emit）中央値 / p95</td><td>30.4 / 48.0 ms</td><td>13.1 / 16.4 ms</td></tr>
+<tr><td>ロード＋開始＋20×20 の実行 中央値 / p95</td><td>6.1 / 10.6 ms</td><td>3.0 / 4.5 ms</td></tr>
+<tr><td>起動時の応答</td><td colspan="2">388 件、content-length 合計 83.9 MB（2 つの Worker が同じ .NET ランタイムを読むため、同じファイルへの応答を 2 回数えている。<code>app.js</code> は 4.0 MB）</td></tr>
+</tbody></table>
+<p class="muted">ローカル配信での少数回の計測。第1段階の「コンパイル＋実行 9.9 ms」とは区切り方が異なる。</p>
+
+<h2 id="limits">未解決点・仕様からの変更・次段階</h2>
+<h3>仕様からの変更</h3>
+<ul>
+<li>エディタは設計書の CodeMirror ではなく、第0段階で検証した Monaco のまま。UI は React ＋ TypeScript とした。</li>
+<li>設計書では IndexedDB・入出力・履歴再生は第3段階だが、保存と履歴を求める第2段階の依頼に合わせて先に実装した。Oracle・反例・CLI は第3段階に残る。</li>
+<li>実行記録は終了時に自動保存し、一時停止中の途中保存はない（停止すれば CANCELLED として保存される）。</li>
+</ul>
+<h3>未解決点</h3>
+<ul>
+<li><code>npm audit</code> が monaco-editor 0.55.1 経由の DOMPurify の脆弱性（high 1・moderate 1）を報告している。修正には破壊的変更を含む monaco-editor 0.58 への更新が必要なため、今回は版を変えていない。エディタが表示する文字列は自分のコードと Roslyn の診断に限られるが、次段階で更新を検討する。</li>
+<li>2 つの Worker が .NET ランタイムを別々に読み込むため、起動時の転送量とメモリが増えた（HTTP キャッシュがあれば 2 回目は再利用される）。</li>
+<li>Content-Security-Policy は未設定。配布は依然としてローカルの静的配信を前提としている。</li>
+<li>100×100 など大きな盤面と長い履歴は、画面描画（全マスの DOM・全手の一覧）の性能を測っていない。</li>
+<li>下書きの自動保存は 0.6 秒遅れ。ページを閉じる直前の変更は失われる可能性がある。</li>
+<li>キーボードだけでの盤面編集、画面読み上げでの確認は未実施（各マス・ヒントに aria-label は付けた）。</li>
+</ul>
+<h3>人間に確認してほしいこと</h3>
+<ul>
+<li>推論・問題・プラグイン・記録・データの画面構成と、操作の名前（「試す」「分岐」など）。</li>
+<li>版の扱い（コンパイル成功ごとに版を作る、並びは最新版に自動で切り替わる、取り込んだプラグインは無効で追加）。</li>
+<li>プラグインのメタ情報の項目（由来・手法の分類・習得度の段階）が研究記録として足りるか。</li>
+</ul>
+<h3>次段階（第3段階：検証・保存）</h3>
+<p>独立した検証ソルバー（Engine・Contracts・プラグインから参照しない）、推論一手ごとの REFUTED / UNSAT_PRESTATE / UNKNOWN / NOT_CHECKED の判定と反例（A09〜A11）、プロパティベーステスト、ネイティブとブラウザの結果一致（A13）、CLI。</p>
+
+<h2 id="reproduce">再現手順</h2>
+<pre>dotnet test tests/Engine.Tests      # ネイティブテスト（xUnit v3 / MTP）
+npm ci
+npm run check                       # TypeScript 型検査
+npm run build                       # dotnet publish（ロックファイル固定）＋ esbuild
+npm start                           # http://127.0.0.1:38471/
+playwright-cli -s=oekaki-check open http://127.0.0.1:38471/ --browser=chrome
+playwright-cli -s=oekaki-check run-code --filename=tests/browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/measure.js
+playwright-cli -s=oekaki-check close</pre>
+<footer><strong>主な依存と出典</strong><p>第1段階の依存に、react / react-dom 19.3.1（MIT）、開発用に typescript 7.0.2（Apache-2.0）、@types/react / @types/react-dom 19.3.0（MIT）を追加した。npm の版は <code>package-lock.json</code> で固定している。<a href="nonogram_reasoning_lab_project_spec.html">企画・技術設計書</a> · <a href="phase-1-report.html">第1段階報告書</a> · <a href="../AGENTS.md">開発規則</a></p></footer>
+</main></body></html>

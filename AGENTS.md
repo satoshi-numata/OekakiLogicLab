@@ -1,6 +1,6 @@
 # AGENTS.md — Oekaki Logic Lab 開発規則
 
-AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、現状の設計は [第1段階報告書](docs/phase-1-report.html) を参照する。
+AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、現状の設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
 
 ## 目的
 
@@ -14,7 +14,9 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 - エンジンはヒントと既知の盤面以外からマスを確定しない。プラグインが 0 個なら盤面は不変。完全探索への自動フォールバックは禁止。
 - 検証ソルバー（第3段階）は独立プロジェクトとし、Engine・Contracts・プラグインから参照しない。正解・配置候補・確定マスを推論側へ返さない。
 - 例外・矛盾・タイムアウト・制限・未検証を区別して記録する。
-- 未信頼コードを安全に実行できると主張しない。
+- 未信頼コードを安全に実行できると主張しない。Worker は暴走を止めるための分離で、セキュリティ境界ではない。
+- 取り込んだ（第三者の）コードを自動でコンパイル・実行しない。版の成果物はソースからの再コンパイルでハッシュが一致したときだけ使う。
+- UI（`ui/src`）にマスの推論やヒント照合を書かない。問題の構造検査は Contracts（コンパイラ Worker 経由）に任せる。
 
 ## 構成と依存方向
 
@@ -22,8 +24,8 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 | --- | --- | --- |
 | `src/Contracts` | 公開 API（盤面・推論・プラグイン契約） | BCL のみ |
 | `src/Engine` | 実行方式・構造検査・履歴・JSON | Contracts |
-| `src/Runtime` | .NET WebAssembly、Roslyn、動的ロード | Contracts、Engine |
-| `ui/` | Monaco と Worker の接続、配布ビルド | — |
+| `src/Runtime` | .NET WebAssembly。コンパイラ Worker（Roslyn、プラグインは実行しない）と実行 Worker（ロード・セッション） | Contracts、Engine |
+| `ui/src` | React ＋ TypeScript の画面、IndexedDB、Worker クライアント | — |
 | `tests/Engine.Tests` | xUnit v3（ネイティブ） | Contracts、Engine |
 | `tests/*.js` | Chrome 上の操作試験と計測 | — |
 
@@ -33,11 +35,12 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 
 ```sh
 dotnet test tests/Engine.Tests          # ネイティブテスト
+npm run check                           # TypeScript の型検査
 npm run build                           # dist/ を再生成（NuGet はロックファイル固定）
 npm start                               # http://127.0.0.1:38471/
 ```
 
-ブラウザ試験は README の手順（`playwright-cli`、専用セッション名）で行い、作ったセッションだけを閉じる。依存の追加・版変更はロックファイル（`packages.lock.json`、`package-lock.json`）を更新し、`Directory.Packages.props` で版を管理する。
+ブラウザ試験は README の手順（`playwright-cli`、専用セッション名）で行い、作ったセッションだけを閉じる。`tests/browser.js` のテスト用プラグインは固定の答え・故障を返すだけのものに限る。IndexedDB のスキーマを変えるときは `DB_VERSION` を上げ、既存データを消さない移行を書く。依存の追加・版変更はロックファイル（`packages.lock.json`、`package-lock.json`）を更新し、`Directory.Packages.props` で版を管理する。
 
 ## 段階の終わりに
 

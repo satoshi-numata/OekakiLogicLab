@@ -1,0 +1,202 @@
+// Clients for the two .NET Workers (same script, different role). Requests time out on a watchdog: the Worker is
+// terminated and a fresh one is booted, because a plugin stuck in a loop cannot be interrupted from inside.
+import type { PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
+
+export type WorkerState = 'booting' | 'ready' | 'failed';
+
+export class WatchdogError extends Error {
+  constructor(readonly method: string, readonly ms: number) {
+    super(`${method} が ${ms} ms 以内に応答しませんでした。Worker を終了して再起動しました。`);
+  }
+}
+
+export class WorkerStoppedError extends Error {
+  constructor() { super('Worker を停止しました。'); }
+}
+
+interface Pending { resolve: (v: unknown) => void; reject: (e: Error) => void; timer?: number; method: string }
+
+export class DotnetWorker {
+  state: WorkerState = 'booting';
+  error = '';
+  /** Increments on every (re)start; artifacts loaded into an older generation are gone. */
+  generation = 0;
+  private worker!: Worker;
+  private ready!: Promise<void>;
+  private pending = new Map<number, Pending>();
+  private nextId = 1;
+  private listeners = new Set<() => void>();
+
+  constructor(readonly role: 'compiler' | 'execution') {
+    this.start();
+  }
+
+  subscribe(listener: () => void) {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private emit() {
+    for (const l of this.listeners) l();
+  }
+
+  private start() {
+    this.generation++;
+    this.state = 'booting';
+    this.error = '';
+    this.emit();
+    const worker = new Worker(`./dotnet-worker.js?role=${this.role}`, { type: 'module' });
+    this.worker = worker;
+    this.ready = new Promise((resolve, reject) => {
+      worker.onmessage = ({ data }) => {
+        if (data.ready) {
+          this.state = 'ready';
+          this.emit();
+          resolve();
+        } else if (data.bootError !== undefined) {
+          this.fail(data.bootError);
+          reject(new Error(data.bootError));
+        } else {
+          const entry = this.pending.get(data.id);
+          if (!entry) return;
+          this.pending.delete(data.id);
+          clearTimeout(entry.timer);
+          if (data.error !== undefined) entry.reject(new Error(data.error));
+          else entry.resolve(data.result);
+        }
+      };
+      worker.onerror = event => {
+        event.preventDefault();
+        const message = event.message || 'Worker でエラーが発生しました。';
+        if (this.state === 'booting') {
+          this.fail(message);
+          reject(new Error(message));
+        }
+      };
+    });
+    this.ready.catch(() => undefined);
+  }
+
+  private fail(message: string) {
+    this.state = 'failed';
+    this.error = message;
+    this.emit();
+  }
+
+  get busy() {
+    return this.pending.size > 0;
+  }
+
+  /** Terminates the Worker (rejecting in-flight calls with `reason`) and boots a new one. */
+  restart(reason: Error = new WorkerStoppedError()) {
+    this.worker.terminate();
+    const entries = [...this.pending.values()];
+    this.pending.clear();
+    for (const entry of entries) {
+      clearTimeout(entry.timer);
+      entry.reject(reason);
+    }
+    this.start();
+  }
+
+  async call<T>(method: string, args: unknown[], timeoutMs?: number): Promise<T> {
+    await this.ready;
+    const id = this.nextId++;
+    return new Promise<T>((resolve, reject) => {
+      const entry: Pending = { resolve: resolve as (v: unknown) => void, reject, method };
+      if (timeoutMs) entry.timer = window.setTimeout(() => this.restart(new WatchdogError(method, timeoutMs)), timeoutMs);
+      this.pending.set(id, entry);
+      this.worker.postMessage({ id, method, args });
+    });
+  }
+}
+
+// ---- Compiler -------------------------------------------------------------------------------
+
+export interface Marker { id: string; message: string; severity: 'Error' | 'Warning'; line: number; column: number; endLine: number; endColumn: number }
+export interface Completion { start: number; end: number; items: { label: string; kind: string; insertText: string }[] }
+export type BuildResult =
+  | { status: 'compile'; markers: Marker[] }
+  | { status: 'contract'; message: string; markers: Marker[] }
+  | { status: 'ok'; entryType: string; image: string; markers: Marker[] };
+
+const COMPILER_TIMEOUT = 120_000;
+
+export class CompilerClient {
+  constructor(readonly worker: DotnetWorker) {}
+  async diagnose(source: string): Promise<Marker[]> {
+    return JSON.parse(await this.worker.call<string>('Diagnose', [source], COMPILER_TIMEOUT));
+  }
+  format(source: string): Promise<string> {
+    return this.worker.call<string>('Format', [source], COMPILER_TIMEOUT);
+  }
+  async complete(source: string, offset: number): Promise<Completion> {
+    return JSON.parse(await this.worker.call<string>('Complete', [source, offset], COMPILER_TIMEOUT));
+  }
+  async build(source: string, assemblyName: string): Promise<BuildResult> {
+    return JSON.parse(await this.worker.call<string>('Build', [source, assemblyName], COMPILER_TIMEOUT));
+  }
+  async validatePuzzle(json: string): Promise<{ ok: true; issues: PuzzleIssue[] } | { ok: false; message: string }> {
+    return JSON.parse(await this.worker.call<string>('ValidatePuzzle', [json], COMPILER_TIMEOUT));
+  }
+}
+
+export const decodeBase64 = (text: string) => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+
+// ---- Execution ------------------------------------------------------------------------------
+
+export class ExecutionError extends Error {
+  constructor(readonly code: string, message: string) { super(message); }
+}
+
+export interface Snapshot {
+  status: RunStatus;
+  revision: number;
+  steps: StepEvent[];
+  termination: Termination | null;
+  computeMs: number;
+  statistics: PluginStatistics[];
+}
+
+export interface TryResult { failure: Termination | null; deduction: StepEvent | null }
+
+type Reply<T> = ({ ok: true } & T) | { ok: false; code: string; message: string };
+
+export class ExecutionClient {
+  constructor(readonly worker: DotnetWorker) {}
+
+  private async invoke<T>(method: string, args: unknown[], timeoutMs: number): Promise<T> {
+    const reply = JSON.parse(await this.worker.call<string>(method, args, timeoutMs)) as Reply<T>;
+    if (!reply.ok) throw new ExecutionError(reply.code, reply.message);
+    return reply;
+  }
+
+  async ensureLoaded(artifacts: { hash: string; image: Uint8Array; entryType: string }[], timeoutMs: number) {
+    for (const a of artifacts) {
+      if (await this.worker.call<boolean>('IsLoaded', [a.hash], timeoutMs)) continue;
+      await this.invoke('Load', [a.image, a.hash, a.entryType], timeoutMs);
+    }
+  }
+
+  async start(config: unknown, timeoutMs: number): Promise<Trace> {
+    return (await this.invoke<{ trace: Trace }>('Start', [JSON.stringify(config)], timeoutMs)).trace;
+  }
+
+  step(maxSteps: number, budgetMs: number, timeoutMs: number): Promise<Snapshot> {
+    return this.invoke<Snapshot>('Step', [maxSteps, budgetMs], timeoutMs);
+  }
+
+  cancel(timeoutMs: number): Promise<Snapshot> {
+    return this.invoke<Snapshot>('Cancel', [], timeoutMs);
+  }
+
+  try(pluginId: string, version: string, artifactHash: string, timeoutMs: number): Promise<TryResult> {
+    return this.invoke<TryResult>('Try', [pluginId, version, artifactHash], timeoutMs);
+  }
+
+  async trace(timeoutMs: number): Promise<Trace> {
+    const parsed = JSON.parse(await this.worker.call<string>('Trace', [], timeoutMs));
+    if (parsed.ok === false) throw new ExecutionError(parsed.code, parsed.message);
+    return parsed as Trace;
+  }
+}

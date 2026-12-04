@@ -1,0 +1,138 @@
+import { useEffect, useRef, type CSSProperties } from 'react';
+import { cellKey, cellLabel, stateOf } from '../model';
+import type { Cell, CellState, LineRef } from '../types';
+
+export interface Highlights {
+  /** Cells set by the selected step. */
+  changed?: Set<string>;
+  /** Cells and lines cited as evidence. */
+  evidence?: Set<string>;
+  lines?: LineRef[];
+  /** Cells a Try preview would set, with their states. */
+  preview?: Map<string, CellState>;
+  /** Cells or lines named by a failure (contradiction, invalid deduction, puzzle issue). */
+  problemCells?: Set<string>;
+  problemLines?: LineRef[];
+}
+
+interface Props {
+  width: number;
+  height: number;
+  rowClues: number[][];
+  columnClues: number[][];
+  rows: string[];
+  cellSize: number;
+  highlights?: Highlights;
+  label: string;
+  /** Painting: on pointer down, `next` picks the state; dragging applies it to the cells passed over. */
+  paint?: { next: (current: CellState, secondary: boolean) => CellState; apply: (cell: Cell, state: CellState) => void };
+}
+
+const lineHit = (lines: LineRef[] | undefined, axis: 'row' | 'column', index: number) =>
+  !!lines?.some(l => l.axis === axis && l.index === index);
+
+export function BoardView({ width, height, rowClues, columnClues, rows, cellSize, highlights = {}, label, paint }: Props) {
+  const painting = useRef<CellState | null>(null);
+  useEffect(() => {
+    const end = () => { painting.current = null; };
+    window.addEventListener('pointerup', end);
+    return () => window.removeEventListener('pointerup', end);
+  }, []);
+
+  const maxColumnClues = Math.max(1, ...columnClues.map(c => c.length));
+  const maxRowClues = Math.max(1, ...rowClues.map(c => c.length));
+  const clueFont = Math.max(9, Math.min(13, cellSize * 0.5));
+  const style = {
+    '--cell': `${cellSize}px`,
+    '--clue-font': `${clueFont}px`,
+    gridTemplateColumns: `minmax(${Math.ceil(maxRowClues * clueFont * 1.35 + 8)}px, auto) repeat(${width}, var(--cell))`,
+    gridTemplateRows: `minmax(${Math.ceil(maxColumnClues * clueFont * 1.3 + 6)}px, auto) repeat(${height}, var(--cell))`,
+  } as CSSProperties;
+
+  const cellAt = (target: EventTarget): Cell | null => {
+    const el = (target as HTMLElement).closest?.('[data-x]') as HTMLElement | null;
+    return el ? { x: Number(el.dataset.x), y: Number(el.dataset.y) } : null;
+  };
+
+  const cells = [];
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const key = `${x},${y}`;
+      const state = stateOf(rows[y]?.[x] ?? '.');
+      const preview = highlights.preview?.get(key);
+      const classes = ['cell', state];
+      if (x % 5 === 4 && x !== width - 1) classes.push('edge-r');
+      if (y % 5 === 4 && y !== height - 1) classes.push('edge-b');
+      if (highlights.changed?.has(key)) classes.push('changed');
+      if (highlights.evidence?.has(key)) classes.push('evidence');
+      if (lineHit(highlights.lines, 'row', y) || lineHit(highlights.lines, 'column', x)) classes.push('in-line');
+      if (highlights.problemCells?.has(key) || lineHit(highlights.problemLines, 'row', y) || lineHit(highlights.problemLines, 'column', x)) classes.push('problem');
+      if (preview) classes.push('preview', `preview-${preview}`);
+      const stateText = state === 'filled' ? '黒' : state === 'empty' ? '白' : '未確定';
+      cells.push(
+        <div
+          key={key}
+          className={classes.join(' ')}
+          data-x={x}
+          data-y={y}
+          role="gridcell"
+          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'filled' ? '黒' : '白'}）` : ''}`}
+          style={{ gridColumn: x + 2, gridRow: y + 2 }}
+        />,
+      );
+    }
+  }
+
+  return (
+    <div
+      className={'board' + (paint ? ' paintable' : '')}
+      style={style}
+      role="grid"
+      aria-label={label}
+      aria-rowcount={height}
+      aria-colcount={width}
+      onContextMenu={paint ? e => e.preventDefault() : undefined}
+      onPointerDown={paint ? e => {
+        const cell = cellAt(e.target);
+        if (!cell) return;
+        e.preventDefault();
+        (e.target as HTMLElement).releasePointerCapture?.(e.pointerId);
+        const next = paint.next(stateOf(rows[cell.y][cell.x]), e.button === 2 || e.shiftKey);
+        painting.current = next;
+        paint.apply(cell, next);
+      } : undefined}
+      onPointerOver={paint ? e => {
+        if (painting.current === null) return;
+        const cell = cellAt(e.target);
+        if (cell && stateOf(rows[cell.y][cell.x]) !== painting.current) paint.apply(cell, painting.current);
+      } : undefined}
+    >
+      <div className="corner" style={{ gridColumn: 1, gridRow: 1 }} />
+      {columnClues.map((clues, x) => (
+        <div
+          key={'c' + x}
+          className={'clue column' + (lineHit(highlights.lines, 'column', x) ? ' active' : '') + (lineHit(highlights.problemLines, 'column', x) ? ' problem' : '') + (x % 5 === 4 && x !== width - 1 ? ' edge-r' : '')}
+          style={{ gridColumn: x + 2, gridRow: 1 }}
+          aria-label={`${x + 1} 列目のヒント ${clues.length ? clues.join(' ') : '0'}`}
+        >
+          {(clues.length ? clues : [0]).map((n, i) => <span key={i}>{n}</span>)}
+        </div>
+      ))}
+      {rowClues.map((clues, y) => (
+        <div
+          key={'r' + y}
+          className={'clue row' + (lineHit(highlights.lines, 'row', y) ? ' active' : '') + (lineHit(highlights.problemLines, 'row', y) ? ' problem' : '') + (y % 5 === 4 && y !== height - 1 ? ' edge-b' : '')}
+          style={{ gridColumn: 1, gridRow: y + 2 }}
+          aria-label={`${y + 1} 行目のヒント ${clues.length ? clues.join(' ') : '0'}`}
+        >
+          {(clues.length ? clues : [0]).map((n, i) => <span key={i}>{n}</span>)}
+        </div>
+      ))}
+      {cells}
+    </div>
+  );
+}
+
+export function keySet(cells: Cell[] | undefined): Set<string> {
+  return new Set((cells ?? []).map(cellKey));
+}

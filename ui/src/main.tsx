@@ -1,0 +1,134 @@
+import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { AppContext, useWorker, type Services } from './app';
+import { Database } from './db';
+import { CompilerClient, DotnetWorker, ExecutionClient } from './dotnet';
+import { setupMonaco } from './monaco';
+import { DataPage } from './pages/DataPage';
+import { PuzzlesPage } from './pages/PuzzlesPage';
+import { RunsPage } from './pages/RunsPage';
+import { SolvePage } from './pages/SolvePage';
+import { StudioPage } from './pages/StudioPage';
+import { RunController } from './run';
+import { samplePuzzles } from './samples';
+import type { Settings } from './types';
+import './app.css';
+
+const routes = [
+  { path: 'solve', label: '推論' },
+  { path: 'puzzles', label: '問題' },
+  { path: 'studio', label: 'プラグイン' },
+  { path: 'runs', label: '記録' },
+  { path: 'data', label: 'データ' },
+] as const;
+
+function parseHash() {
+  const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
+  return { path: routes.some(r => r.path === path) ? path : 'solve', params: new URLSearchParams(query) };
+}
+
+function WorkerBadge({ worker, label }: { worker: DotnetWorker; label: string }) {
+  const { state, error } = useWorker(worker);
+  const text = { booting: '起動中', ready: '準備完了', failed: '起動失敗' }[state];
+  return <span className={`badge ${state}`} title={error || undefined}>{label}: {text}</span>;
+}
+
+function App({ services, initialSettings }: { services: Services; initialSettings: Settings }) {
+  const [settings, setSettings] = useState(initialSettings);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+  const [route, setRoute] = useState(parseHash);
+  const [toasts, setToasts] = useState<{ id: number; message: string; kind: 'info' | 'error' }[]>([]);
+  const [dataVersion, setDataVersion] = useState(0);
+
+  useEffect(() => {
+    const onHash = () => setRoute(parseHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  const notify = useCallback((message: string, kind: 'info' | 'error' = 'info') => {
+    const id = Date.now() + Math.random();
+    setToasts(t => [...t.slice(-3), { id, message, kind }]);
+    setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), kind === 'error' ? 9000 : 4000);
+  }, []);
+
+  const updateSettings = useCallback(async (update: Partial<Settings>) => {
+    const next = await services.db.saveSettings(update);
+    settingsRef.current = next;
+    setSettings(next);
+    return next;
+  }, [services.db]);
+
+  const value = useMemo(() => ({
+    ...services, settings, updateSettings, notify, dataVersion,
+    dataChanged: () => setDataVersion(v => v + 1),
+    navigate: (to: string) => { location.hash = '#/' + to; },
+  }), [services, settings, updateSettings, notify, dataVersion]);
+
+  // The run controller reads the latest settings when a run starts.
+  useEffect(() => { getSettings = () => settingsRef.current; }, []);
+
+  const page = {
+    solve: <SolvePage params={route.params} />,
+    puzzles: <PuzzlesPage params={route.params} />,
+    studio: <StudioPage params={route.params} />,
+    runs: <RunsPage params={route.params} />,
+    data: <DataPage />,
+  }[route.path];
+
+  return (
+    <AppContext.Provider value={value}>
+      <header>
+        <div className="bar">
+          <span className="mark" aria-hidden="true" />
+          <strong>Oekaki Logic Lab</strong>
+          <nav aria-label="ページ">
+            {routes.map(r => (
+              <a key={r.path} href={`#/${r.path}`} aria-current={route.path === r.path ? 'page' : undefined}>{r.label}</a>
+            ))}
+          </nav>
+          <div className="workers">
+            <WorkerBadge worker={services.compilerWorker} label="コンパイラ" />
+            <WorkerBadge worker={services.executionWorker} label="実行" />
+          </div>
+        </div>
+      </header>
+      <main id="page">{page}</main>
+      <div className="toasts" role="status" aria-live="polite">
+        {toasts.map(t => <div key={t.id} className={`toast ${t.kind}`}>{t.message}</div>)}
+      </div>
+    </AppContext.Provider>
+  );
+}
+
+let getSettings: () => Settings;
+
+async function boot() {
+  const root = createRoot(document.getElementById('root')!);
+  let db: Database;
+  try {
+    db = await Database.open();
+  } catch (error) {
+    root.render(<main className="fatal"><h1>保存領域を開けません</h1><p>{String(error)}</p></main>);
+    return;
+  }
+  const firstRun = !(await db.get('settings', 'settings'));
+  let settings = await db.settings();
+  if (firstRun) {
+    if ((await db.all('puzzles')).length === 0) await db.batch(put => samplePuzzles().forEach(p => put('puzzles', p)));
+    settings = await db.saveSettings({ lastPuzzleId: 'sample-cross' });
+  }
+  getSettings = () => settings;
+  const compilerWorker = new DotnetWorker('compiler');
+  const executionWorker = new DotnetWorker('execution');
+  const compiler = new CompilerClient(compilerWorker);
+  const exec = new ExecutionClient(executionWorker);
+  const run = new RunController(db, exec, () => getSettings());
+  setupMonaco(() => (compilerWorker.state === 'ready' ? compiler : null));
+  const services: Services = { db, compilerWorker, executionWorker, compiler, exec, run };
+  (window as unknown as { __lab: Services }).__lab = services; // for automated browser checks
+  root.render(<StrictMode><App services={services} initialSettings={settings} /></StrictMode>);
+}
+
+boot();

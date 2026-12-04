@@ -2,24 +2,12 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>プラグイン実験室 | Oekaki Logic Lab</title>
-<link rel="icon" href="data:,"><link rel="stylesheet" href="./assets/editor.css"><link rel="stylesheet" href="./lab.css">
-<script type="module" src="./assets/editor.js"></script>
+<title>Oekaki Logic Lab</title>
+<link rel="icon" href="data:,"><link rel="stylesheet" href="./assets/app.css">
+<script type="module" src="./assets/app.js"></script>
 </head>
 <body>
-<header><div class="bar"><span class="mark" aria-hidden="true"></span><strong>Oekaki Logic Lab</strong><span class="phase">Phase 1 · エンジン統合確認</span></div></header>
-<main>
-<div class="intro"><div><h1>プラグイン実験室</h1><p>C# の推論プラグインを書き、推論エンジンで固定の問題に適用して結果を確かめられます。</p></div><span id="status" role="status">実行環境を準備中…</span></div>
-<div class="workspace">
-<section class="code"><div class="file"><span class="lang">C#</span><h2>Plugin.cs</h2></div>
-<div id="editor"></div>
-<div class="actions"><button id="run" class="primary" disabled>コンパイルして実行</button><button id="stop" disabled>停止</button><button id="format" disabled>整形</button><button id="complete" disabled>補完</button></div>
-</section>
-<aside>
-<section class="panel"><h2>テスト用の問題</h2><div class="fixture"><div class="grid" aria-hidden="true"></div><div><strong>5 列 × 5 行</strong><small>行・列ヒント 1 / 3 / 5 / 3 / 1（基盤確認用）</small></div></div></section>
-<section class="panel output"><h2>実行結果</h2><small id="run-meta">未実行</small><pre id="result" aria-live="polite">実行すると、エンジンの終了状態・推論の履歴・最終盤面がここに表示されます。</pre></section>
-<section class="panel"><h2>コード診断</h2><div id="diagnostics" aria-live="polite">準備中…</div></section>
-</aside>
-</div>
-<p class="hint"><kbd>Ctrl</kbd> + <kbd>Space</kbd> で補完 · <code>board.</code> と <code>line.</code> で候補を比較できます。盤面の記号は # = 黒、x = 白、. = 未確定。</p>
-</main></body></html>
+<div id="root"><p style="padding:40px;font-family:system-ui,sans-serif;color:#506762">読み込み中…</p></div>
+<noscript>このアプリは JavaScript と WebAssembly を使います。</noscript>
+</body>
+</html>

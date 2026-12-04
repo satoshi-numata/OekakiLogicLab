@@ -109,6 +109,39 @@ public sealed class InterchangeTests
     }
 
     [Fact]
+    public void Steps_and_terminations_serialize_like_trace_elements()
+    {
+        // The execution Worker sends steps and terminations one by one; they must match the trace's own elements.
+        var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("key", new AnswerKey(Puzzles.Cross5Answer))]);
+        session.Run();
+        var trace = System.Text.Json.Nodes.JsonNode.Parse(Interchange.SerializeTrace(session.ToTrace()))!;
+        var steps = trace["steps"]!.AsArray();
+        Assert.Equal(session.Steps.Count, steps.Count);
+        for (var i = 0; i < steps.Count; i++)
+            Assert.Equal(steps[i]!.ToJsonString(), System.Text.Json.Nodes.JsonNode.Parse(Interchange.SerializeStep(session.Steps[i]))!.ToJsonString());
+        Assert.Equal(trace["termination"]!.ToJsonString(),
+            System.Text.Json.Nodes.JsonNode.Parse(Interchange.SerializeTermination(session.Termination!))!.ToJsonString());
+    }
+
+    [Fact]
+    public void Issues_serialize_as_an_array()
+    {
+        Assert.Equal("[]", Interchange.SerializeIssues([]).Trim());
+        var issues = System.Text.Json.Nodes.JsonNode.Parse(Interchange.SerializeIssues(new Puzzle(2, 1, [[3]], [[1], [1]]).Validate()))!.AsArray();
+        Assert.NotEmpty(issues);
+        Assert.Equal("row", (string)issues[0]!["line"]!["axis"]!);
+    }
+
+    [Fact]
+    public void Board_rows_are_read_or_rejected_with_a_format_error()
+    {
+        var board = Interchange.ParseBoardRows(Puzzles.Cross5(), ["..#..", ".....", "x....", ".....", "....."]);
+        Assert.Equal(2, 25 - board.UnknownCount);
+        Assert.Throws<InterchangeFormatException>(() => Interchange.ParseBoardRows(Puzzles.Cross5(), ["..#.."]));
+        Assert.Throws<InterchangeFormatException>(() => Interchange.ParseBoardRows(Puzzles.Cross5(), ["..?..", ".....", ".....", ".....", "....."]));
+    }
+
+    [Fact]
     public void Every_status_has_a_stable_name()
     {
         foreach (var status in Enum.GetValues<RunStatus>())

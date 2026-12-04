@@ -1,126 +1,314 @@
-// Run with playwright-cli run-code --filename=tests/browser.js on the locally served app.
+// End-to-end checks of the stage 2 app. Run with `playwright-cli -s=<session> run-code --filename=tests/browser.js`
+// on a page that has the locally served app (npm start) open. Every check uses fresh browser contexts, so stored
+// data of the session is not touched. Test plugins below are test-only rules (fixed answers, faults), not reasoning.
 async page => {
-  const context = page.context();
+  const url = page.url().split('#')[0];
+  const browser = page.context().browser();
   const checks = [];
-  const requests = [];
-  const errors = [];
-  const onRequest = req => requests.push({ url: req.url(), method: req.method() });
-  const onError = e => errors.push(String(e));
-  context.on('request', onRequest);
-  page.on('pageerror', onError);
+  const timings = {};
   const check = (name, passed, detail) => {
     if (!passed) throw new Error(name + ': ' + JSON.stringify(detail));
     checks.push({ name, detail });
   };
-  const has = (selector, text) => page.waitForFunction(([selector, text]) =>
-    document.querySelector(selector)?.textContent.includes(text), [selector, text], { timeout: 25000 });
-  const read = selector => page.locator(selector).innerText();
-  const input = page.getByRole('textbox');
-  const isMac = await page.evaluate(() => navigator.platform.includes('Mac'));
-  const replace = async value => {
-    await input.focus();
-    await page.keyboard.press('Escape');
-    await page.keyboard.press(isMac ? 'Meta+a' : 'Control+a');
-    await page.keyboard.insertText(value);
-  };
-  const wrap = body => 'using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Test : IAlgorithm\n{\n    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)\n    {\n        ' + body + '\n    }\n}';
-  const bodyLine = 8;
-  const execute = async (state, output) => {
-    await page.locator('#run').click();
-    await has('#run-meta', state);
-    const result = await read('#result');
-    if (!result.includes(output)) throw new Error('Unexpected output: ' + result);
-    return { result, meta: await read('#run-meta') };
-  };
-  const completion = async (prefix, expected, excluded) => {
-    // Paste a partially written method, then type the dot to exercise the editor provider.
-    await replace('using OekakiLogic.Api;\nclass T { string Read(IReadOnlyBoard board) { var item = ' + prefix + '; return item');
+  const mod = (await page.evaluate(() => navigator.platform.includes('Mac'))) ? 'Meta' : 'Control';
+
+  const using = 'using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n';
+  const plugin = (name, body, members = '') =>
+    `${using}public sealed class ${name} : IAlgorithm\n{\n${members}    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)\n    {\n        ${body}\n    }\n}\n`;
+  // Test-only rule: the known answer of the 5x5 cross sample, one row per deduction.
+  const fixedCross = plugin('FixedCross', `for (var y = 0; y < board.Height; y++)
+        {
+            var cells = new List<CellAssignment>();
+            for (var x = 0; x < board.Width; x++)
+                cells.Add(new CellAssignment(x, y, Answer[y][x] == '#' ? CellState.Filled : CellState.Empty));
+            yield return new Deduction(cells, Evidence.FromLine(LineRef.Row(y), "test fixture row " + y));
+        }`, '    private static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];\n');
+  const throws = plugin('Throws', 'throw new System.InvalidOperationException("test failure");');
+  const loops = plugin('Loops', 'while (true) { }');
+  const endless = plugin('Endless', 'while (true) yield return new Deduction([new CellAssignment(0, 0, CellState.Empty)], Evidence.FromLine(LineRef.Row(0), "repeat"));');
+
+  async function openApp(context) {
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', e => errors.push(String(e)));
     const start = Date.now();
-    await page.keyboard.type('.');
-    const popup = page.locator('.suggest-widget.visible');
-    await popup.getByRole('option', { name: new RegExp(expected) }).first().waitFor({ timeout: 15000 });
-    const names = await popup.locator('.label-name').allTextContents();
-    check('dot completion ' + prefix, names.includes(expected) && !names.includes(excluded), { names, ms: Date.now() - start });
-    await page.keyboard.press('Escape');
-  };
+    await tab.goto(url + '#/solve');
+    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 90000 });
+    return { tab, errors, readyMs: Date.now() - start };
+  }
+
+  const contexts = [];
   try {
-    // Reload inside the instrumented session so requests also include Worker boot and metadata.
-    const start = Date.now();
-    await page.reload();
-    await has('#diagnostics', 'エラー・警告なし');
-    const readyMs = Date.now() - start;
-    const colors = await page.locator('.view-lines span[class^=mtk]').evaluateAll(nodes =>
-      [...new Set(nodes.map(n => getComputedStyle(n).color))]);
-    check('syntax highlighting', colors.length >= 3, colors);
-    const sample = await execute('STALLED', '0 手');
-    check('template plugin runs on the engine and stalls (A01)', true, sample);
+    const context = await browser.newContext({ acceptDownloads: true });
+    contexts.push(context);
+    const requests = [];
+    context.on('request', r => requests.push({ url: r.url(), method: r.method() }));
+    const { tab, errors, readyMs } = await openApp(context);
+    timings.firstReadyMs = readyMs;
+    const status = () => tab.locator('[data-testid=run-status]').innerText();
+    const meta = () => tab.locator('[data-testid=run-meta]').innerText();
+    const waitStatus = (text, timeout = 30000) => tab.waitForFunction(t =>
+      document.querySelector('[data-testid=run-status]')?.textContent.includes(t), text, { timeout });
+    const button = name => tab.getByRole('button', { name, exact: true });
+    const go = async route => {
+      await tab.evaluate(r => { location.hash = '#/' + r; }, route);
+      await tab.waitForTimeout(150);
+    };
+
+    // ---- A01: no plugin, nothing is decided --------------------------------------------------
+    await button('実行').click();
+    await waitStatus('STALLED');
+    check('A01 no plugins: STALLED with 0 steps and 0 known cells', (await meta()).startsWith('0 手 · 確定 0 / 25'), await meta());
+
+    // ---- Studio: plugins, completion, diagnostics, formatting, versions --------------------------
+    const editor = () => tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
+    const diagnostics = () => tab.locator('[data-testid=diagnostics]');
+    const compileState = () => tab.locator('[data-testid=compile-state]').innerText();
+    const editorLines = () => tab.locator('.view-line').allInnerTexts();
+    const setSource = async text => {
+      await editor().focus();
+      await tab.keyboard.press('Escape');
+      await tab.keyboard.press(mod + '+a');
+      await tab.keyboard.insertText(text);
+    };
+    const waitClean = () => tab.waitForFunction(() =>
+      document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
+    const create = async id => {
+      await go('studio');
+      await tab.getByLabel('新しいプラグインの ID').fill(id);
+      await button('新規作成').click();
+      await tab.getByRole('heading', { name: id + '.cs' }).waitFor({ timeout: 10000 });
+    };
+    const compile = async (source, expected) => {
+      if (source) await setSource(source);
+      await waitClean();
+      const start = Date.now();
+      await button('コンパイルして版を保存').click();
+      await tab.waitForFunction(t => document.querySelector('[data-testid=compile-state]')?.textContent.includes(t), expected, { timeout: 60000 });
+      return Date.now() - start;
+    };
+
+    await create('test.scratch');
+    await waitClean();
+    check('template compiles cleanly in the editor', true, await diagnostics().innerText());
+    const completion = async (prefix, expected, excluded) => {
+      await setSource('using OekakiLogic.Api;\nclass T { string Read(IReadOnlyBoard board) { var item = ' + prefix + '; return item');
+      const start = Date.now();
+      await tab.keyboard.type('.');
+      const popup = tab.locator('.suggest-widget.visible');
+      await popup.getByRole('option', { name: new RegExp(expected) }).first().waitFor({ timeout: 20000 });
+      const names = await popup.locator('.label-name').allTextContents();
+      check(`A06 completion after ${prefix}.`, names.includes(expected) && !names.includes(excluded), { names: names.slice(0, 12), ms: Date.now() - start });
+      await tab.keyboard.press('Escape');
+    };
     await completion('board', 'GetRow', 'Length');
     await completion('board.GetRow(0)', 'Clues', 'GetRow');
-    await replace('using OekakiLogic.Api;\nclass T { Boa');
-    await page.locator('#complete').click();
-    await page.locator('.suggest-widget.visible').getByRole('option', {name:/Board/}).first().waitFor();
-    await page.keyboard.press('Enter');
-    await has('.view-lines', 'Board');
-    check('API class completion and insertion', true, 'Boa → Board');
-    const baseline = requests.length;
-    await context.setOffline(true);
-    const compact = 'using System.Collections.Generic;using System.Threading;using OekakiLogic.Api;\npublic class Test:IAlgorithm{public IEnumerable<Deduction> Infer(IReadOnlyBoard board,CancellationToken ct){var row=board.GetRow(0);yield return new Deduction([row.Assign(row.Length/2,CellState.Filled)],Evidence.FromLine(row.Id,"v2="+(row.Length+board.Height)));}}';
-    await replace(compact);
-    const before = await execute('STALLED', 'v2=10');
-    if (!before.result.includes('(列3,行1)=黒')) throw new Error('Unexpected step: ' + before.result);
-    await page.locator('#format').click();
-    await page.waitForFunction(() => document.querySelector('.view-lines').textContent.replaceAll('\u00a0', ' ').includes('row = board.GetRow(0)'));
-    const after = await execute('STALLED', 'v2=10');
-    check('new version / offline format and execution', before.result === after.result, { before, after });
-    await replace(wrap('return board.Width;'));
-    await has('#diagnostics', 'CS0029');
-    const diagnostic = await read('#diagnostics');
-    await page.locator('.squiggly-error').first().waitFor();
-    // Read the rendered line: the editor re-indents pasted text.
-    const column = (await page.locator('.view-line', { hasText: 'board.Width' }).first().textContent()).replaceAll('\u00a0', ' ').indexOf('board.Width') + 1;
-    check('semantic error location and marker', column > 0 && diagnostic.includes(bodyLine + ' 行 ' + column + ' 列'), diagnostic);
-    const failed = await execute('コンパイルエラー', 'CS0029');
-    check('invalid edit never runs old DLL', !failed.result.includes('v2=10'), failed);
-    await replace(wrap('return "ok"'));
-    await has('#diagnostics', 'CS1002');
-    check('syntax error', true, await read('#diagnostics'));
-    await replace('public class Empty {}');
-    check('contract validation', true, await execute('実行エラー', 'IAlgorithm'));
-    await replace(wrap('throw new System.InvalidOperationException("fixture-exception");'));
-    check('plugin exception is PLUGIN_ERROR', true, await execute('PLUGIN_ERROR', 'fixture-exception'));
-    await replace(wrap('yield return new Deduction([new CellAssignment(9, 9, CellState.Filled)], new Evidence([], [], "oob"));'));
-    const invalid = await execute('INVALID_DEDUCTION', '盤面（5 × 5）の外');
-    check('engine structural check rejects out-of-bounds (A04)', invalid.result.includes('0 手'), invalid);
-    await replace(wrap('var a = new[] { "xx#xx", "x###x", "#####", "x###x", "xx#xx" }; for (var y = 0; y < board.Height; y++) for (var x = 0; x < board.Width; x++) if (board[x, y] == CellState.Unknown) yield return new Deduction([new CellAssignment(x, y, a[y][x] == \'#\' ? CellState.Filled : CellState.Empty)], new Evidence([], [], "answer key fixture"));'));
-    const solved = await execute('SOLVED', '25 手');
-    check('answer-key fixture reaches SOLVED in WebAssembly', solved.result.includes('#####'), solved);
-    await completion('board.GetRow(1)', 'Length', 'Height');
-    check('no requests during offline editing and execution', requests.length === baseline, requests.slice(baseline));
-    await context.setOffline(false);
-    await replace(wrap('while (true) { }'));
-    await page.locator('#run').click();
-    await page.waitForTimeout(350);
-    await page.locator('#stop').click();
-    await has('#result', '操作により');
-    await has('#diagnostics', 'エラー・警告なし');
-    check('manual termination preserves source', (await read('.view-lines')).includes('while'), await read('#result'));
-    await page.locator('#run').click();
-    await has('#result', '時間制限');
-    await has('#diagnostics', 'エラー・警告なし');
-    check('watchdog recovery', true, await read('#result'));
-    await replace(wrap('yield return new Deduction([board.GetRow(0).Assign(0, CellState.Empty)], new Evidence([], [], "recovered"));'));
-    check('execution after termination', true, await execute('STALLED', 'recovered'));
-    const http = requests.filter(r => /^https?:/.test(r.url));
-    const origin = new URL(page.url()).origin;
-    check('static same-origin GET only', http.every(r => new URL(r.url).origin === origin && r.method === 'GET'), http.length);
-    check('no page exceptions', errors.length === 0, errors);
-    return { browser: await page.evaluate(() => navigator.userAgent), readyMs, checks };
+
+    // A07: a type error is located, blocks the version, and formatting keeps the meaning.
+    await setSource(plugin('Broken', 'int count = "text";\n        yield break;'));
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CS0029'), null, { timeout: 30000 });
+    const diagText = await diagnostics().innerText();
+    const lines = (await editorLines()).map(l => l.replace(/ /g, ' '));
+    const brokenLine = lines.findIndex(l => l.includes('"text"')) + 1;
+    const brokenColumn = lines[brokenLine - 1].indexOf('"text"') + 1;
+    check('A07 diagnostic position of the type error', diagText.includes(`${brokenLine} 行 ${brokenColumn} 列 · CS0029`), { diagText, brokenLine, brokenColumn });
+    await button('コンパイルして版を保存').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
+    check('A07 failed compile creates no version', await tab.getByText('まだ版がありません').isVisible(), await compileState());
+    const messy = plugin('Messy', 'for(var i=0;i<board.Width;i++){ct.ThrowIfCancellationRequested();}\n  yield break;');
+    await setSource(messy);
+    await waitClean();
+    await button('整形').click();
+    await tab.waitForFunction(() => [...document.querySelectorAll('.view-line')].some(l => l.textContent.replace(/ /g, ' ').includes('for (var i = 0; i < board.Width; i++)')), null, { timeout: 30000 });
+    const squash = s => s.replace(/\s+/g, '');
+    const formatted = (await editorLines()).join('\n');
+    check('A07 formatting changes layout only', squash(formatted) === squash(messy), { formatted });
+    timings.compileV1Ms = await compile(null, 'v1 を保存');
+    check('formatted source compiles to v1', (await tab.locator('table.versions tbody tr').count()) === 1, await compileState());
+    timings.compileSameMs = await compile(null, '新しい版は作りません');
+    check('unchanged source does not create a version', (await tab.locator('table.versions tbody tr').count()) === 1, await compileState());
+
+    // Plugins used in the runs below.
+    for (const [id, source] of [['test.fixed-cross', fixedCross], ['test.throws', throws], ['test.loops', loops], ['test.endless', endless]]) {
+      await create(id);
+      await compile(source, 'v1 を保存');
+    }
+    check('test plugins compiled to v1', true, null);
+
+    // ---- Solve: lineup, steps, history, A08 pinned versions -----------------------------------
+    await go('solve');
+    const only = async (...ids) => {
+      for (const box of await tab.locator('.lineup input[type=checkbox]').all()) {
+        const name = await box.evaluate(el => el.closest('li').querySelector('.link').textContent);
+        if ((await box.isChecked()) !== ids.includes(name)) await box.click();
+      }
+    };
+    const reset = async () => { if (await button('リセット').isEnabled()) await button('リセット').click(); };
+    await reset();
+    await only('test.fixed-cross');
+    await button('1 手進める').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=run-meta]')?.textContent.startsWith('1 手'), null, { timeout: 30000 });
+    const changed = await tab.locator('.cell.changed').count();
+    check('one step sets row 1 and highlights it with its evidence line', changed === 5 && (await tab.locator('.clue.row.active').count()) === 1, { changed });
+    check('history lists the accepted step', (await tab.locator('.steps li').count()) === 2, await tab.locator('.steps').innerText());
+
+    // Edit and compile v2 (throws) while the run is paused at step 1.
+    await go('studio');
+    await tab.locator('nav[aria-label=プラグインの一覧] button', { hasText: 'test.fixed-cross' }).click();
+    await tab.getByRole('heading', { name: 'test.fixed-cross.cs' }).waitFor();
+    await compile(throws.replace('Throws', 'FixedCross'), 'v2 を保存');
+    check('A08 compiling during a paused run reports that the run keeps its versions', (await compileState()).includes('開始時の版のまま'), await compileState());
+    await go('solve');
+    check('A08 pinned version shown', (await tab.locator('.note.pinned').innerText()).includes('test.fixed-cross v1'), await tab.locator('.note.pinned').innerText());
+    await button('実行').click();
+    await waitStatus('SOLVED');
+    const stepsText = await tab.locator('.steps').innerText();
+    check('A08 run finishes with v1 only (SOLVED, 5 steps, 13 filled)', (await meta()).startsWith('5 手 · 確定 25 / 25') && (await tab.locator('.cell.filled').count()) === 13 && !stepsText.includes('v2'), { meta: await meta() });
+    await reset();
+    await button('実行').click();
+    await waitStatus('PLUGIN_ERROR');
+    check('A05 exception is classified as PLUGIN_ERROR (v2 after reset)', (await tab.locator('.termination').innerText()).includes('InvalidOperationException'), await tab.locator('.termination').innerText());
+
+    // A05: infinite loop -> watchdog terminates the Worker (TIMEOUT), and the UI recovers.
+    await go('data');
+    await tab.getByLabel('Worker の監視時間 (ms)').fill('4000');
+    await button('設定を保存').click();
+    await go('solve');
+    await reset();
+    await only('test.loops');
+    const start = Date.now();
+    await button('実行').click();
+    await waitStatus('TIMEOUT', 30000);
+    timings.watchdogMs = Date.now() - start;
+    check('A05 infinite loop ends as TIMEOUT by the watchdog', (await tab.locator('.termination').innerText()).includes('timeout.watchdog'), { ms: timings.watchdogMs });
+    const restart = Date.now();
+    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 60000 });
+    timings.executionRestartMs = Date.now() - restart;
+    await reset();
+    await only('test.fixed-cross');
+    await tab.getByLabel('test.fixed-cross の版').selectOption('1');
+    await button('実行').click();
+    await waitStatus('SOLVED');
+    check('A05 UI recovers after the Worker restart (old version selectable)', true, await meta());
+
+    // Stop while a plugin does not return.
+    await reset();
+    await only('test.loops');
+    await button('実行').click();
+    await tab.waitForTimeout(500);
+    await button('停止').click();
+    await waitStatus('CANCELLED', 15000);
+    check('Stop terminates a stuck plugin and records CANCELLED', (await tab.locator('.termination').innerText()).includes('cancelled.terminated'), null);
+    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 60000 });
+
+    // Endless enumeration of an already-known cell.
+    await reset();
+    await only('test.endless');
+    await button('実行').click();
+    await tab.waitForFunction(() => /LIMIT_REACHED|TIMEOUT/.test(document.querySelector('[data-testid=run-status]')?.textContent), null, { timeout: 30000 });
+    check('A05 endless enumeration ends by a limit', true, await status());
+
+    // Try: preview without changing the board.
+    await reset();
+    await only('test.fixed-cross');
+    await tab.locator('.lineup li', { hasText: 'test.fixed-cross' }).getByRole('button', { name: '試す' }).click();
+    await tab.locator('[aria-label=試行の結果]').waitFor({ timeout: 20000 });
+    check('Try previews 5 cells and does not advance the run', (await tab.locator('.cell.preview').count()) === 5 && (await meta()).startsWith('0 手'), await meta());
+
+    // Manual start board and branch.
+    await reset();
+    await button('開始盤面を編集').click();
+    await tab.locator('.cell[data-x="0"][data-y="0"]').click({ button: 'right' });
+    await button('編集を終える').click();
+    await button('実行').click();
+    await waitStatus('SOLVED');
+    check('manual start board is used', (await meta()).includes('開始盤面を編集済み'), await meta());
+    await tab.locator('.steps li').nth(2).getByRole('button').click();
+    await button('この盤面から分岐').click();
+    check('branch makes the selected board the new start', (await meta()).startsWith('0 手 · 確定 10 / 25'), await meta());
+
+    // ---- A12: saved runs survive a reload and replay without plugins --------------------------
+    const runsBefore = await tab.evaluate(() => window.__lab.db.all('runs').then(r => r.length));
+    await tab.reload();
+    await tab.waitForFunction(() => window.__lab && document.querySelector('nav'), null, { timeout: 60000 });
+    await tab.evaluate(() => {
+      window.__execCalls = 0;
+      const worker = window.__lab.executionWorker;
+      const call = worker.call.bind(worker);
+      worker.call = (...args) => { window.__execCalls++; return call(...args); };
+    });
+    await go('runs');
+    await tab.locator('nav[aria-label=実行記録の一覧] button', { hasText: '解答完了' }).last().click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=replay-meta]')?.textContent.startsWith('5 / 5 手'), null, { timeout: 10000 });
+    const replay = {
+      filled: await tab.locator('.cell.filled').count(),
+      steps: await tab.locator('.steps li').count(),
+      calls: await tab.evaluate(() => window.__execCalls),
+    };
+    await tab.getByRole('button', { name: '最初へ' }).click();
+    replay.startFilled = await tab.locator('.cell.filled').count();
+    check('A12 saved run restored after reload; replay runs no plugin', runsBefore >= 7 && replay.filled === 13 && replay.steps === 6 && replay.calls === 0 && replay.startFilled === 0, { runsBefore, ...replay });
+
+    // ---- Puzzle editor ----------------------------------------------------------------------
+    await go('puzzles');
+    await button('新規作成').click();
+    await tab.getByLabel('幅（列数）').fill('5');
+    await tab.getByLabel('高さ（行数）').fill('5');
+    for (const [x, y] of [[0, 0], [1, 0], [2, 1], [4, 4]]) await tab.locator(`.cell[data-x="${x}"][data-y="${y}"]`).click();
+    await button('絵からヒントを作る').click();
+    check('clues generated from a drawing', (await tab.getByLabel('行ヒント').inputValue()) === '2\n1\n\n\n1', await tab.getByLabel('行ヒント').inputValue());
+    await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
+    await tab.getByLabel('行ヒント').fill('6\n1\n\n\n1');
+    await tab.waitForFunction(() => document.querySelector('.validation .errors'), null, { timeout: 20000 });
+    check('Contracts validation reports a clue longer than its line', true, await tab.locator('.validation').innerText());
+    await tab.getByLabel('行ヒント').fill('2\n1\n\n\n1');
+    await tab.getByLabel('題名').fill('E2E 問題');
+    await button('保存').click();
+    await tab.locator('nav[aria-label=問題の一覧] button', { hasText: 'E2E 問題' }).waitFor();
+    check('puzzle saved', true, null);
+
+    // ---- A15: backup to a new environment ------------------------------------------------------
+    await go('data');
+    const [download] = await Promise.all([tab.waitForEvent('download'), button('バックアップを書き出す').click()]);
+    const backupPath = await download.path();
+    const fresh = await browser.newContext();
+    contexts.push(fresh);
+    const other = await openApp(fresh);
+    timings.secondReadyMs = other.readyMs;
+    const o = other.tab;
+    await o.evaluate(() => { location.hash = '#/data'; });
+    const [chooser] = await Promise.all([o.waitForEvent('filechooser'), o.getByRole('button', { name: 'バックアップを読み込む', exact: true }).click()]);
+    await chooser.setFiles(backupPath);
+    await o.getByRole('dialog', { name: '取り込みの確認' }).waitFor();
+    const generation = await o.evaluate(() => window.__lab.executionWorker.generation);
+    await o.getByRole('dialog').getByRole('button').first().click();
+    await o.waitForFunction(() => !document.querySelector('[role=dialog]'), null, { timeout: 10000 });
+    const imported = await o.evaluate(async () => ({
+      versions: (await window.__lab.db.all('pluginVersions')).length,
+      artifacts: (await window.__lab.db.all('artifacts')).length,
+      runs: (await window.__lab.db.all('runs')).length,
+      lineup: (await window.__lab.db.settings()).lineup,
+      watchdogMs: (await window.__lab.db.settings()).watchdogMs,
+      puzzle: (await window.__lab.db.all('puzzles')).find(p => p.title === 'E2E 問題')?.source,
+      generation: window.__lab.executionWorker.generation,
+    }));
+    check('A15 import keeps versions, sources, runs, settings; nothing compiled, loaded or enabled',
+      imported.versions === 6 && imported.artifacts === 0 && imported.runs === runsBefore && imported.watchdogMs === 4000
+        && imported.lineup.length === 5 && imported.lineup.every(e => !e.enabled) && imported.puzzle?.kind === 'original'
+        && imported.generation === generation, imported);
+    await o.evaluate(() => { location.hash = '#/studio?id=test.fixed-cross'; });
+    await o.getByRole('heading', { name: 'test.fixed-cross.cs' }).waitFor({ timeout: 10000 });
+    await o.locator('table.versions tr', { hasText: 'v1' }).getByRole('button', { name: '再コンパイルして照合' }).click();
+    await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('ハッシュ一致'), null, { timeout: 60000 });
+    check('A15 imported version rebuilds to the recorded artifact hash', true, await o.locator('[data-testid=compile-state]').innerText());
+    const origin = new URL(url).origin;
+    const foreign = requests.filter(r => !(r.url.startsWith(origin + '/') || r.url.startsWith('blob:') || r.url.startsWith('data:')) || r.method !== 'GET');
+    check('only same-origin GET requests', foreign.length === 0, { total: requests.length, foreign: foreign.slice(0, 5) });
+    check('no page errors', errors.length === 0 && other.errors.length === 0, [...errors, ...other.errors]);
+    return { passed: checks.length, timings, checks: checks.map(c => c.name) };
   } catch (error) {
-    throw new Error(String(error) + ' after ' + checks.map(c => c.name).join(', ') +
-      '\n' + await page.locator('main').innerText());
+    throw new Error(`${error.message}\n(after ${checks.length} checks; last: ${checks.at(-1)?.name ?? 'none'})`);
   } finally {
-    await context.setOffline(false);
-    context.off('request', onRequest);
-    page.off('pageerror', onError);
+    for (const c of contexts) await c.close();
   }
 }
