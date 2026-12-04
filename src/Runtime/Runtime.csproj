@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PublishTrimmed>false</PublishTrimmed>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <WasmEnableHotReload>false</WasmEnableHotReload>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <CompressionEnabled>false</CompressionEnabled>
+    <WasmFingerprintDotnetJs>false</WasmFingerprintDotnetJs>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Sdk.WebAssembly.Pack" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp.Workspaces" />
+    <ProjectReference Include="../Contracts/Contracts.csproj" />
+    <ProjectReference Include="../Engine/Engine.csproj" />
+  </ItemGroup>
+  <Target Name="PublishPluginReferences" AfterTargets="Publish">
+    <ItemGroup>
+      <PluginReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime' Or '%(Filename)' == 'OekakiLogic.Api' Or '%(Filename)' == 'System.Collections' Or '%(Filename)' == 'System.Linq'" />
+    </ItemGroup>
+    <Copy SourceFiles="@(PluginReference)" DestinationFolder="$(PublishDir)/wwwroot/refs" />
+    <WriteLinesToFile File="$(PublishDir)/wwwroot/refs/list.txt" Lines="@(PluginReference->'%(Filename)%(Extension)')" Overwrite="true" />
+  </Target>
+</Project>

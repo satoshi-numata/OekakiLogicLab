@@ -1,0 +1,7 @@
+<Project>
+  <!-- Shared by every .NET project. Restores must match the committed packages.lock.json files. -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

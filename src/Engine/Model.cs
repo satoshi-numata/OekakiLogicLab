@@ -1,0 +1,149 @@
+using OekakiLogic.Api;
+
+namespace OekakiLogic.Engine;
+
+/// <summary>エンジンの版と実行方式。実行条件のハッシュや記録に含める。</summary>
+public static class EngineInfo
+{
+    /// <summary>エンジンの版。意味が変わる変更で上げる。</summary>
+    public const string Version = "0.1.0";
+
+    /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
+    public const string Strategy = "priority-restart-v1";
+}
+
+/// <summary>実行の状態。<see cref="Running"/> 以外は終了状態。</summary>
+public enum RunStatus
+{
+    /// <summary>まだ終了していない（次の一手を求められる）。</summary>
+    Running,
+    /// <summary>全マス確定かつ全ヒントと整合。一意性は別判定。</summary>
+    Solved,
+    /// <summary>有効な全プラグインを試して新規確定なし（失敗ではなく観測結果）。</summary>
+    Stalled,
+    /// <summary>ヒント形式・サイズ・初期マス・プラグイン設定などの入力異常。</summary>
+    InvalidInput,
+    /// <summary>範囲外、既知値との衝突、返値の形式違反など。</summary>
+    InvalidDeduction,
+    /// <summary>確定した行・列や完成盤面がヒントと一致しないなど、構造上検出できる矛盾。</summary>
+    Contradiction,
+    /// <summary>プラグインの例外。</summary>
+    PluginError,
+    /// <summary>実行時間の制限に到達。</summary>
+    Timeout,
+    /// <summary>手数・列挙件数などの制限に到達。</summary>
+    LimitReached,
+    /// <summary>人間の停止操作による中断。</summary>
+    Cancelled,
+}
+
+/// <summary>実行に参加するプラグインと、その版の識別情報。</summary>
+/// <param name="PluginId">プラグイン ID（例: <c>human.my-rule</c>）。実行内で一意。</param>
+/// <param name="Version">プラグインの版（例: <c>0.1.0</c>）。</param>
+/// <param name="Algorithm">プラグインのインスタンス。</param>
+public sealed record PluginBinding(string PluginId, string Version, IAlgorithm Algorithm)
+{
+    /// <summary>コンパイル成果物のハッシュ（例: <c>sha256:…</c>）。ネイティブのテスト用プラグインでは省略可。</summary>
+    public string? ArtifactHash { get; init; }
+
+    /// <summary>記録用の識別情報（インスタンスを含まない）。</summary>
+    public PluginRef ToRef() => new(PluginId, Version, ArtifactHash);
+}
+
+/// <summary>記録・再生用のプラグイン識別情報。</summary>
+public sealed record PluginRef(string PluginId, string Version, string? ArtifactHash = null);
+
+/// <summary>実行の制限。既定値はすべて「エンジン自身では打ち切らない」に近い安全側の値。</summary>
+public sealed record EngineOptions
+{
+    /// <summary>既定の設定。</summary>
+    public static EngineOptions Default { get; } = new();
+
+    /// <summary>受理する手数の上限。null なら無制限（単調な更新なので最大でもマス数で止まる）。</summary>
+    public int? MaxSteps { get; init; }
+
+    /// <summary>1 回の呼出しで調べる推論の上限。進捗のない推論を無限に列挙するプラグインを止める。</summary>
+    public int MaxDeductionsPerCall { get; init; } = 100_000;
+
+    /// <summary>1 回の呼出しの時間制限。null なら無制限。協調的な停止のみで、無限ループの強制停止はホスト（Worker 終了）の役割。</summary>
+    public TimeSpan? PerCallTimeLimit { get; init; }
+
+    /// <summary>実行全体のプラグイン計算時間の上限。null なら無制限。Step 操作の間の待ち時間は含めない。</summary>
+    public TimeSpan? RunTimeLimit { get; init; }
+}
+
+/// <summary>受理された推論一手。盤面への反映は原子的に行われる。</summary>
+/// <param name="Number">手番（1 始まり）。適用後のリビジョンと等しい。</param>
+/// <param name="Plugin">推論を返したプラグイン。</param>
+/// <param name="Changes">この一手で新たに確定したマス（プラグインが返した順）。</param>
+/// <param name="AlreadyKnown">一手に含まれていたが、既に同じ値だったマス。</param>
+/// <param name="Evidence">根拠（複製済みで不変）。</param>
+public sealed record Step(
+    int Number,
+    PluginRef Plugin,
+    IReadOnlyList<CellAssignment> Changes,
+    IReadOnlyList<CellAssignment> AlreadyKnown,
+    Evidence Evidence)
+{
+    /// <summary>適用前のリビジョン。</summary>
+    public int BeforeRevision => Number - 1;
+
+    /// <summary>適用後のリビジョン。</summary>
+    public int AfterRevision => Number;
+}
+
+/// <summary>実行が終了した理由。</summary>
+/// <param name="Status">終了状態。</param>
+/// <param name="Code">機械判定用のコード（例: <c>deduction.conflict</c>）。</param>
+/// <param name="Message">人間向けの説明。</param>
+public sealed record Termination(RunStatus Status, string Code, string Message)
+{
+    /// <summary>原因となったプラグイン（あれば）。</summary>
+    public string? PluginId { get; init; }
+
+    /// <summary>その呼出しで何番目（0 始まり）に列挙された推論か（推論の形式違反のとき）。</summary>
+    public int? DeductionIndex { get; init; }
+
+    /// <summary>プラグイン例外の型名。</summary>
+    public string? ExceptionType { get; init; }
+
+    /// <summary>問題の不備（入力異常のとき）。</summary>
+    public IReadOnlyList<PuzzleIssue> PuzzleIssues { get; init; } = [];
+
+    /// <summary>ヒントと一致しなかった行・列（矛盾のとき）。</summary>
+    public IReadOnlyList<LineRef> Lines { get; init; } = [];
+
+    /// <summary>関係するマス（推論の形式違反のとき）。</summary>
+    public Cell? Cell { get; init; }
+}
+
+/// <summary><see cref="ReasoningSession.Step"/> の結果。</summary>
+/// <param name="Status">呼出し後の状態。</param>
+/// <param name="Step">受理した一手（なければ null）。一手を受理した直後に終了状態になることもある。</param>
+/// <param name="Termination">終了した場合の理由。</param>
+public sealed record StepOutcome(RunStatus Status, Step? Step, Termination? Termination);
+
+/// <summary>プラグインごとの呼出し統計。</summary>
+public sealed class PluginStatistics(string pluginId)
+{
+    /// <summary>プラグイン ID。</summary>
+    public string PluginId { get; } = pluginId;
+
+    /// <summary>Infer を呼んだ回数。</summary>
+    public int Calls { get; internal set; }
+
+    /// <summary>受理された手数。</summary>
+    public int AcceptedSteps { get; internal set; }
+
+    /// <summary>調べた推論の数（進捗なしを含む）。</summary>
+    public int ExaminedDeductions { get; internal set; }
+
+    /// <summary>新たに確定したマスの数。</summary>
+    public int NewCells { get; internal set; }
+
+    /// <summary>そのうち黒の数。</summary>
+    public int NewFilled { get; internal set; }
+
+    /// <summary>プラグインの計算に使った時間。</summary>
+    public TimeSpan Elapsed { get; internal set; }
+}

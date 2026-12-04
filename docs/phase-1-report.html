@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,"><title>第1段階 基本設計・共通API 報告書 | Oekaki Logic Lab</title>
+<style>
+:root{font-family:"Hiragino Sans","Yu Gothic",system-ui,sans-serif;color:#203434;background:#f3f6f5;line-height:1.75}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;background:white;padding:clamp(22px,5vw,62px)}header{border-top:6px solid #177662;padding-top:22px}header p:first-child{font-weight:700;color:#286555;letter-spacing:.04em}h1{font-size:clamp(1.9rem,5vw,2.8rem);letter-spacing:-.045em;line-height:1.22;margin:.25em 0}h2{font-size:1.55rem;color:#153d37;border-bottom:1px solid #bccfc8;padding-bottom:6px;margin:2em 0 .65em}h3{font-size:1.08rem;margin:1.5em 0 .2em}p{margin:.55em 0}a{color:#09654e;text-underline-offset:3px}code,pre{font-family:Menlo,Consolas,monospace;font-size:.88em}pre{padding:14px 18px;background:#edf4f1;border-left:3px solid #378f76;overflow:auto;line-height:1.65}table{width:100%;border-collapse:collapse;margin:1em 0;font-size:.94em}th,td{text-align:left;vertical-align:top;border-bottom:1px solid #d9e3df;padding:9px 10px}thead{background:#edf4f1}th:first-child{min-width:6.5em}ul,ol{padding-left:1.6em}li{margin:.4em 0}figure{margin:1em 0}img{width:100%;height:auto;display:block;border:1px solid #d6e1dd}figcaption,.muted{color:#556861;font-size:.9em}.lead{font-size:1.1em}.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px;margin:1.2em 0}.metrics div{background:#eff6f2;padding:10px 14px;color:#35564c}.metrics strong{display:block;font:600 1.6em system-ui;color:#145444}summary{cursor:pointer;color:#09654e}.wrap{overflow-x:auto}.raw{white-space:pre-wrap;overflow-wrap:anywhere}nav{display:flex;flex-wrap:wrap;gap:6px 20px;margin-top:1.3em}footer{margin:2.5em 0 0;border-top:1px solid #ccd9d4;padding-top:1em}@media print{body,main{background:white;padding:0}nav,details{display:none}h2,h3{break-after:avoid}tr,figure{break-inside:avoid}a{color:inherit}}
+</style>
+</head>
+<body><main>
+<header><p>Oekaki Logic Lab · web_oekaki-logic-lab</p>
+<h1>第1段階 基本設計・共通API 報告書</h1><p class="muted">2026年12月4日 · macOS 27.0.1 / arm64 · .NET SDK 10.0.300 · ローカルの Google Chrome 158.0.8127.107</p>
+<p class="lead"><strong>テスト用フィクスチャだけを使って、受入試験 A01〜A04 に合格した。</strong> 盤面・推論・プラグイン契約を <code>OekakiLogic.Api</code> に定め、標準の実行方式 <code>priority-restart-v1</code> を <code>OekakiLogic.Engine</code> に実装した。同じエンジンをブラウザ内の .NET WebAssembly でも動かし、エディタで書いた C# プラグインが STALLED・PLUGIN_ERROR・INVALID_DEDUCTION・SOLVED に正しく分類されることを Chrome で確認した。<strong>公開 API は人間のレビュー待ちの提案である。</strong></p></header>
+<div class="metrics"><div>ネイティブテスト<strong>95 / 95 合格</strong></div><div>ブラウザ操作試験<strong>20 / 20 合格</strong></div><div>補完（ウォーム中央値）<strong>3.4 ms</strong></div><div>コンパイル＋実行（中央値）<strong>9.9 ms</strong></div></div>
+<nav aria-label="目次"><a href="#scope">範囲</a><a href="#architecture">アーキテクチャ</a><a href="#board">盤面データ構造</a><a href="#engine">推論エンジン</a><a href="#writing">プラグインの書き方</a><a href="#review">レビュー依頼</a><a href="#results">試験結果</a><a href="#limits">未解決点と次段階</a><a href="#reproduce">再現手順</a></nav>
+
+<h2 id="scope">第1段階の範囲</h2>
+<p>設計書 16.2 の第1段階「純粋 Engine・API」にあたる。ドメイン型、読み取り専用の盤面、標準スケジューラ、履歴、ネイティブテストを実装し、完了条件の A01〜A04 をテストフィクスチャだけで確かめた。推論アルゴリズムそのもの（左寄せ・右寄せなど）は一切実装していない。テストで盤面を進めるプラグインは、テスト内に書いた固定の割当や答えを写すだけのフィクスチャである。</p>
+<table><thead><tr><th>成果物</th><th>内容</th></tr></thead><tbody>
+<tr><td><code>src/Contracts</code></td><td>公開 API <code>OekakiLogic.Api</code>（v1）。段階0の検証用契約 <code>IProbePlugin</code> / <code>BoardView</code> は削除した。</td></tr>
+<tr><td><code>src/Engine</code></td><td>実行セッション、構造検査、ヒント照合、履歴・再生・分岐、JSON 入出力。</td></tr>
+<tr><td><code>src/Runtime</code></td><td>段階0のホストを新契約に移行。エディタのプラグインをエンジンで固定の問題に適用する。</td></tr>
+<tr><td><code>tests/Engine.Tests</code></td><td>xUnit v3（Microsoft Testing Platform）。60 メソッド・95 ケース。</td></tr>
+<tr><td>リポジトリ</td><td><code>OekakiLogic.slnx</code>、<code>Directory.Build.props</code>（ロックファイル必須）、<code>Directory.Packages.props</code>（中央管理）、<code>AGENTS.md</code> / <code>CLAUDE.md</code>、<code>plugins/human</code>・<code>plugins/ai</code>。</td></tr>
+</tbody></table>
+
+<h2 id="architecture">アーキテクチャ</h2>
+<pre>                ┌──────────────────────────────┐
+ 人間のプラグイン ──▶│ OekakiLogic.Api（Contracts）  │◀── BCL のみ参照
+ （Roslyn でコンパイル）│ 盤面・推論・IAlgorithm        │
+                └──────────────▲───────────────┘
+                               │
+                ┌──────────────┴───────────────┐
+                │ OekakiLogic.Engine            │  スケジューラ・構造検査
+                │ ReasoningSession / Replay     │  履歴・JSON
+                └──────────────▲───────────────┘
+                               │
+     ┌─────────────────────────┴──────────┐   ┌───────────────────────┐
+     │ Runtime（browser-wasm, Web Worker） │   │ Engine.Tests（native） │
+     │ Roslyn・動的ロード・JSExport         │   │ xUnit v3               │
+     └────────────────────────────────────┘   └───────────────────────┘
+   （第3段階）Validator は独立プロジェクト。Engine・Contracts・プラグインから参照しない。</pre>
+<table><thead><tr><th>モジュール</th><th>責務</th><th>しないこと</th></tr></thead><tbody>
+<tr><td>Contracts</td><td>座標・状態・盤面の読み取り・推論一手・プラグイン契約・問題の制約</td><td>配置候補の生成、強制マス抽出、ヒント照合などの解法。エンジンへの参照</td></tr>
+<tr><td>Engine</td><td>プラグイン呼出し、順序、状態遷移、構造検査、確定した行・列のヒント照合、ログ</td><td>独自推論、正解への参照、未確定マスの補完</td></tr>
+<tr><td>Runtime</td><td>Roslyn によるコンパイル、ロード、エンジンの呼出し、Worker 通信</td><td>プラグインへの Engine の公開（参照アセンブリに含めない）</td></tr>
+</tbody></table>
+<p>依存方向は <code>ArchitectureTests</code> で固定した。Contracts の参照は <code>System.*</code> のみ、Engine は Contracts と <code>System.*</code> のみ。Contracts の公開型の一覧もテストに書き、型を増やすとテストが失敗する（レビューを経て一覧を更新する）。プラグインのコンパイル参照は <code>OekakiLogic.Api</code>・<code>System.Runtime</code>・<code>System.Collections</code> に、今回 <code>System.Linq</code> を加えた。</p>
+
+<h2 id="board">盤面データ構造</h2>
+<h3>意味論</h3>
+<ul>
+<li>座標は 0 始まり。X は列（左から）、Y は行（上から）。画面表示は 1 始まり（例: 列3,行1）。</li>
+<li>行の Index は Y、列の Index は X。行・列の中の位置は左から右・上から下。</li>
+<li>状態は <code>Unknown</code> / <code>Filled</code> / <code>Empty</code>。推論中の遷移は Unknown → Filled / Empty の一方向だけ。</li>
+<li>ヒントは黒ブロック長の並び。空の並びは黒マスなし。外部形式の <code>[0]</code> は JSON 取込時だけ空として扱う。</li>
+</ul>
+<h3>公開型（<code>namespace OekakiLogic.Api</code>）</h3>
+<table><thead><tr><th>型</th><th>役割</th></tr></thead><tbody>
+<tr><td><code>CellState</code>, <code>Axis</code></td><td>マスの状態、行か列か</td></tr>
+<tr><td><code>Cell(X, Y)</code>, <code>LineRef(Axis, Index)</code></td><td>座標、行・列の参照。<code>LineRef.Row(y)</code>、<code>.CellAt(position)</code></td></tr>
+<tr><td><code>CellAssignment(Cell, State)</code></td><td>1 マスの確定</td></tr>
+<tr><td><code>IReadOnlyBoard</code></td><td><code>Width</code>・<code>Height</code>・<code>[x, y]</code>・<code>[cell]</code>・<code>GetRow</code>・<code>GetColumn</code>・<code>GetLine</code>・<code>Rows</code>・<code>Columns</code>・<code>Lines</code>（行→列）・<code>Contains</code></td></tr>
+<tr><td><code>IReadOnlyLine</code></td><td><code>IReadOnlyList&lt;CellState&gt;</code>。<code>Id</code>・<code>Axis</code>・<code>Index</code>・<code>Length</code>・<code>Clues</code>・<code>ToCell</code>・<code>Assign</code>。行と列を同じコードで扱える</td></tr>
+<tr><td><code>Deduction(Assignments, Evidence)</code></td><td>同一の根拠に基づく 1 個以上の確定</td></tr>
+<tr><td><code>Evidence(Cells, Lines, Explanation)</code></td><td>根拠のマス・行列・説明。<code>Evidence.FromLine(line, "…")</code></td></tr>
+<tr><td><code>IAlgorithm</code></td><td><code>IEnumerable&lt;Deduction&gt; Infer(IReadOnlyBoard, CancellationToken)</code></td></tr>
+<tr><td><code>Puzzle</code></td><td>サイズ・行列ヒント・初期マス。入力は複製して不変に保つ。<code>Validate()</code> で構造上の不備を列挙</td></tr>
+<tr><td><code>Board</code></td><td>不変のスナップショット。<code>Create</code>・<code>Parse</code>（<code>#</code> 黒・<code>x</code> 白・<code>.</code> 未確定）・<code>With</code>（新しい盤面を返す）・<code>ToRows</code></td></tr>
+<tr><td><code>PuzzleIssue</code>, <code>PuzzleException</code>, <code>PluginApi.Version</code></td><td>問題の不備、API 版（1）</td></tr>
+</tbody></table>
+<p>盤面は更新のたびに新しい <code>Board</code> を作る。プラグインには不変のスナップショットをそのまま渡すので、書き換えはできない。<code>Board.With</code> は新しい盤面を返すだけで、エンジンの状態に影響しない（仮定を置いた盤面を自分で作る、といった使い方はできる）。問題の ID・題名・出典は <code>Puzzle</code> に含めず、保存形式の <code>PuzzleDocument</code> に置いた。プラグインが問題 ID で分岐する余地をなくすためである。</p>
+<h3>問題の構造検査</h3>
+<p><code>size.width</code>・<code>size.height</code>（1〜100）、<code>clues.row-count</code>・<code>clues.column-count</code>、<code>clue.value</code>（1 以上）、<code>clue.length</code>（ブロック長＋間隔が長さ以内）、<code>clues.total</code>（行と列の黒マス総数が一致）、<code>initial.state</code>・<code>initial.bounds</code>・<code>initial.duplicate</code>。いずれもマスを確定しない検査で、解の存在は判定しない。</p>
+
+<h2 id="engine">推論エンジン</h2>
+<h3>標準方式 priority-restart-v1</h3>
+<pre>開始時: 問題に不備 → INVALID_INPUT／設定に不備 → INVALID_INPUT
+        確定済みの行・列にヒント不一致 → CONTRADICTION／全マス確定かつ整合 → SOLVED
+Step():
+  手数の上限 → LIMIT_REACHED
+  for plugin in 有効なプラグイン（指定順）:
+      停止要求 → CANCELLED／実行時間の上限 → TIMEOUT
+      for deduction in plugin.Infer(盤面, token):     # 列挙順も実験結果の一部
+          時間・件数の上限を確認 → TIMEOUT / LIMIT_REACHED
+          構造検査（違反 → INVALID_DEDUCTION、部分更新なし）
+          新しいマスを含む → 受理して列挙子を破棄
+      例外 → PLUGIN_ERROR
+      受理したら: 盤面へ原子的に反映し Step を記録
+                  新たに全マス確定した行・列をヒントと照合 → CONTRADICTION
+                  全マス確定 → SOLVED
+                  return（次の手は先頭のプラグインから）
+  どのプラグインも新しいマスを返さない → STALLED</pre>
+<h3>構造検査（<code>DeductionChecker</code>）</h3>
+<table><thead><tr><th>コード</th><th>条件</th></tr></thead><tbody>
+<tr><td><code>deduction.null</code> / <code>deduction.assignments-null</code> / <code>plugin.null-sequence</code></td><td>null の推論・割当・列挙</td></tr>
+<tr><td><code>deduction.empty</code></td><td>割当が 0 件（一手と認めない）</td></tr>
+<tr><td><code>deduction.state</code></td><td>Unknown や未定義の値への確定</td></tr>
+<tr><td><code>deduction.bounds</code></td><td>範囲外のマス</td></tr>
+<tr><td><code>deduction.duplicate</code></td><td>同じ一手の中で同じマスを 2 回指定（値が同じでも違反）</td></tr>
+<tr><td><code>deduction.conflict</code></td><td>既知の値と異なる確定</td></tr>
+<tr><td><code>evidence.*</code></td><td>根拠が null、根拠のマス・行列が範囲外・未定義</td></tr>
+</tbody></table>
+<p>既知と同じ値のマスは進捗に数えず、<code>Step.AlreadyKnown</code> に分けて記録する。新しいマスを含まない推論は読み飛ばすが、形式違反なら読み飛ばさずに停止する。これは構造の検査であり、推論が論理的に正しいことは保証しない（第3段階の Oracle の役割）。</p>
+<h3>終了状態</h3>
+<p>SOLVED、STALLED、INVALID_INPUT、INVALID_DEDUCTION、CONTRADICTION、PLUGIN_ERROR、TIMEOUT、LIMIT_REACHED、CANCELLED の 9 種（設計書 8.3）。終了理由 <code>Termination</code> はコード・説明・プラグイン ID・列挙中の位置・例外型・該当マス・矛盾した行列・問題の不備を持つ。</p>
+<h3>制限と停止</h3>
+<table><thead><tr><th>設定</th><th>既定</th><th>動作</th></tr></thead><tbody>
+<tr><td><code>MaxSteps</code></td><td>なし</td><td>手数の上限。単調な更新なので最大でもマス数で止まる</td></tr>
+<tr><td><code>MaxDeductionsPerCall</code></td><td>100,000</td><td>進捗のない推論を際限なく列挙するプラグインを止める</td></tr>
+<tr><td><code>PerCallTimeLimit</code></td><td>なし</td><td>1 回の呼出しの時間。トークンの取消と、各推論の受取り後の経過時間で判定</td></tr>
+<tr><td><code>RunTimeLimit</code></td><td>なし</td><td>プラグインの計算時間の合計。Step 操作の間の待ち時間は含めない</td></tr>
+</tbody></table>
+<p>エンジン内の停止は協調的である。<code>while (true) { }</code> のような同期的な無限ループは止められないため、段階0と同じく画面側の監視タイマーで Worker を終了・再生成する。時間は <code>TimeProvider</code> から読み、テストでは手動の時計を使う。</p>
+<h3>実行モードの土台</h3>
+<table><thead><tr><th>モード（8.2）</th><th>第1段階の API</th></tr></thead><tbody>
+<tr><td>Step / Run</td><td><code>session.Step()</code>（受理した一手と状態を返す）、<code>session.Run()</code></td></tr>
+<tr><td>Pause / Resume</td><td>手の境界で <code>Step()</code> を呼ぶのをやめる・再開する（ホスト側の制御）</td></tr>
+<tr><td>Stop</td><td><code>CancellationToken</code>。応答しなければ Worker 終了</td></tr>
+<tr><td>Try selected</td><td><code>session.Try(plugin)</code>。盤面・履歴・統計を変えずに一手をプレビュー</td></tr>
+<tr><td>Replay</td><td><code>RunTrace.BoardAt(revision)</code>、<code>Replay.Apply</code>。プラグインを実行しない</td></tr>
+<tr><td>Branch</td><td><code>new ReasoningSession(trace.BoardAt(k), plugins)</code>。元の実行は変わらない</td></tr>
+<tr><td>Batch</td><td>第4段階（同じセッションを繰り返し使う）</td></tr>
+</tbody></table>
+<h3>記録形式（JSON schemaVersion 1）</h3>
+<p>問題は設計書 13.2 の形式をそのまま読み書きする（<code>Interchange.ParsePuzzle</code> / <code>SerializePuzzle</code>）。実行記録は 13.3 の実行設定とイベントを 1 つにまとめた形で、実行方式・エンジン版・API 版・問題・プラグイン（ID・版・成果物ハッシュ）・制限・開始盤面・状態・終了理由・手の列を持つ。実測時間は含めないので、同じ条件の 2 回の実行は同一の文字列になる（テストで確認）。読み込み時に全手を再生し、盤面と食い違う記録は拒否する。</p>
+<pre>{ "stepIndex": 1, "beforeRevision": 0, "afterRevision": 1,
+  "pluginId": "fixture.key", "pluginVersion": "1.0.0",
+  "assignments": [ { "x": 0, "y": 0, "state": "empty" } ],
+  "alreadyKnown": [],
+  "evidence": { "cells": [], "lines": [], "explanation": "answer key fixture" } }</pre>
+
+<h2 id="writing">プラグインの書き方</h2>
+<p>エディタの初期ソース（<code>ui/Plugin.cs</code>）は何も推論しないひな形で、実行すると STALLED になる。形だけを示すと次のとおり。</p>
+<pre>using System.Collections.Generic;
+using System.Threading;
+using OekakiLogic.Api;
+
+public sealed class MyAlgorithm : IAlgorithm
+{
+    public IEnumerable&lt;Deduction&gt; Infer(IReadOnlyBoard board, CancellationToken ct)
+    {
+        foreach (var line in board.Lines)            // 全行のあとに全列
+        {
+            ct.ThrowIfCancellationRequested();
+            // line.Clues・line[i]・line.Length を読んで自分の推論を書く。
+            // 成立したときだけ、確定するマスと根拠を返す:
+            // yield return new Deduction(
+            //     [line.Assign(i, CellState.Filled), line.Assign(j, CellState.Empty)],
+            //     Evidence.FromLine(line.Id, "なぜそう言えるか"));
+        }
+    }
+}</pre>
+<ul>
+<li>一度の呼出しで連鎖させる必要はない。エンジンは最初の新しい一手だけを受理し、盤面を更新して呼び直す。</li>
+<li>既に分かっているマスを含めてもよい（進捗には数えない）。同じマスを 2 回入れない。</li>
+<li><code>line.Assign(position, state)</code> が行・列の位置を盤面座標に変換する。行と列を同じコードで書ける。</li>
+<li>時刻・乱数・外部状態に依存しない。同じ盤面には同じ列挙を返す。</li>
+</ul>
+
+<h2 id="review">APIレビューの依頼事項</h2>
+<p>設計書 17.2 で「プラグイン API の粒度は Phase 1 で本人がレビュー」とされている。以下は今回の判断と、変えたい場合の影響である。</p>
+<table><thead><tr><th>論点</th><th>今回の判断</th><th>代替案</th></tr></thead><tbody>
+<tr><td>名前空間</td><td>段階0の <code>OekakiLogic.Api</code> を継続</td><td>設計書の <code>Nonogram.Contracts</code>（全ソースの using が変わる）</td></tr>
+<tr><td>同値の重複</td><td>同じマスを 2 回含む一手は違反</td><td>同値の重複は許し、矛盾だけ違反にする</td></tr>
+<tr><td>行・列の矛盾検出</td><td>全マス確定した行・列はその時点でヒントと照合（方式 v1 に含む）</td><td>盤面完成時だけ照合する（誤推論の発見が遅れる）</td></tr>
+<tr><td>具象 <code>Board</code> の公開</td><td>プラグインのテストや仮定の盤面づくりに使えるよう公開</td><td>Engine 内部に隠し、テスト用ヘルパーを別アセンブリにする</td></tr>
+<tr><td>行と列の共通化</td><td><code>IReadOnlyLine</code> をリストとして扱え、<code>Assign</code> で座標変換。<code>System.Linq</code> を参照に追加</td><td>LINQ を参照から外す（素朴な for だけで書く方針）</td></tr>
+<tr><td>根拠</td><td><code>Evidence</code> は必須、説明は空文字も可</td><td>説明を必須にする／根拠を任意にする</td></tr>
+<tr><td>ヒント総数の不一致</td><td>INVALID_INPUT として実行しない</td><td>実行は許し、Oracle に任せる</td></tr>
+<tr><td>メタデータ</td><td>ソース外（manifest）に置く方針のまま、第2段階で保存形式を決める</td><td>属性でソース内に書く</td></tr>
+</tbody></table>
+
+<h2 id="results">試験結果</h2>
+<h3>ネイティブ（<code>dotnet test tests/Engine.Tests</code>）</h3>
+<table><thead><tr><th>分類</th><th>主な確認事項</th></tr></thead><tbody>
+<tr><td>受入 A01</td><td>プラグイン 0 個・何も返さないプラグインで STALLED、手数 0、盤面不変。空ヒントの問題も未確定のまま。初期マスは保持し、それ以上広げない</td></tr>
+<tr><td>受入 A02</td><td>固定のフィクスチャが指定したマスだけが変わり、ID・版・成果物ハッシュ・根拠が記録される。同じ一手は次回は進捗なし</td></tr>
+<tr><td>受入 A03</td><td>1×10・ヒント 7 の行で、テスト内に書いた 4 マス（X = 3〜6）が座標どおり黒になる</td></tr>
+<tr><td>受入 A04</td><td>16 種類の形式違反で INVALID_DEDUCTION、正しい割当と混ざっていても盤面と履歴に部分的な更新なし</td></tr>
+<tr><td>スケジューリング</td><td>毎手先頭のプラグインから再開、最初の進捗だけ受理して列挙子を破棄（以降の要素は評価しない）、進捗のない一手の読み飛ばし、終了後は呼ばない</td></tr>
+<tr><td>終了状態</td><td>SOLVED、確定した行の矛盾、未完成の行は判定しない、開始時の完成盤面、INVALID_INPUT、例外（即時・遅延・破棄時）、null 列挙、停止要求、呼出し・実行全体の時間制限、件数・手数の上限</td></tr>
+<tr><td>隔離・履歴</td><td>プラグインは盤面を変えられない、返したリストを後で変えても記録は不変、Try は状態を変えない、全リビジョンの再生、同条件で同一の記録、分岐、不整合な記録の拒否</td></tr>
+<tr><td>形式・構造</td><td>13.2 の問題例の読込、往復変換、<code>[0]</code> の正規化、不正 JSON 9 種の拒否、記録の往復と再生、依存方向、公開型一覧、<code>Board</code> に setter がないこと</td></tr>
+</tbody></table>
+<p>合計 95 ケース（60 メソッド）すべて合格、実行時間 0.2 秒。</p>
+<h3>ブラウザ（<code>tests/browser.js</code>、Chrome 158）</h3>
+<p>段階0の 18 項目を新契約に書き換え、エンジン関連の 2 項目を加えた 20 項目に合格した。ひな形の実行が STALLED（0 手）になること（A01 のブラウザ版）、<code>board.</code> の補完に <code>Rows</code>・<code>Lines</code>・<code>GetLine</code> など、<code>board.GetRow(0).</code> の補完に <code>Clues</code>・<code>Assign</code>・<code>Length</code> が出ること、範囲外の割当が INVALID_DEDUCTION、例外が PLUGIN_ERROR、答えを写すフィクスチャが 25 手で SOLVED になることを、実際のエディタと Worker で確認した。通信遮断中の整形・補完・実行、手動停止と 10 秒の監視タイマーからの復帰、同一オリジンの GET のみ（591 件）、ページ例外 0 件も維持している。</p>
+<h3>計測（<code>tests/measure.js</code>、ウォーム時 20 回）</h3>
+<table><thead><tr><th>項目</th><th>第0段階</th><th>第1段階</th></tr></thead><tbody>
+<tr><td>補完 中央値 / p95</td><td>2.85 / 3.30 ms</td><td>3.40 / 4.30 ms</td></tr>
+<tr><td>コンパイル・ロード・実行 中央値 / p95</td><td>4.35 / 5.00 ms</td><td>9.90 / 11.40 ms（エンジンの実行を含む）</td></tr>
+<tr><td>初回の診断完了まで</td><td>0.99 秒</td><td>0.96 秒</td></tr>
+<tr><td>初回の応答本文合計</td><td>44.4 MB（199 応答）</td><td>44.6 MB（201 応答）</td></tr>
+</tbody></table>
+<p class="muted">ローカル配信 1 回の計測。第1段階の「実行」は 5×5 の問題に対する実行セッション全体を含むため、第0段階の単純な呼出しとは比較対象が異なる。</p>
+
+<h2 id="limits">未解決点・仕様からの変更・次段階</h2>
+<ul>
+<li><strong>Git が未初期化。</strong> 設計書 16.1 は最初の初期化を求めているが、許可なく初期化しない方針のため保留した。第1段階の成果を最初のコミットにすることを提案する。</li>
+<li><strong>ネイティブ CLI は未実装。</strong> エンジンは BCL 以外に依存しないので、第3段階で薄い CLI を追加できる（A13）。</li>
+<li><strong>A05（無限ループ・無限列挙）</strong>は、無限列挙をエンジンの件数制限で、同期的な無限ループを Worker の監視タイマーで止める構成まで確認した。実行用 Worker とコンパイル用 Worker の分離は第2段階の課題。</li>
+<li><strong>プラグインの manifest、版管理、成果物ハッシュの計算</strong>は第2段階。<code>PluginBinding.ArtifactHash</code> と記録形式の欄は用意済み。</li>
+<li><strong>実行条件のハッシュ</strong>（設計書 12.2）は第4段階。記録形式は時刻を含まない決定的な出力にしてある。</li>
+<li><strong>Oracle（独立検証）</strong>は第3段階。<code>ClueCheck</code> は Engine 内部の照合で、Oracle と共有しない。</li>
+<li>画面は段階0の 1 画面を新契約に移しただけで、盤面 UI・履歴表示は第2段階で作る。React の導入もそこで判断する。</li>
+<li>実行するコードの信頼範囲は段階0と同じ（本人が書いたコード・確認済みのコードのみ）。</li>
+</ul>
+
+<h2 id="reproduce">再現手順</h2>
+<pre>dotnet test tests/Engine.Tests      # ネイティブテスト（xUnit v3 / MTP）
+npm ci
+npm run build                       # dotnet publish（ロックファイル固定）＋ esbuild
+npm start                           # http://127.0.0.1:38471/
+playwright-cli -s=oekaki-check open http://127.0.0.1:38471/ --browser=chrome
+playwright-cli -s=oekaki-check run-code --filename=tests/browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/measure.js
+playwright-cli -s=oekaki-check close</pre>
+<footer><strong>主な依存と出典</strong><p>第0段階の依存に、テスト専用の xunit.v3 3.2.2（Apache-2.0）を追加した。版は <code>Directory.Packages.props</code> で管理し、各プロジェクトの <code>packages.lock.json</code> で固定している。<a href="nonogram_reasoning_lab_project_spec.html">企画・技術設計書</a> · <a href="phase-0-report.html">第0段階報告書</a> · <a href="../AGENTS.md">開発規則</a></p></footer>
+</main></body></html>

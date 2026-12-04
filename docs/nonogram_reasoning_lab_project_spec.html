@@ -1,0 +1,1569 @@
+<!DOCTYPE html>
+<html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="お絵描きロジック論理推論実験基盤の企画・要件・技術設計・実装指示書"><title>Nonogram Reasoning Lab | 企画・設計書 v0.1</title><style>
+:root{color-scheme:light;--ink:#162b35;--muted:#52646b;--teal:#176d70;--teal-dark:#124b51;--pale:#e9f4f3;--line:#d7e2e5;--paper:#fff;--bg:#f3f6f7;--accent:#b18039;--mono:ui-monospace,SFMono-Regular,Consolas,"Liberation Mono",monospace;--sans:system-ui,-apple-system,BlinkMacSystemFont,"Hiragino Sans","Yu Gothic",Meiryo,"Noto Sans CJK JP",sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:24px}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.85;overflow-wrap:break-word}a{color:var(--teal-dark);text-decoration-thickness:1px;text-underline-offset:3px}a:focus-visible,button:focus-visible,.table-wrap:focus-visible{outline:3px solid #c28c43;outline-offset:3px}button{font:inherit;cursor:pointer}nav{position:sticky;top:0;height:100vh;overflow:auto;padding:28px 19px 24px;background:#163842;color:#eef6f6;border-right:1px solid #31515b}nav .brand{display:block;font-size:18px;font-weight:800;color:white;text-decoration:none;line-height:1.3;margin-bottom:4px}nav .tagline{font-size:11px;color:#b9d0d1;letter-spacing:.10em}nav .nav-title{font-size:11px;letter-spacing:.12em;color:#b9d0d1;margin:24px 0 8px}nav .nav-links{display:grid;gap:2px}nav .nav-links a{font-size:12px;line-height:1.55;color:#eef5f5;display:flex;gap:8px;padding:6px 5px;text-decoration:none;border-radius:5px}nav .nav-links a:hover{background:#28535d}nav .nav-links a span{color:#a9c9ca;font:11px var(--mono);padding-top:3px;min-width:20px}nav button{display:block;margin-top:20px;background:#f1f8f7;color:#163842;border:0;border-radius:6px;padding:8px 15px;font-weight:700;font-size:12px}.layout{display:grid;grid-template-columns:248px minmax(0,1fr);max-width:1660px;margin:0 auto}.main{min-width:0;padding:36px 42px 64px;max-width:1130px;margin:0 auto;width:100%}.hero{background:#163842;color:white;padding:45px 42px 36px;border-radius:14px;border-bottom:5px solid #4e9a97;margin-bottom:28px}.eyebrow{font-size:11px;letter-spacing:.18em;font-weight:700;color:#b0d4d0}.hero h1{font-size:clamp(30px,4vw,52px);line-height:1.15;margin:14px 0 13px;letter-spacing:-.03em;font-weight:800}.hero .subtitle{font-size:18px;color:#d6ebea;line-height:1.7;margin:0 0 24px}.hero-meta{display:flex;flex-wrap:wrap;gap:8px;font-size:11px;color:#e9f3f2}.hero-meta span{border:1px solid #51757a;padding:3px 10px;border-radius:4px}.thesis{border-left:3px solid #86c4bc;padding:12px 0 0 16px;margin-top:27px;font-size:17px;line-height:1.7;color:#fff}.chapter{background:var(--paper);border:1px solid var(--line);border-radius:10px;margin:0 0 20px;padding:26px 32px 32px;min-width:0}.chapter h2{font-size:24px;line-height:1.5;margin:0 0 21px;letter-spacing:.015em;border-bottom:2px solid var(--teal);padding:0 0 11px;color:var(--teal-dark)}h3{font-size:18px;line-height:1.5;margin:30px 0 11px;border-left:4px solid #79a8a9;padding-left:11px;color:#1c4f56}p{margin:10px 0 15px}ul,ol{padding-left:25px;margin:12px 0 18px}li{padding:3px 0}strong{font-weight:750;color:#174b50}.hero strong,.layer strong{color:inherit}.table-wrap{overflow-x:auto;margin:18px 0 24px;max-width:100%;border:1px solid var(--line);border-radius:7px}table{border-collapse:collapse;width:100%;font-size:13.5px;line-height:1.65;text-align:left}th,td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top}th{background:#e7f0f1;font-weight:750;color:#1b4d54;white-space:normal}td:first-child{font-weight:650;color:#224c52}tr:last-child td{border-bottom:0}tbody tr:nth-child(even){background:#f7f9fa}code{font-family:var(--mono);font-size:.88em;background:#edf3f4;color:#16444a;padding:2px 4px;border-radius:3px;overflow-wrap:anywhere}pre{font-family:var(--mono);font-size:12.5px;line-height:1.65;background:#172d35;color:#eef6f5;padding:18px 20px;border-radius:8px;overflow:auto;tab-size:4;margin:16px 0 21px}pre code{background:transparent;color:inherit;padding:0;font-size:inherit;border-radius:0;overflow-wrap:normal}blockquote{border-left:4px solid #77a9a7;padding:10px 16px;background:#f1f7f6;margin:18px 0;color:#254a50}blockquote p{margin:0}.ref{font-size:.84em;font-weight:700;text-decoration:none;margin:0 1px;white-space:nowrap}.tiles{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:24px 0}.tiles>div{background:#edf5f4;border:1px solid #cfe2e0;border-radius:6px;padding:13px 11px}.tiles b{font:700 11px var(--mono);color:var(--teal)}.tiles p{margin:6px 0 0;font-size:13px;font-weight:650;line-height:1.5}.cycle{display:flex;align-items:stretch;gap:6px;margin:20px 0;flex-wrap:wrap}.cycle div{flex:1 1 105px;border:1px solid #b9d7d4;background:#eef7f6;padding:12px 8px;text-align:center;border-radius:6px;font-weight:750;font-size:12px;line-height:1.5}.cycle span{display:block;font-size:10px;font-weight:400;color:var(--muted);margin-top:6px}.cycle i{align-self:center;font-style:normal;color:var(--teal);font-weight:bold}.architecture{display:grid;gap:8px;max-width:730px;margin:22px auto 30px}.layer{padding:14px 19px;border:1px solid #c2d9db;border-radius:8px;background:#edf5f5;text-align:center;line-height:1.5}.layer strong{display:block;font-size:16px;color:var(--teal-dark)}.layer span{display:block;margin-top:5px;font-size:12px;color:var(--muted)}.layer.ui{background:#eaf0f8;border-color:#c6d6e6}.layer.host{background:#edf4f7}.layer.engine{background:#e2f2ef;border-color:#8bbab5}.arrow{text-align:center;font-size:11px;font-weight:700;color:var(--teal);line-height:1.4}.pluginrow{display:flex;gap:9px;margin:14px 0 0}.pluginrow div{flex:1;background:white;border:1px solid #bdd9d6;border-radius:5px;padding:8px;font-size:12px;font-weight:700}.isolation{margin-top:9px;border:2px dashed #b58a4f;background:#fbf8ef;border-radius:8px;text-align:center;padding:14px 18px}.isolation strong{display:block;color:#715226}.isolation span{display:block;font-size:12px;color:#615640}.example{border:1px solid var(--line);border-radius:8px;padding:16px;margin:20px 0}.line-label{font-size:12px;font-weight:700;color:var(--muted);margin-bottom:12px}.cellrow{display:grid;grid-template-columns:68px repeat(10,minmax(12px,32px));gap:3px;align-items:center;margin:4px 0}.cellrow span{font-size:12px;color:var(--muted);font-weight:700}.cellrow b,.cellrow i,.cellrow em{display:block;aspect-ratio:1;border:1px solid #a9b9be;border-radius:1px}.cellrow b{background:#354b55}.cellrow i{background:#fff}.cellrow em{background:#2b8a80;border-color:#26756f}.example p{font-size:12px;color:var(--muted);margin:12px 0 0}.mock,.screen{border:1px solid #c8d5d9;border-radius:9px;overflow:hidden;background:#f7fafb;margin:20px 0}.mock-head,.screenbar{background:#213b46;color:#fff;padding:10px 14px;font-weight:700;display:flex;flex-wrap:wrap;justify-content:space-between;gap:5px;font-size:13px}.mock-head span,.screenbar span{font-size:11px;font-weight:400;color:#c4d7dc}.mock-body,.screenbody{display:grid;grid-template-columns:minmax(140px,1fr) minmax(0,2fr);min-height:180px}.mock-side,.screenright{padding:14px;font-size:12px;line-height:1.6}.mock-side{border-right:1px solid var(--line)}.mock-side p,.screenright p{margin:7px 0}.mock-code{background:#fff;padding:12px;min-width:0}.mock-code>span{font:12px var(--mono);color:var(--muted)}.mock-code pre{margin:8px 0;padding:12px;font-size:11px}.mock-code mark{color:#9cf3df;background:transparent}.completion{font:11px/1.8 var(--mono);border:1px solid #b9d7d4;background:#f1f7f6;border-radius:4px;padding:7px 10px;width:max-content;max-width:100%}.mock-status{font-size:10px;color:var(--muted);margin-top:10px}.screenbody{grid-template-columns:minmax(0,1.25fr) minmax(150px,1fr)}.screenboard{background:#fff;border-right:1px solid var(--line);padding:16px}.screenlabel{font:700 10px/1.6 var(--mono);letter-spacing:.06em;color:var(--teal)}.boardexample{display:grid;grid-template-columns:repeat(6,minmax(14px,30px));grid-template-rows:repeat(6,auto);margin:12px auto;max-width:max-content}.boardexample div{width:100%;aspect-ratio:1;border:1px solid #d9e1e3;display:grid;place-items:center;font-size:12px;color:#60757d}.boardexample div.bclue{border:0;font-weight:700}.boardexample .black{background:#314650}.boardexample .new{background:#2c938a}.screencontrols{font:700 11px/1.5 var(--sans);text-align:center;color:var(--teal)}hr{border:none;border-top:1px solid var(--line)}.roadmap{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin:20px 0}.roadmap div{border:1px solid #c8dbda;background:#f0f7f6;padding:11px 7px;border-radius:5px;text-align:center}.roadmap b{display:block;font:800 23px var(--mono);color:var(--teal)}.roadmap span{display:block;font-size:11px;font-weight:700;line-height:1.4;margin-top:5px}.instruction{border-left:4px solid var(--teal);padding:14px 18px;background:#eef6f5;margin:18px 0}.instruction .eyebrow{color:var(--teal)}.instruction p{margin:7px 0 0}.closing{border-top:1px solid var(--line);margin-top:20px;padding:24px 0 8px;font-size:21px;font-weight:750;color:var(--teal-dark);line-height:1.7}.footer{color:var(--muted);font-size:11px;text-align:center;margin:25px 0}.mobile-toc{display:none}.backtop{color:var(--teal-dark);font-size:12px;text-align:right;margin-top:16px}.backtop a{text-decoration:none}
+@media(max-width:1050px){.layout{grid-template-columns:218px minmax(0,1fr)}.main{padding:24px}.chapter{padding:24px}.hero{padding:34px 26px}.cycle i{display:none}.roadmap{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:760px){.layout{display:block}nav{position:relative;height:auto;padding:18px 20px}nav .nav-title,nav .nav-links,nav button{display:none}.main{padding:12px}.hero{padding:26px 20px;margin-bottom:14px}.hero .subtitle{font-size:16px}.chapter{padding:20px 16px;margin-bottom:14px}.chapter h2{font-size:20px}h3{font-size:16px}.mobile-toc{display:block;background:#fff;border:1px solid var(--line);border-radius:8px;padding:12px 16px;margin:0 0 14px}.mobile-toc summary{cursor:pointer;font-weight:700;color:var(--teal-dark)}.mobile-toc .nav-links{display:grid;gap:4px;margin-top:8px}.mobile-toc a{font-size:13px;text-decoration:none}.mobile-toc a span{margin-right:10px;color:var(--muted);font:12px var(--mono)}.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}table{min-width:520px;font-size:12px}th,td{padding:8px}.mock-body,.screenbody{grid-template-columns:1fr}.mock-side,.screenboard{border-right:0;border-bottom:1px solid var(--line)}.pluginrow{flex-wrap:wrap}.screenbar span{display:none}.roadmap span{font-size:10px}.cellrow{grid-template-columns:50px repeat(10,minmax(8px,26px));gap:2px}.cellrow span{font-size:10px}.closing{font-size:18px}}@media print{@page{size:A4;margin:14mm 12mm}html{scroll-behavior:auto}body{background:#fff;font-size:10.5pt;line-height:1.65;color:#111}.layout{display:block;max-width:none}nav,.mobile-toc,.footer .backtop{display:none!important}.main{padding:0;max-width:none}.hero{border:1px solid #80999c;border-bottom:3px solid #176d70;background:#fff;color:#162b35;padding:16pt 18pt;border-radius:0;margin-bottom:12pt}.hero .eyebrow,.hero .subtitle,.hero-meta,.thesis{color:#254a50}.hero-meta span{border-color:#a6b8bc}.hero h1{font-size:28pt}.hero .subtitle,.thesis{font-size:12pt}.chapter{padding:0;border:0;border-radius:0;margin:0 0 16pt}.chapter h2{font-size:17pt;margin-top:18pt;break-after:avoid}h3{font-size:12pt;break-after:avoid}p,li{orphans:3;widows:3}.table-wrap{overflow:visible;border-radius:0;margin:10pt 0 12pt}table{font-size:8.6pt;min-width:0;table-layout:auto}thead{display:table-header-group}tr{break-inside:avoid}td,th{padding:5pt}pre{white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;background:#f4f6f6;color:#162b35;border:1px solid #cdd9da;font-size:8.5pt;padding:9pt;break-inside:auto}pre code{white-space:pre-wrap;overflow-wrap:anywhere}.tiles,.cycle,.architecture,.example,.mock,.screen,.roadmap,.instruction,blockquote{break-inside:avoid}.hero,.tiles,.cycle,.layer,.isolation,.boardexample,.cellrow,.mock,.screen,.roadmap,th{print-color-adjust:exact;-webkit-print-color-adjust:exact}.footer{margin:10pt 0}.ref{color:#333}.closing{font-size:14pt}.mock-code pre{background:#172d35;color:#fff;print-color-adjust:exact}}
+</style></head><body><div class="layout"><nav aria-label="章の目次"><a class="brand" href="#top">Nonogram<br>Reasoning Lab</a><div class="tagline">PROJECT BLUEPRINT / v0.1</div><div class="nav-title">CONTENTS / 19 CHAPTERS</div><div class="nav-links"><a href="#chapter-01"><span>01</span>エグゼクティブサマリー</a><a href="#chapter-02"><span>02</span>企画意図と到達目標</a><a href="#chapter-03"><span>03</span>開発分担と研究上の原則</a><a href="#chapter-04"><span>04</span>スコープと用語</a><a href="#chapter-05"><span>05</span>技術選定</a><a href="#chapter-06"><span>06</span>アーキテクチャ</a><a href="#chapter-07"><span>07</span>ドメインモデルとプラグインAPI</a><a href="#chapter-08"><span>08</span>推論実行エンジン</a><a href="#chapter-09"><span>09</span>ブラウザ内C# Playground</a><a href="#chapter-10"><span>10</span>ユーザーインターフェースと操作フロー</a><a href="#chapter-11"><span>11</span>検証と正当性保証</a><a href="#chapter-12"><span>12</span>実験設計・評価指標</a><a href="#chapter-13"><span>13</span>データ保存・交換仕様</a><a href="#chapter-14"><span>14</span>非機能要件・セキュリティ・運用</a><a href="#chapter-15"><span>15</span>テスト戦略・受入条件</a><a href="#chapter-16"><span>16</span>リポジトリ・開発計画</a><a href="#chapter-17"><span>17</span>Codex / Claude Codeへの実装指示</a><a href="#chapter-18"><span>18</span>参照情報と未検証事項</a><a href="#chapter-19"><span>19</span>結論</a></div><button type="button" onclick="window.print()">印刷 / PDF保存</button></nav><main class="main"><section class="hero" id="top">
+<div class="eyebrow">PROJECT BLUEPRINT / 2026.12.04</div>
+<h1>Nonogram Reasoning Lab</h1>
+<p class="subtitle">お絵描きロジックの論理推論を形式知化し、人間と生成AIの思考能力を拡張する実験環境</p>
+<div class="hero-meta"><span>企画・要件・技術設計・実装指示書</span><span>v0.1 / 設計提案</span><span>個人研究・趣味開発</span></div>
+<div class="thesis">解けることではなく、<strong>どのように解けるのかを理解し、再現し、自らの思考能力に還元すること。</strong></div>
+</section><details class="mobile-toc"><summary>目次（19章）</summary><div class="nav-links"><a href="#chapter-01"><span>01</span>エグゼクティブサマリー</a><a href="#chapter-02"><span>02</span>企画意図と到達目標</a><a href="#chapter-03"><span>03</span>開発分担と研究上の原則</a><a href="#chapter-04"><span>04</span>スコープと用語</a><a href="#chapter-05"><span>05</span>技術選定</a><a href="#chapter-06"><span>06</span>アーキテクチャ</a><a href="#chapter-07"><span>07</span>ドメインモデルとプラグインAPI</a><a href="#chapter-08"><span>08</span>推論実行エンジン</a><a href="#chapter-09"><span>09</span>ブラウザ内C# Playground</a><a href="#chapter-10"><span>10</span>ユーザーインターフェースと操作フロー</a><a href="#chapter-11"><span>11</span>検証と正当性保証</a><a href="#chapter-12"><span>12</span>実験設計・評価指標</a><a href="#chapter-13"><span>13</span>データ保存・交換仕様</a><a href="#chapter-14"><span>14</span>非機能要件・セキュリティ・運用</a><a href="#chapter-15"><span>15</span>テスト戦略・受入条件</a><a href="#chapter-16"><span>16</span>リポジトリ・開発計画</a><a href="#chapter-17"><span>17</span>Codex / Claude Codeへの実装指示</a><a href="#chapter-18"><span>18</span>参照情報と未検証事項</a><a href="#chapter-19"><span>19</span>結論</a></div></details>
+<section aria-labelledby="chapter-01" class="chapter"><h2 id="chapter-01">01　エグゼクティブサマリー</h2>
+<p>本プロジェクトは、お絵描きロジック（Nonogram、イラストロジック）を解く際に人間が用いる個々の論理的推論を、独立したC#プラグインとして記述し、その組合せの解答能力を実験するWebアプリケーションの開発である。通常の高性能ソルバーとは異なり、解答への到達速度や全問正解は最優先ではない。<strong>手詰まりもまた、現在の推論体系の限界を示す有益な実験結果</strong>である。</p>
+<p>発案者は自分が紙とペンで普段行う思考の実装に集中し、Codex・Claude Code等の生成AIに、編集UI、ランタイム、実験基盤、テスト、データ管理などの広い問題空間を委ねる。自分のアルゴリズムを出し尽くした後に初めてAIへ新しい推論を求め、提案された方法を人間が理解し、紙とペンで実践できる形で習得する。</p>
+<div class="tiles"><div><b>01 / Human</b><p>自らの推論を記述する</p></div><div><b>02 / Laboratory</b><p>推論の組合せ・限界を観測する</p></div><div><b>03 / AI</b><p>新しい推論を発見・提案する</p></div><div><b>04 / Human</b><p>新しい思考を習得する</p></div></div>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>項目</th>
+<th>基本方針</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>仮称</td>
+<td>Nonogram Reasoning Lab（NRL）</td>
+</tr>
+<tr>
+<td>プラットフォーム</td>
+<td>Webブラウザ、静的ホスティング、ローカルデータ優先</td>
+</tr>
+<tr>
+<td>フロントエンド</td>
+<td>TypeScript / React / Vite / CodeMirror 6</td>
+</tr>
+<tr>
+<td>推論エンジン・プラグイン</td>
+<td>C# / .NET WebAssembly / Roslyn</td>
+</tr>
+<tr>
+<td>実行環境</td>
+<td>Web Worker、原則としてサーバー不要</td>
+</tr>
+<tr>
+<td>検証基盤</td>
+<td>独立した厳密ソルバー、ネイティブCLI、単体・E2Eテスト</td>
+</tr>
+<tr>
+<td>成果</td>
+<td>推論ライブラリ、再現可能な実験、思考技能の発展記録</td>
+</tr>
+</tbody>
+</table></div>
+<p>文書中の「必須」は当該開発段階で守る要件、「推奨」は設計案、「将来」は拡張候補を表す。仮称、UI構成、数値目標、API名・版選定は提案であり、実装前に確認・調整する。これは設計書であり、アプリケーションの動作を保証する完成品ではない。</p>
+</section><section aria-labelledby="chapter-02" class="chapter"><h2 id="chapter-02">02　企画意図と到達目標</h2>
+<h3>2.1　背景と課題</h3>
+<ul>
+<li>紙とペンで行う推論には、本人が言語化していない知識や、複数の推論がまとまった思考手順が含まれる。</li>
+<li>通常の探索ソルバーは正解を生成できても、その解法が人間の直感的・局所的な推論に対応するとは限らない。</li>
+<li>アプリの基盤を一人で実装する負担は大きく、本当に取り組みたい推論アルゴリズムの研究に到達する前に時間を消費しやすい。</li>
+<li>生成AIを先に推論の発案に使うと、自分固有の思考のベースラインが失われる。AIを導入する順序が重要である。</li>
+</ul>
+<h3>2.2　目的と成功の定義</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>目的</th>
+<th>成功の観測方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>暗黙知の形式知化</td>
+<td>人間が行う推論の一単位をコード・説明・適用例として保存できる</td>
+</tr>
+<tr>
+<td>推論能力の測定</td>
+<td>同じ問題集合に対し、有効なプラグイン集合を変えて比較できる</td>
+</tr>
+<tr>
+<td>思考の可視化</td>
+<td>任意の確定マスについて、その時点の盤面・推論・根拠を再現できる</td>
+</tr>
+<tr>
+<td>限界の発見</td>
+<td>誤答、手詰まり、未検証、時間切れを区別できる</td>
+</tr>
+<tr>
+<td>思考の拡張</td>
+<td>AI由来の新しい推論を、人間由来の推論と区別して評価できる</td>
+</tr>
+<tr>
+<td>人間への還元</td>
+<td>AI提案の推論を説明・手計算で再現し、実際に使えるようになる</td>
+</tr>
+</tbody>
+</table></div>
+<p>非目標：最速ソルバー競争、常時の全問完答、最初から人間の解法をAIが自動生成すること、カラー・多値Nonogramや画像自動認識を初版に含めること、一般公開のマルチユーザーサービス。実験上の探索ソルバーの利用は、検証・比較のみに限定する。</p>
+<h3>2.3　人間とAIによる学習循環</h3>
+<div class="cycle"><div>紙とペンで解く<span>暗黙知の観察</span></div><i>→</i><div>C#で推論を記述<span>形式知化</span></div><i>→</i><div>問題集合で実験<span>能力・限界の発見</span></div><i>→</i><div>AIに提案を求める<span>新しい推論の探索</span></div><i>→</i><div>人間が実践する<span>技能への還元</span></div></div>
+<p>人間が実装した初期集合をタグ（例：<code>human-baseline-v1</code>）として固定する。AI提案の前後で比較し、提案・実装・理解・習得の各段階を記録する。AIが単に既知の解法を紹介した場合は「AIによる紹介」であり、世界初の発見とは区別する。</p>
+</section><section aria-labelledby="chapter-03" class="chapter"><h2 id="chapter-03">03　開発分担と研究上の原則</h2>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>領域</th>
+<th>主担当</th>
+<th>成果・制約</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>推論の発案・粒度・名前・説明</td>
+<td>人間</td>
+<td>ベースライン段階ではAIに新しい推論を求めない</td>
+</tr>
+<tr>
+<td>自作推論プラグイン</td>
+<td>人間</td>
+<td>C#ソース、例題、根拠、テスト用ケースを作成</td>
+</tr>
+<tr>
+<td>共通API・データモデル</td>
+<td>人間とAI</td>
+<td>人間の思考の表現しやすさを優先して合意</td>
+</tr>
+<tr>
+<td>UI・コンパイラ連携・実行制御・履歴</td>
+<td>AI</td>
+<td>人間の推論の実装以外の基盤を担当</td>
+</tr>
+<tr>
+<td>検証ソルバー・テスト・性能計測</td>
+<td>AI</td>
+<td>推論エンジンから隔離し、答えを供給しない</td>
+</tr>
+<tr>
+<td>新しい推論の提案・実装</td>
+<td>AI（後期）</td>
+<td>人間の許可とベースライン固定後、出典を記録</td>
+</tr>
+<tr>
+<td>結果解釈・習得判断</td>
+<td>人間</td>
+<td>正当性、認知負荷、実践可能性を判断</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>研究上の不変条件：</strong> エンジンはヒントと既知の盤面以外からマスを確定してはならない。プラグインの有効集合が空なら、初期盤面から変化してはならない。検証ソルバーからの答え・配置候補・追加の確定マスを推論側へ返さない。UIも暗黙の自動推論を行わない。</p>
+<p>人間の領域を保護するため、リポジトリで <code>plugins/human/</code> と <code>plugins/ai/</code> を区別し、AIは許可なく人間作成の推論ソースを変更しない。基盤開発用のデモは別のテストフィクスチャとし、実験集合には初期状態で登録しない。APIの破壊的変更は移行案と影響を提示して承認を求める。</p>
+</section><section aria-labelledby="chapter-04" class="chapter"><h2 id="chapter-04">04　スコープと用語</h2>
+<h3>4.1　対象と初期制約</h3>
+<p>白黒の長方形Nonogramを対象とする。各行・各列のヒントは、連続する黒マスのブロックの長さを左から右、上から下の順に並べた整数列であり、隣り合うブロックの間には1マス以上の白マスを必要とする。空ヒントは黒マスなしを意味する。初期盤面は原則すべて未確定とし、問題設定上の初期確定マスも任意で保持できる。</p>
+<p>初期の入力範囲は1〜100行・列を提案する。まず5×5〜30×30の代表問題で動作確認し、大規模問題・検証ソルバーの計算量は別途測定する。100×100で検証完了を保証するものではない。すべてのマスが確定し、行列ヒントを満たす状態を解答完了とする。一意性は別の判定である。</p>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>用語</th>
+<th>定義</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>問題（Puzzle）</td>
+<td>サイズ、行列ヒント、初期マス、識別子、出典などの不変情報</td>
+</tr>
+<tr>
+<td>盤面（Board）</td>
+<td>ある時点の各セルの状態（Unknown / Filled / Empty）</td>
+</tr>
+<tr>
+<td>推論ルール（Algorithm / Plugin）</td>
+<td>盤面を受け取り、論理的に導ける確定マスと根拠を返す独立プログラム</td>
+</tr>
+<tr>
+<td>推論一手（Deduction）</td>
+<td>同一の論理的根拠に基づく、1個以上の新規確定マスのまとまり</td>
+</tr>
+<tr>
+<td>ステップ（Step）</td>
+<td>エンジンが推論一手を受理し、原子的に盤面へ反映したイベント</td>
+</tr>
+<tr>
+<td>実行（Run）</td>
+<td>問題と初期盤面、プラグイン版・設定・順序・制約を固定した1回の解答試行</td>
+</tr>
+<tr>
+<td>実験（Experiment）</td>
+<td>複数のRunを条件別に実行し、比較・集計したもの</td>
+</tr>
+<tr>
+<td>手詰まり（Stalled）</td>
+<td>有効な全プラグインを所定の順序で調べても新しい推論がない状態</td>
+</tr>
+<tr>
+<td>厳密検証（Oracle）</td>
+<td>全ての適合解において推論結果が成立することを独立に検査する仕組み</td>
+</tr>
+</tbody>
+</table></div>
+<h3>4.2　機能優先度</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>機能</th>
+<th>段階</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>F01</td>
+<td>問題の作成・入力・編集・インポート・エクスポート</td>
+<td>MVP</td>
+</tr>
+<tr>
+<td>F02</td>
+<td>盤面表示、手動マーク、ヒント、座標、拡大縮小</td>
+<td>MVP</td>
+</tr>
+<tr>
+<td>F03</td>
+<td>C#プラグイン作成・編集、補完・整形・診断・コンパイル</td>
+<td>MVP（先行PoC必須）</td>
+</tr>
+<tr>
+<td>F04</td>
+<td>プラグイン版管理、有効化・無効化、実行順序</td>
+<td>MVP</td>
+</tr>
+<tr>
+<td>F05</td>
+<td>1ステップ、自動実行、一時停止、再開、停止、リセット</td>
+<td>MVP</td>
+</tr>
+<tr>
+<td>F06</td>
+<td>推論箇所・根拠の強調、履歴、巻き戻し・再生</td>
+<td>MVP</td>
+</tr>
+<tr>
+<td>F07</td>
+<td>厳密検証、反例表示（隔離された検証モード）</td>
+<td>MVP</td>
+</tr>
+<tr>
+<td>F08</td>
+<td>複数問題の一括実験、統計、CSV / JSON出力</td>
+<td>次段階</td>
+</tr>
+<tr>
+<td>F09</td>
+<td>アブレーション、最小集合探索、順序比較</td>
+<td>次段階</td>
+</tr>
+<tr>
+<td>F10</td>
+<td>AI提案記録、認知負荷・習得状況の記録</td>
+<td>次段階（AI利用はベースライン固定後）</td>
+</tr>
+<tr>
+<td>F11</td>
+<td>問題の画像入力、共有、PWA、外部形式、複数言語プラグイン</td>
+<td>将来</td>
+</tr>
+</tbody>
+</table></div>
+</section><section aria-labelledby="chapter-05" class="chapter"><h2 id="chapter-05">05　技術選定</h2>
+<h3>5.1　自作推論用言語の比較</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>評価軸</th>
+<th>C#（採用案）</th>
+<th>C++</th>
+<th>TypeScript</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>思考の自然な記述</td>
+<td>◎ LINQ、record、yield</td>
+<td>◎ STL、ranges</td>
+<td>◎ 配列・関数</td>
+</tr>
+<tr>
+<td>型安全性・モデル化</td>
+<td>◎</td>
+<td>◎</td>
+<td>○ 実行時型検証が必要</td>
+</tr>
+<tr>
+<td>ブラウザ内編集・コンパイル</td>
+<td>○ Roslyn、ランタイム要検証</td>
+<td>○ Clang WASM</td>
+<td>◎ JSへ変換</td>
+</tr>
+<tr>
+<td>動的な推論追加</td>
+<td>○ ILロード要検証</td>
+<td>△ 再リンク等</td>
+<td>◎ モジュール実行</td>
+</tr>
+<tr>
+<td>実行速度</td>
+<td>○</td>
+<td>◎</td>
+<td>○</td>
+</tr>
+<tr>
+<td>導入の単純さ</td>
+<td>○</td>
+<td>△</td>
+<td>◎</td>
+</tr>
+<tr>
+<td>ネイティブ一括実験</td>
+<td>◎ .NET CLI</td>
+<td>◎</td>
+<td>○ Node.js</td>
+</tr>
+</tbody>
+</table></div>
+<p>記号は今回の目的に対する定性的な見立てで、ベンチマーク結果ではない。C#を採用する理由は、アルゴリズムの記述性と編集・実験の反復性を両立し、フレームワーク依存を最小化できること。TypeScriptだけの構成は技術リスクが低いが、今回の自作推論をC#で楽しむという方針に沿わない。C++は既存Playgroundの知見を活用できる代替案。</p>
+<h3>5.2　技術スタック（提案）</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>層</th>
+<th>採用候補・方針</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>UI</td>
+<td>TypeScript、React、Vite、CodeMirror 6。CSS中心、盤面はSVGまたはCanvas（アクセシブルな操作層を併設）</td>
+</tr>
+<tr>
+<td>C#基盤</td>
+<td>.NET 10 LTSを第一候補として互換性をPoCで確認し、SDK・言語版・依存を固定</td>
+</tr>
+<tr>
+<td>ブラウザランタイム</td>
+<td>.NET browser-wasm。JSとの橋渡しは公式のJS interopを候補にする <a class="ref" href="#ref-r1">[R1]</a><a class="ref" href="#ref-r2">[R2]</a></td>
+</tr>
+<tr>
+<td>動的コンパイル</td>
+<td>Roslyn <code>CSharpCompilation</code>、メタデータ参照、IL Emit、実行時アセンブリのロード</td>
+</tr>
+<tr>
+<td>IDE機能</td>
+<td>Roslyn Workspaces / Features、CompletionService、Formatter、診断。CodeMirrorに橋渡し</td>
+</tr>
+<tr>
+<td>初期実行方式</td>
+<td>IL実行可能なWASMランタイム。AOT・トリミングの最適化は互換性確認後 <a class="ref" href="#ref-r3">[R3]</a></td>
+</tr>
+<tr>
+<td>並行処理</td>
+<td>専用Web Worker。タイムアウト時はWorkerを終了し、状態を再構築</td>
+</tr>
+<tr>
+<td>保存</td>
+<td>IndexedDB、JSON / CSV。PWAは将来</td>
+</tr>
+<tr>
+<td>テスト</td>
+<td>xUnit等（C#）、Vitest（TS）、Playwright（ブラウザ）</td>
+</tr>
+<tr>
+<td>配布</td>
+<td>HTTPS静的ホスティング、開発時localhost。実アプリは複数アセットを許容</td>
+</tr>
+<tr>
+<td>開発管理</td>
+<td>Git、CodeGraph（利用可能な場合）、pnpm等のロックファイル、global.json、CI</td>
+</tr>
+</tbody>
+</table></div>
+<p>本設計書そのものは単一HTMLであるが、開発するアプリケーションまで単一HTMLに制限しない。WASM、参照アセンブリ、Worker、ランタイム等の複数ファイル配布を許容する。</p>
+<h3>5.3　先行実装と注意点</h3>
+<p>WasmSharp <a class="ref" href="#ref-r4">[R4]</a> はCodeMirror系のブラウザ内C#コンパイル・補完・診断の参照候補で、.NET Lab <a class="ref" href="#ref-r5">[R5]</a> はRoslynの言語サービスと複数ファイル等の参考になる。Apollo <a class="ref" href="#ref-r6">[R6]</a> もIDE構成の参考にできる。既存コードを流用する場合はライセンス・依存・メンテナンス状況・必要機能・カスタム参照追加の可否を実際の固定コミットで確認する。WasmSharpのAPIがそのまま本プロジェクトのプラグインホストに対応するとは仮定しない。</p>
+</section><section aria-labelledby="chapter-06" class="chapter"><h2 id="chapter-06">06　アーキテクチャ</h2>
+<div class="architecture"><div class="layer ui"><strong>TypeScript / React / CodeMirror 6</strong><span>問題エディタ・プラグインIDE・実行操作・履歴・実験ダッシュボード</span></div><div class="arrow">↕　型付きメッセージ / JS interop</div><div class="layer host"><strong>Compiler / Language Service Worker</strong><span>.NET WASM・Roslyn・参照アセンブリ・診断・補完・整形・IL生成</span></div><div class="arrow">↓　承認済みコンパイル成果物（IL・ハッシュ）</div><div class="layer engine"><strong>Execution Worker / .NET WASM</strong><span>スケジューラ・読み取り専用盤面・推論の受理・ログ</span><div class="pluginrow"><div>Human A</div><div>Human B</div><div>AI C（後期）</div></div></div><div class="arrow">↔　実行イベント / 盤面スナップショット</div><div class="layer storage"><strong>Frontend orchestration / IndexedDB</strong><span>問題・版・設定・実行結果・実験・保存</span></div><div class="isolation"><strong>独立した Validator Worker / Native CLI</strong><span>厳密探索・反例・解の存在・一意性。推論側に参照を持たせない。UIへの検証レポートのみ。</span></div></div>
+<h3>6.1　責務と依存方向</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>モジュール</th>
+<th>責務</th>
+<th>禁止事項</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Contracts</td>
+<td>Cell、Puzzle、BoardView、Deduction、Plugin API</td>
+<td>解法の実装、UI、検証ソルバー参照</td>
+</tr>
+<tr>
+<td>Engine</td>
+<td>プラグイン呼出し、順序、状態遷移、構造チェック、ログ</td>
+<td>独自推論、正解への参照、無断補完</td>
+</tr>
+<tr>
+<td>CompilerHost</td>
+<td>ソース管理、Roslyn操作、参照解決、Emit</td>
+<td>解法の生成、暗黙のコード修正</td>
+</tr>
+<tr>
+<td>ExecutionHost</td>
+<td>アセンブリロード、インスタンス化、Worker通信</td>
+<td>検証結果を推論へ混入させる</td>
+</tr>
+<tr>
+<td>Validator</td>
+<td>厳密探索、反例、存在・一意性の検証</td>
+<td>Engine/Pluginから呼べるAPIの提供</td>
+</tr>
+<tr>
+<td>Web</td>
+<td>表示、編集、実験管理、保存、Worker監督</td>
+<td>盤面の自動確定、裏で別ソルバー起動</td>
+</tr>
+<tr>
+<td>Native CLI</td>
+<td>同じEngine・Contractsで一括実行、検証は別コマンド</td>
+<td>ブラウザと意味が異なるルール実行</td>
+</tr>
+</tbody>
+</table></div>
+<p>CompilerHostとExecutionHostは最終的に分離する。初期PoCで同じWorkerに置く場合でも、公開メッセージと責務の境界を先に定め、将来的に実行停止が編集中の状態へ波及しないようにする。盤面・ログの正本はEngineの実行セッションとイベント列であり、UIは表示用コピーを持つ。</p>
+</section><section aria-labelledby="chapter-07" class="chapter"><h2 id="chapter-07">07　ドメインモデルとプラグインAPI</h2>
+<h3>7.1　盤面の意味論</h3>
+<p>座標は内部で0始まり、<code>X</code>は列、<code>Y</code>は行。画面上の表示は原則1始まりで、コピー・APIは区別する。行のインデックスはY、列のインデックスはX。行・列の中では左から右・上から下の順。<code>Unknown</code>、<code>Filled</code>、<code>Empty</code>は異なる状態であり、推論実行中の正常遷移はUnknownからFilledまたはEmptyへの一方向だけとする。手動編集は別のブランチまたは新Runとして扱う。</p>
+<div class="example"><div class="line-label">10マス / ヒント 7 / 推論の概念例</div><div class="cellrow"><span>左寄せ</span><b></b><b></b><b></b><b></b><b></b><b></b><b></b><i></i><i></i><i></i></div><div class="cellrow"><span>右寄せ</span><i></i><i></i><i></i><b></b><b></b><b></b><b></b><b></b><b></b><b></b></div><div class="cellrow"><span>確定</span><i></i><i></i><i></i><em></em><em></em><em></em><em></em><i></i><i></i><i></i></div><p>例は推論の表示・テスト形式を説明するためのもの。AIが自作推論の実装を先回りするものではない。</p></div>
+<h3>7.2　C#公開契約（初期提案）</h3>
+<p>プラグインは純粋なアルゴリズムに集中できるよう、読み取り専用の盤面とヒント、キャンセルを受け取り、推論の結果を返す。契約名は以下をたたき台とする。<code>IReadOnlyList</code> だけで不変性が保証されるわけではないため、実装では不変配列、非公開のバッファ、コピー等を使う。</p>
+<pre><code class="language-csharp">namespace Nonogram.Contracts;
+
+public enum CellState : byte { Unknown, Filled, Empty }
+public enum Axis : byte { Row, Column }
+public readonly record struct Cell(int X, int Y);
+public readonly record struct LineRef(Axis Axis, int Index);
+public readonly record struct CellAssignment(Cell Cell, CellState State);
+
+public interface IReadOnlyLine
+{
+    LineRef Id { get; }
+    int Length { get; }
+    IReadOnlyList&lt;int&gt; Clues { get; }
+    CellState this[int index] { get; }
+    Cell ToCell(int index);
+}
+
+public interface IReadOnlyBoard
+{
+    int Width { get; }
+    int Height { get; }
+    CellState this[int x, int y] { get; }
+    IReadOnlyLine GetRow(int y);
+    IReadOnlyLine GetColumn(int x);
+}
+
+public sealed record Evidence(
+    IReadOnlyList&lt;Cell&gt; Cells,
+    IReadOnlyList&lt;LineRef&gt; Lines,
+    string Explanation);
+
+public sealed record Deduction(
+    IReadOnlyList&lt;CellAssignment&gt; Assignments,
+    Evidence Evidence);
+
+public interface IAlgorithm
+{
+    IEnumerable&lt;Deduction&gt; Infer(
+        IReadOnlyBoard board,
+        CancellationToken cancellationToken);
+}
+</code></pre>
+<p>実装時に必要な <code>using System; using System.Collections.Generic; using System.Threading;</code> 等はテンプレートに含める。コードはAPI案であり、コンパイル検証済みのライブラリではない。</p>
+<h3>7.3　プラグインの最小テンプレート</h3>
+<pre><code class="language-csharp">using System.Collections.Generic;
+using System.Threading;
+using Nonogram.Contracts;
+
+public sealed class MyAlgorithm : IAlgorithm
+{
+    public IEnumerable&lt;Deduction&gt; Infer(
+        IReadOnlyBoard board, CancellationToken ct)
+    {
+        for (int y = 0; y &lt; board.Height; y++)
+        {
+            ct.ThrowIfCancellationRequested();
+            var line = board.GetRow(y);
+            // 自分自身の推論を記述する。
+            // 成立した場合のみ Deduction を yield return する。
+        }
+        yield break;
+    }
+}
+</code></pre>
+<p>テンプレート自体は推論を一切行わない。行専用・列専用・盤面全体を使う推論を同じAPIで記述できる。行列を同じコードで扱う共通の読み取り操作を提供するが、配置候補の生成・強制マス抽出などは、解法そのものに当たるため共通APIへ入れない。必要になった場合は由来を明記した独立した推論または補助ライブラリとして審議する。</p>
+<h3>7.4　契約上の制約</h3>
+<ul>
+<li><code>Infer</code>は入力盤面を変更しない。原則ステートレス・決定的にする。時刻、乱数、ネットワーク、外部ファイル、別プラグインの内部状態への依存は禁止する。</li>
+<li>返すマスは現時点でUnknownのものを含む。既に同値のマスは進捗として数えない。Unknownへの戻し、範囲外、同一一手内の矛盾はエラー。</li>
+<li>一手は同一の根拠に基づくまとまりとし、根拠セル、参照行列、説明を持つ。ゼロ件は一手と認めない。別の盤面での連鎖を同一呼出し内で密かに実行しない。</li>
+<li><code>IEnumerable</code>の列挙順も実験結果の一部。Engineは一手だけ受理して列挙子を破棄し、更新後は新規に呼び直す。遅延実行中の例外とキャンセルも捕捉する。</li>
+<li>推論の正しさは呼出し元の前提条件で保証される必要がある。論理証明の説明は人間向けであり、機械的な検証結果は別途保持する。</li>
+<li>メタデータはソース外のmanifestに保存し、コンパイル成果物とハッシュで結びつける。クラス名とAPI版を固定してロードする。</li>
+</ul>
+<h3>7.5　メタデータと学習記録</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>フィールド</th>
+<th>例・用途</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>pluginId / version / apiVersion</td>
+<td><code>human.my-rule</code> / <code>0.1.0</code> / <code>1</code></td>
+</tr>
+<tr>
+<td>entryType / sourceHash</td>
+<td>完全修飾クラス名、ソースのSHA-256</td>
+</tr>
+<tr>
+<td>title / description / rationale</td>
+<td>推論名、適用条件、論理的理由</td>
+</tr>
+<tr>
+<td>origin / author</td>
+<td>human / ai / joint、発案者と実装者の区別</td>
+</tr>
+<tr>
+<td>discoveredAt / sourceReference</td>
+<td>発見・学習日、書籍・URL・会話の出典</td>
+</tr>
+<tr>
+<td>methodCategory</td>
+<td>局所、行・列、複数行列、仮定・背理など（本人が定義）</td>
+</tr>
+<tr>
+<td>reasoningDependencies</td>
+<td>概念上の依存関係。実行時に他プラグインを呼ばない</td>
+</tr>
+<tr>
+<td>humanDifficulty / mastery</td>
+<td>主観的負荷・習得状態・観察メモ</td>
+</tr>
+<tr>
+<td>enabled / priority</td>
+<td>実行設定として別に保存（版そのものには含めない）</td>
+</tr>
+</tbody>
+</table></div>
+</section><section aria-labelledby="chapter-08" class="chapter"><h2 id="chapter-08">08　推論実行エンジン</h2>
+<h3>8.1　標準実行方式：優先順位付き一手反復</h3>
+<p>有効プラグインをユーザー設定順に呼ぶ。最初の有効な一手を受理し、盤面を更新したら先頭から再開する。すべてのプラグインが推論なしなら手詰まり。これは、優先度の高い思考を繰り返し試して、必要な場合に他の思考を使う方式に対応する。</p>
+<pre><code class="language-text">state = initialBoard; revision = 0
+if structurally invalid: return INVALID_INPUT
+if already complete: return SOLVED if clues match else CONTRADICTION
+repeat:
+    accepted = false
+    for plugin in enabledPluginsInFixedOrder:
+        checkCancellationAndLimits()
+        result = firstProgressingDeduction(plugin.Infer(readOnly(state)))
+        # validate each yielded deduction before skipping nonprogressing ones
+        if plugin failed: return PLUGIN_ERROR / TIMEOUT / INVALID_DEDUCTION
+        if no new assignment: continue
+        check assignment shape, bounds, existing values and duplicates
+        apply all assignments atomically to a new state
+        append Step(revision, pluginVersion, assignments, evidence)
+        revision += 1; accepted = true
+        if complete: return SOLVED if all clues match else CONTRADICTION
+        break                  # updated state; restart at first plugin
+    if not accepted: return STALLED
+</code></pre>
+<p>上記の<code>check</code>は構造的な検査であり、論理的妥当性の証明を行うものではない。矛盾の簡易チェックをどこまで含めるかは版管理する。部分盤面について、必要なら検証用ソルバーの独立レポートを使うが、標準実行の制御フローはそれに依存しない。</p>
+<h3>8.2　実行モード</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>モード</th>
+<th>動作</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Step</td>
+<td>一手だけ実行。適用されたプラグインと根拠を表示</td>
+</tr>
+<tr>
+<td>Run</td>
+<td>解答・手詰まり・制限・異常まで反復</td>
+</tr>
+<tr>
+<td>Pause / Resume</td>
+<td>一手の境界で停止し、同じ版・条件で継続</td>
+</tr>
+<tr>
+<td>Stop</td>
+<td>キャンセル要求。応答しなければWorkerを終了</td>
+</tr>
+<tr>
+<td>Try selected</td>
+<td>選択した1つのプラグインを試行し、反映前にプレビューできる</td>
+</tr>
+<tr>
+<td>Replay</td>
+<td>保存済みのイベントを再生する。推論は実行しない</td>
+</tr>
+<tr>
+<td>Branch</td>
+<td>履歴の指定ステップから別Runを作る。元Runは変更しない</td>
+</tr>
+<tr>
+<td>Batch</td>
+<td>画面に依存せず問題×設定を連続または制限付き並列実行</td>
+</tr>
+</tbody>
+</table></div>
+<p>別のスケジューリング（順送り、一巡で複数手など）は将来の比較対象とし、標準方式と混同しない。プラグインが健全かつ単調な推論を完全に列挙する場合、順序で得られる最終閉包が一致することがあり得る。一方、優先順位・早期打切り・適用条件・非単調な実装により到達状態や説明が変わる可能性がある。順序の影響は実験で測る。</p>
+<h3>8.3　終了状態と例外</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>状態</th>
+<th>意味</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>SOLVED</td>
+<td>全マス確定かつ全ヒントと整合。一意性は別判定</td>
+</tr>
+<tr>
+<td>STALLED</td>
+<td>全プラグインを試して新規確定なし（失敗ではなく観測結果）</td>
+</tr>
+<tr>
+<td>INVALID_INPUT</td>
+<td>ヒント形式・サイズ・初期マスなどの入力異常</td>
+</tr>
+<tr>
+<td>INVALID_DEDUCTION</td>
+<td>範囲外、既知値との衝突、返値の形式違反等</td>
+</tr>
+<tr>
+<td>CONTRADICTION</td>
+<td>完成盤面のヒント不一致など、構造上検出できる矛盾</td>
+</tr>
+<tr>
+<td>PLUGIN_ERROR</td>
+<td>プラグインの例外・ロード失敗など</td>
+</tr>
+<tr>
+<td>TIMEOUT / LIMIT_REACHED</td>
+<td>実行時間、出力件数、実験予算などの制限に到達</td>
+</tr>
+<tr>
+<td>CANCELLED</td>
+<td>人間の停止操作による中断</td>
+</tr>
+</tbody>
+</table></div>
+<p>推論が空なら進捗に数えない。単調な更新なら最大W×H回の進捗ステップで停止するが、単一呼出しの無限ループや無限列挙は別問題である。<code>CancellationToken</code>だけでは強制停止できないため、JS側の監視タイマーとWorker終了を実装する。更新とログを同時に確定し、不完全な一手を残さない。</p>
+</section><section aria-labelledby="chapter-09" class="chapter"><h2 id="chapter-09">09　ブラウザ内C# Playground</h2>
+<h3>9.1　ユーザー体験</h3>
+<p>新規プラグインを作成し、テンプレートを開いてコードを記述する。ドット補完、引数ヒント、リアルタイム診断、フォーマットを利用し、コンパイル・試行ボタンで動作させる。成功した版を明示的に有効化し、現在の盤面またはテストケースで試行する。<strong>編集途中のソースが、実行中の実験に混入しない</strong>ようにする。</p>
+<div class="mock"><div class="mock-head">NRL / Algorithm Studio <span>Compile　·　Format　·　Test</span></div><div class="mock-body"><div class="mock-side"><b>Algorithms</b><p>☑ Human / Rule A</p><p>☑ Human / Rule B</p><p>□ AI / Rule C</p><p>＋ New algorithm</p><hr/><b>Diagnostics</b><p>0 errors / 0 warnings</p></div><div class="mock-code"><span>MyAlgorithm.cs</span><pre>var line = board.GetRow(y);
+var clue = line.<mark>│</mark></pre><div class="completion"><b>Clues</b>　IReadOnlyList&lt;int&gt;<br/>Length　int<br/>ToCell(int index)　Cell</div><div class="mock-status">Last compiled: v0.1.0　/　Draft changed</div></div></div></div>
+<h3>9.2　IDE機能の優先度</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>機能</th>
+<th>段階</th>
+<th>実装方針</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>構文ハイライト・インデント・括弧・検索</td>
+<td>MVP</td>
+<td>CodeMirror 6の言語機能</td>
+</tr>
+<tr>
+<td>意味的コード補完（自作APIを含む）</td>
+<td>MVP</td>
+<td>Roslyn CompletionService、参照アセンブリを共有</td>
+</tr>
+<tr>
+<td>診断（構文・型・コンパイル）</td>
+<td>MVP</td>
+<td>Roslyn、編集版番号付きの位置範囲・severity</td>
+</tr>
+<tr>
+<td>コード整形</td>
+<td>MVP</td>
+<td>Roslyn Formatter.FormatAsync、設定固定 <a class="ref" href="#ref-r7">[R7]</a></td>
+</tr>
+<tr>
+<td>コンパイル・実行</td>
+<td>MVP</td>
+<td>Roslyn Emit→ILロード、実行用Worker</td>
+</tr>
+<tr>
+<td>ホバー・引数ヒント</td>
+<td>推奨</td>
+<td>SemanticModel等の結果をエディタへ変換</td>
+</tr>
+<tr>
+<td>定義へジャンプ・参照検索</td>
+<td>次段階</td>
+<td>ワークスペースの文書位置、APIソース表示</td>
+</tr>
+<tr>
+<td>リネーム・Quick Fix・高度な分析</td>
+<td>将来</td>
+<td>Roslyn各サービスのWASM互換性を検証</td>
+</tr>
+<tr>
+<td>複数ファイル・共通コード</td>
+<td>次段階</td>
+<td>プラグイン単位のワークスペース、参照明示</td>
+</tr>
+</tbody>
+</table></div>
+<h3>9.3　コンパイルとロードの設計</h3>
+<ol>
+<li>プラグインのソース、API版、参照アセンブリ群、コンパイラ設定を固定する。ランタイムDLLとコンパイル時参照の整合性を検証する。</li>
+<li>Roslynで構文・意味解析、<code>CSharpCompilation.Create</code>、<code>Emit</code>を実施。エラーがなければILアセンブリ（任意でPDB）を生成する。</li>
+<li>成果物のハッシュ・コンパイラ版・API版・ソース版を保存する。コンパイル失敗時は最後の成功版を保持するが、古い版であることを明示する。</li>
+<li>実行用Worker内でアセンブリをロードし、manifestの型名が <code>IAlgorithm</code> を実装していることを確認してインスタンス化する。同じContractsの型同一性を保つ。</li>
+<li>実行開始時に参照する成果物を固定する。更新は停止後または別Runで反映。AssemblyLoadContextのアンロードは環境依存であり、ブラウザ上での可否をPoCで確認する <a class="ref" href="#ref-r8">[R8]</a>。確実なリセット手段としてWorker再生成を用意する。</li>
+</ol>
+<p>ブラウザ上での動的C#は通常、C#からILを生成し、WASM上の.NETランタイムが実行する方式である。編集のたびにC#から独立したWASMバイナリを生成する構成ではない。初期はIL実行とRoslynに必要な型・メタデータを保持し、AOTやトリミングによる最適化は後で検証する。</p>
+<h3>9.4　Workerプロトコル（初期案）</h3>
+<pre><code class="language-ts">type Request = {
+  requestId: string;
+  sessionId: string;
+  protocolVersion: 1;
+  documentVersion?: number;
+  method: 'initialize' | 'diagnose' | 'complete' | 'format'
+        | 'compile' | 'load' | 'step' | 'run' | 'cancel';
+  payload: unknown;
+};
+type Response = {
+  requestId: string;
+  sessionId: string;
+  documentVersion?: number;
+  ok: boolean;
+  result?: unknown;
+  error?: { code: string; message: string; details?: unknown };
+};
+</code></pre>
+<p>実装では各methodに対応する厳密なdiscriminated unionとランタイムスキーマを定義する。Run中は別のイベント（step/progress/finished）を送る。古い文書版の補完・診断結果は破棄する。オフセットはJSとRoslynのUTF-16コード単位で統一し、行列表示との変換をテストする。キャンセル要求が処理できない同期実行ではホスト側でWorkerをterminateする。</p>
+</section><section aria-labelledby="chapter-10" class="chapter"><h2 id="chapter-10">10　ユーザーインターフェースと操作フロー</h2>
+<h3>10.1　画面構成</h3>
+<div class="screen"><div class="screenbar">Nonogram Reasoning Lab <span>問題ライブラリ　｜　推論スタジオ　｜　実験　｜　設定</span></div><div class="screenbody"><div class="screenboard"><div class="screenlabel">PUZZLE / 5 × 5</div><div aria-label="盤面表示の例" class="boardexample"><div class="bclue"></div><div class="bclue">1</div><div class="bclue">3</div><div class="bclue">5</div><div class="bclue">3</div><div class="bclue">1</div><div class="bclue">1</div><div>×</div><div></div><div class="black"></div><div></div><div>×</div><div class="bclue">3</div><div></div><div class="black"></div><div class="black"></div><div class="black"></div><div></div><div class="bclue">5</div><div class="new"></div><div class="new"></div><div class="black"></div><div class="new"></div><div class="new"></div><div class="bclue">3</div><div></div><div></div><div class="black"></div><div></div><div></div><div class="bclue">1</div><div>×</div><div></div><div class="black"></div><div></div><div>×</div></div><div class="screencontrols">Step　　▶ Run　　Ⅱ Pause　　■ Stop</div></div><div class="screenright"><div class="screenlabel">ACTIVE ALGORITHMS</div><p>☑ Human / Rule A</p><p>☑ Human / Rule B</p><p>□ AI / Rule C</p><hr/><div class="screenlabel">STEP 07 / Rule A</div><p>確定 4マス　·　根拠：3行目</p><p>説明、適用前盤面、変更マスを表示</p><hr/><div class="screenlabel">RUN STATUS</div><p>実行中 / 確定率 60%</p></div></div></div>
+<p>画面は概念図であり、動作するアプリではない。盤面を主役とし、右側にアルゴリズムの優先順位と最新の推論、下部または別ペインに履歴を置く。IDE画面はコードエディタと試行用の小盤面を並べる。初期はPC（macOS / Windows）を主対象とし、狭い画面ではペインをタブへ切替可能にする。</p>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>画面</th>
+<th>主な操作・表示</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ホーム・問題ライブラリ</td>
+<td>新規、検索、タグ、サイズ、難易度、出典、検証状態、最近の実行</td>
+</tr>
+<tr>
+<td>問題エディタ</td>
+<td>行列数、ヒント入力、盤面手入力、形式チェック、保存、JSON入出力</td>
+</tr>
+<tr>
+<td>Solve Lab</td>
+<td>盤面、手動マーク、アルゴリズム順序、実行ボタン、進捗、根拠</td>
+</tr>
+<tr>
+<td>Algorithm Studio</td>
+<td>作成、編集、補完、整形、診断、コンパイル、試行、版管理、習得メモ</td>
+</tr>
+<tr>
+<td>Trace Viewer</td>
+<td>ステップ一覧、前後比較、巻き戻し・再生、根拠、対象行列、エラー詳細</td>
+</tr>
+<tr>
+<td>Experiment Lab</td>
+<td>問題集合、条件、制限、実行キュー、進捗、比較、CSV/JSON出力</td>
+</tr>
+<tr>
+<td>Validator</td>
+<td>検証対象の選択、結果・反例、解の一意性、未検証の理由</td>
+</tr>
+<tr>
+<td>Settings / About</td>
+<td>ランタイム・版情報、保存量、バックアップ、キー操作、出典とライセンス</td>
+</tr>
+</tbody>
+</table></div>
+<h3>10.2　入力・描画・アクセシビリティ</h3>
+<ul>
+<li>ヒントは空白・カンマ等の入力から正規化する。空列は空配列とし、外部形式の <code>0</code> は取込時のみ空ヒントとして扱う。負数・小数・不正な形式・長さ超過は保存前に通知する。</li>
+<li>ヒント自体を盤面に反映しない（空ヒントの行も有効な推論がなければ未確定のまま）。初期盤面にある指定マスのみ例外とする。</li>
+<li>黒・白・未確定を色だけで識別せず、塗り、×、空欄等で区別する。新しく確定したマスと推論根拠は別の輪郭・パターン・凡例を用いる。</li>
+<li>5マス刻みの罫線、ヒントの固定表示、拡大縮小、スクロール、キーボード操作、行列のハイライトを備える。コードエディタはTab、フォーマット、補完、診断ジャンプを提供する。</li>
+<li>色覚・コントラスト、フォーカス可視性、読み上げ用ラベル、キーボードのみでの重要操作を確認する。</li>
+</ul>
+<h3>10.3　主要なユーザーフロー</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>ケース</th>
+<th>操作と期待結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>新しい問題</td>
+<td>作成 → 行列ヒント入力 → 構造チェック → 保存 → 未確定盤面を表示</td>
+</tr>
+<tr>
+<td>新しい推論</td>
+<td>プラグイン作成 → ソース記述 → 補完・整形 → コンパイル → テスト盤面で試行 → 版を有効化</td>
+</tr>
+<tr>
+<td>通常の解答実験</td>
+<td>問題選択 → 有効集合・順序を設定 → Step / Run → 履歴で思考を理解</td>
+</tr>
+<tr>
+<td>手詰まりの研究</td>
+<td>STALLEDの盤面を保存 → 自分で検討 → 新規推論を実装 → 同じ問題を再実行</td>
+</tr>
+<tr>
+<td>推論の誤り発見</td>
+<td>検証画面でステップ指定 → 反例を確認 → 自作コード修正 → 新版で再検証</td>
+</tr>
+<tr>
+<td>AIからの学習</td>
+<td>ベースライン固定 → AIに不足する推論を求める → 独立プラグインで比較 → 紙とペンで練習</td>
+</tr>
+</tbody>
+</table></div>
+</section><section aria-labelledby="chapter-11" class="chapter"><h2 id="chapter-11">11　検証と正当性保証</h2>
+<h3>11.1　構造的チェックと論理的チェックを分離する</h3>
+<p>Engineは返された推論の形式、座標、状態の衝突等を検査する。ヒントが完成盤面と一致するかの判定は、盤面の更新を伴わない純粋な検査として許可する。これだけでは個々の推論が論理的に正しいとはいえない。別の厳密ソルバー（Oracle）で、推論適用前の盤面に整合するすべての可能解に対し、新しい確定マスが強制されることを確認する。</p>
+<p>問題の制約と推論直前の盤面を合わせた条件を F とし、推論結果が「セル c は黒」である場合、まず F が充足可能であることを確認した上で、F ∧ (c は白) が充足不能なら推論は正しい。同様に白の確定は黒を仮定して検査する。複数マスの一手は各割当を同一の適用前盤面に対して検証する。F自体が充足不能の場合、論理的に何でも導けるという扱いにせず、前提矛盾として報告する。</p>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>検証状態</th>
+<th>判定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>PROVEN</td>
+<td>適合解が存在し、反対の割当が充足不能であることを厳密に確認</td>
+</tr>
+<tr>
+<td>REFUTED</td>
+<td>反対の割当を含む適合解が存在する。反例を提示可能</td>
+</tr>
+<tr>
+<td>UNSAT_PRESTATE</td>
+<td>推論前の盤面そのものに適合解がない</td>
+</tr>
+<tr>
+<td>UNKNOWN</td>
+<td>時間制限、メモリ制限、未対応等で判定不能</td>
+</tr>
+<tr>
+<td>NOT_CHECKED</td>
+<td>未検証</td>
+</tr>
+</tbody>
+</table></div>
+<p>正解画像との一致だけでは不十分である。複数解がある問題で、登録済み解答の1つと一致しても強制推論とは限らない。存在確認・一意性（0解 / 1解 / 2解以上 / 未判定）もOracleの独立レポートで管理する。最初の解を得たあと、その解と異なる割当の存在を検査することで一意性を判定できる。</p>
+<h3>11.2　Oracleの実現方法と隔離</h3>
+<ul>
+<li>初期実装は、小規模盤面に対する独立した厳密バックトラッキング・行列制約検査を採用する。より大きな問題は行候補の動的計画法、制約伝播、SAT/CSP等を検討する。打ち切りを「解なし」と誤報しない。</li>
+<li>独立プロジェクトとして実装し、EngineやContractsからValidatorへの依存をCIで禁止する。プラグイン用参照アセンブリにも含めない。</li>
+<li>標準モードでは後処理として履歴を検証する。検証結果はUI・実験レポートへ返すのみで、スケジューラの次の選択やプラグインの入力に影響を与えない。</li>
+<li>反例や正解は明示操作によって開く。研究目的に応じてネタバレを避ける設定を用意する。検証中に得た強制マスを盤面へ自動反映しない。</li>
+<li>Oracle自身を小盤面の全列挙や既知ケースと照合する。テストでOracleとEngineが共通の誤った制約実装を共有しないよう注意する。</li>
+</ul>
+</section><section aria-labelledby="chapter-12" class="chapter"><h2 id="chapter-12">12　実験設計・評価指標</h2>
+<h3>12.1　問題コーパス</h3>
+<p>初期は自作問題、出典・利用許諾を確認した問題、境界ケースを使用する。問題ID、正規化したヒントと初期盤面のハッシュ、出典、サイズ、タグ、Oracleによる存在・一意性確認状況を保持する。学習用と評価用の問題集合を分ける。既知の手詰まり問題を攻略する過程で評価用問題に過剰適合することを防ぐため、固定されたホールドアウト問題集合を準備できるとよい。</p>
+<h3>12.2　実験条件</h3>
+<p>同一の問題群・初期盤面で、プラグインの集合、版、優先順位、実行予算だけを変更して比較する。Runのハッシュは問題、盤面、プラグイン成果物、実行戦略、制限、API・Engine・コンパイラ・ランタイムの版から決定する。開始時刻や実測時間は別に記録し、同じ条件を表すハッシュに入れない。出力履歴の正規化ハッシュも保存する。タイムアウトや外部要因があるため、実時間まで完全一致することは要求しない。</p>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>実験</th>
+<th>問い</th>
+<th>方法</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>単独実験</td>
+<td>1つのルールで何ができるか</td>
+<td>各ルールだけを有効化</td>
+</tr>
+<tr>
+<td>追加実験</td>
+<td>新規ルールの価値は何か</td>
+<td>ベースラインSとS＋aを比較</td>
+</tr>
+<tr>
+<td>アブレーション</td>
+<td>どのルールに依存するか</td>
+<td>全集合から1つずつ除外して比較</td>
+</tr>
+<tr>
+<td>最小集合探索</td>
+<td>どの組合せが必要十分か</td>
+<td>部分集合を実行し、包含最小・個数最小を区別</td>
+</tr>
+<tr>
+<td>順序実験</td>
+<td>思考の順序がどのように影響するか</td>
+<td>同一集合の優先順位を変更</td>
+</tr>
+<tr>
+<td>手詰まり分析</td>
+<td>どの局面で限界に達するか</td>
+<td>STALLED盤面・履歴・未確定のパターンを比較</td>
+</tr>
+<tr>
+<td>AI寄与分析</td>
+<td>AI提案が人間由来の推論をどう拡張したか</td>
+<td>Human-only、AI-only、Human＋AIを比較</td>
+</tr>
+<tr>
+<td>学習評価</td>
+<td>人間が実際に新しい思考を使えるか</td>
+<td>未知の同等難易度問題を紙とペンで前後比較</td>
+</tr>
+</tbody>
+</table></div>
+<p>部分集合探索はn個で2^n通り、順列探索はn!通りになる。小規模集合は全探索、大規模集合は予算付き探索・貪欲法・サンプリングを用いる。経験的な近似を数学的最小と表示しない。推論の単調性や実行予算の影響があるため、ある集合で解けなかったことから上位集合でも解けないとは一般にはいえず、安易な枝刈りをしない。</p>
+<h3>12.3　測定指標</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>指標</th>
+<th>定義・注意点</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>完答率</td>
+<td>SOLVED数 / 対象問題数。誤推論・未検証を別表示</td>
+</tr>
+<tr>
+<td>検証済み完答率</td>
+<td>全推論PROVENかつSOLVEDの問題数 / 対象問題数</td>
+</tr>
+<tr>
+<td>確定率</td>
+<td>確定マス数 / 総マス数。初期指定を含む場合は新規確定率も併記</td>
+</tr>
+<tr>
+<td>ルール別寄与</td>
+<td>適用回数、新規確定数、黒白内訳。単独の因果寄与とは区別</td>
+</tr>
+<tr>
+<td>限界寄与</td>
+<td>追加・除外実験による完答率差、確定率差</td>
+</tr>
+<tr>
+<td>推論の効率</td>
+<td>一手あたり新規確定数、呼出し・成功回数、適用成功率</td>
+</tr>
+<tr>
+<td>時間</td>
+<td>コンパイル、初回ロード、推論、検証を分離。中央値等を併記</td>
+</tr>
+<tr>
+<td>正当性</td>
+<td>PROVEN、REFUTED、UNKNOWN、NOT_CHECKEDの件数</td>
+</tr>
+<tr>
+<td>認知的負荷</td>
+<td>人間による主観評価（例：1〜5）と手計算の必要操作・時間</td>
+</tr>
+<tr>
+<td>習得状態</td>
+<td>未理解 → 理解 → 例題で再現 → 未知問題で使用 → 定着（自己評価）</td>
+</tr>
+</tbody>
+</table></div>
+<p>難易度は問題サイズだけで決めない。使用した推論の種類、最小集合、推論連鎖、主観的負荷を組み合わせて観測する。ただしスケジューラ・プラグイン集合に依存した尺度であり、一般的な人間の難易度と同一視しない。自分の技能向上についても、1名の前後比較には問題難易度・練習効果・記憶などの交絡があることを記録する。</p>
+<h3>12.4　比較レポートの例（仮想データ）</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>設定</th>
+<th style="text-align:right">完答 / 100問</th>
+<th style="text-align:right">手詰まり</th>
+<th style="text-align:right">異常・制限</th>
+<th style="text-align:right">平均確定率</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Human baseline</td>
+<td style="text-align:right">54</td>
+<td style="text-align:right">46</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">82%</td>
+</tr>
+<tr>
+<td>Baseline ＋ 新規ルールX</td>
+<td style="text-align:right">71</td>
+<td style="text-align:right">29</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">91%</td>
+</tr>
+<tr>
+<td>Baseline からRule Bを除外</td>
+<td style="text-align:right">39</td>
+<td style="text-align:right">61</td>
+<td style="text-align:right">0</td>
+<td style="text-align:right">68%</td>
+</tr>
+</tbody>
+</table></div>
+<p>数値はUI・報告形式の例に過ぎず、実際の測定結果ではない。新規ルールの追加による17ポイント増加といった差を表示する場合には、実測の検証状況・条件・問題群も必ず併記する。</p>
+</section><section aria-labelledby="chapter-13" class="chapter"><h2 id="chapter-13">13　データ保存・交換仕様</h2>
+<h3>13.1　データの正本</h3>
+<p>ブラウザ内のデータはIndexedDBを基本とする。編集中のソースとコンパイル済み成果物を区別し、保存ボタン・自動保存とバックアップ機能を提供する。永続化はブラウザの消去・容量制限に依存するので、JSONエクスポートによるバックアップを必須とし、重要なC#ソースはローカルGitにも保存できるようにする。ストレージの容量超過を黙って無視しない。</p>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>ストア</th>
+<th>主なデータ</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>puzzles</td>
+<td>問題、ヒント、初期盤面、出典、タグ、ハッシュ</td>
+</tr>
+<tr>
+<td>plugins</td>
+<td>pluginId、説明、由来、習得記録</td>
+</tr>
+<tr>
+<td>pluginVersions</td>
+<td>版、ソース、manifest、API版、コンパイラ情報、ハッシュ</td>
+</tr>
+<tr>
+<td>artifacts</td>
+<td>ILアセンブリ、PDB、参照情報。再コンパイル可能なキャッシュ</td>
+</tr>
+<tr>
+<td>runConfigs / runs</td>
+<td>実行条件、結果、入力ハッシュ、エンジン版</td>
+</tr>
+<tr>
+<td>steps</td>
+<td>順序付き推論イベント、根拠、盤面差分</td>
+</tr>
+<tr>
+<td>experiments</td>
+<td>条件一覧、Run参照、集計、問題集合のスナップショット</td>
+</tr>
+<tr>
+<td>validationReports</td>
+<td>検証対象、Oracle版、状態、反例、制限</td>
+</tr>
+<tr>
+<td>settings</td>
+<td>UI、編集設定、既定実行制限</td>
+</tr>
+</tbody>
+</table></div>
+<p>IndexedDBのマイグレーションに対応し、schemaVersionを管理する。版変更で既存データを破壊しない。インポートはスキーマ検査、ID衝突時の明示的な解決、出典の保持、サイズ上限、失敗時の原子的ロールバックを備える。第三者のソースを読み込んだだけでコンパイル・実行しない。</p>
+<h3>13.2　問題JSON（例）</h3>
+<pre><code class="language-json">{
+  "schemaVersion": 1,
+  "puzzleId": "example.cross-5",
+  "title": "Cross 5x5",
+  "width": 5,
+  "height": 5,
+  "rowClues": [[1], [3], [5], [3], [1]],
+  "columnClues": [[1], [3], [5], [3], [1]],
+  "initialCells": [],
+  "source": { "kind": "original", "license": null },
+  "tags": ["fixture"]
+}
+</code></pre>
+<h3>13.3　実行設定・イベントJSON（例）</h3>
+<pre><code class="language-json">{
+  "schemaVersion": 1,
+  "strategy": "priority-restart-v1",
+  "puzzleId": "example.cross-5",
+  "plugins": [
+    { "pluginId": "human.rule-a", "version": "0.1.0",
+      "artifactHash": "sha256:&lt;computed&gt;" }
+  ],
+  "limits": { "perCallMs": 2000, "runMs": 30000 },
+  "verificationMode": "post-run",
+  "engineVersion": "0.1.0"
+}
+</code></pre>
+<pre><code class="language-json">{
+  "stepIndex": 1,
+  "beforeRevision": 0,
+  "afterRevision": 1,
+  "pluginId": "human.rule-a",
+  "pluginVersion": "0.1.0",
+  "assignments": [ { "x": 2, "y": 2, "state": "filled" } ],
+  "evidence": {
+    "cells": [],
+    "lines": [ { "axis": "row", "index": 2 } ],
+    "explanation": "根拠をここに記録"
+  }
+}
+</code></pre>
+<p>上のイベントは形式例であり、ルールの正当性の証明ではない。実運用では実行ID、入力盤面ハッシュ、成果物ハッシュ、計測値、検証レポートへの参照を持つ。履歴は初期盤面＋順序付き差分から再生でき、長い履歴では間隔を決めてスナップショットを保存する。ログの上限で停止した場合は履歴を無断で捨てない。</p>
+</section><section aria-labelledby="chapter-14" class="chapter"><h2 id="chapter-14">14　非機能要件・セキュリティ・運用</h2>
+<h3>14.1　初期の性能目標（仮）</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>対象</th>
+<th>暫定目標</th>
+<th>計測条件</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>UI</td>
+<td>実行中も操作・スクロールが可能</td>
+<td>30×30、複数ルール、通常PC</td>
+</tr>
+<tr>
+<td>補完・診断</td>
+<td>ウォーム時の補完p95 300ms以内を目標</td>
+<td>小規模C#ソース、固定参照</td>
+</tr>
+<tr>
+<td>コンパイル</td>
+<td>ウォーム時2秒以内を目標</td>
+<td>代表的な単一プラグイン</td>
+</tr>
+<tr>
+<td>強制停止</td>
+<td>監視タイマー後、UIを操作可能な状態へ復帰</td>
+<td>意図的な無限ループのテスト</td>
+</tr>
+<tr>
+<td>盤面</td>
+<td>MVPで5×5〜30×30を安定動作</td>
+<td>入力上限は別に管理</td>
+</tr>
+<tr>
+<td>保存</td>
+<td>問題・プラグイン・Runを再起動後に復元</td>
+<td>インポート・エクスポートも検証</td>
+</tr>
+</tbody>
+</table></div>
+<p>性能はハードウェア・ブラウザ・ランタイム・ネットワークに左右される。コールドロード容量、ピークメモリ、長時間編集時のアセンブリ蓄積、バッチ実行時のログ容量も測定して、PoCの実測値をもとに目標を再設定する。検証計算の完了時間は問題依存で保証しない。</p>
+<h3>14.2　実行コードの信頼境界</h3>
+<p>WASMとWeb Workerは、UIスレッドの分離や停止性の改善には役立つが、同一オリジン内で任意のC#コードを安全に実行するための完全なセキュリティ境界ではない。C#のコードは参照可能な.NET APIやJS相互運用等を悪用できる可能性がある。Roslynでの <code>unsafe</code> 禁止、参照制限、構文検査は防御の一部であり、完全なサンドボックスの代替にはならない。</p>
+<ul>
+<li>初版は本人が書いたコード、またはレビューして信頼できると判断したコードのみ実行する。AI生成コードも実行前に確認する。</li>
+<li>API・依存の許可リスト、ソース・アセンブリのサイズ制限、実行時間・出力量・バッチ予算を定める。ネットワーク、任意のJS相互運用、ファイルアクセスをプラグイン契約では禁止する。</li>
+<li>実行Workerは必要なデータのみ受け取る。秘密情報・認証情報を保持しない。ネットワーク・ストレージアクセス制限やCSPは実行方式との互換性を確認して適用する。</li>
+<li>将来、未信頼のプラグインを受け入れる場合は、別オリジン、隔離iframe/Worker等の設計と独立した脅威評価を行う。実効的な分離を実証するまで公開実行機能を提供しない。</li>
+<li>HTML・Markdown説明、問題ファイル、ログを表示するときは安全にエスケープし、HTMLインジェクションを防止する。ファイル取込だけでコード実行しない。</li>
+</ul>
+<h3>14.3　配布・互換性・ライセンス</h3>
+<p>開発はlocalhost、配布はHTTPSの静的ホスティングを原則とする。WASM MIME、ベースパス、キャッシュ、Worker起動、ランタイム配布ファイルを確認する。Chrome（macOS/Windows）を第一対象、Safari（macOS）、Firefox、Edgeを追加検証対象とする。未検証の環境は対応済みと表示しない。完全オフライン利用はPWA化・ランタイムキャッシュを検証した後に追加する。ブラウザが閉じられた際のバッチ継続は保証しない。</p>
+<p>依存ライブラリの固定版、ライセンス、NOTICE、第三者コードを台帳にまとめる。WasmSharp（Apache-2.0）、.NET Lab（MIT）は公開リポジトリ記載に基づく参照情報で、採用時に依存まで含めて確認する。問題データや画像の著作権・利用許諾はアプリのライセンスと別に扱う。</p>
+</section><section aria-labelledby="chapter-15" class="chapter"><h2 id="chapter-15">15　テスト戦略・受入条件</h2>
+<h3>15.1　テストの階層</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>階層</th>
+<th>内容</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>C# Contracts / Engine</td>
+<td>座標・行列変換・読み取り専用性、構造チェック、決定的順序、終了状態</td>
+</tr>
+<tr>
+<td>プラグイン単体</td>
+<td>特定の入力盤面→期待推論、非適用例、境界条件、転置・反転で成立する場合の検査</td>
+</tr>
+<tr>
+<td>Oracle</td>
+<td>小盤面の全列挙との照合、一意・複数・矛盾、反例、時間制限</td>
+</tr>
+<tr>
+<td>統合</td>
+<td>Roslyn補完・診断・整形・Emit、参照、ロード、版の固定、Worker停止</td>
+</tr>
+<tr>
+<td>UI / E2E</td>
+<td>問題入力、実行・停止、履歴再生、保存復元、エクスポート、再読込</td>
+</tr>
+<tr>
+<td>回帰 / 再現性</td>
+<td>固定コーパス、Runハッシュ・履歴ハッシュ、ネイティブとWASMの意味の一致</td>
+</tr>
+<tr>
+<td>性能 / 耐久</td>
+<td>繰返しコンパイル、メモリ、初回ロード、バッチ、長時間稼働、ブラウザ差</td>
+</tr>
+</tbody>
+</table></div>
+<h3>15.2　必須受入テスト</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>条件</th>
+<th>期待結果</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A01</td>
+<td>全プラグインを無効にして未確定問題をRun</td>
+<td>STALLED、確定マス・推論ステップが0。空ヒントも自動処理しない</td>
+</tr>
+<tr>
+<td>A02</td>
+<td>5×5等のフィクスチャに固定テストプラグインを適用</td>
+<td>期待したマスだけが変わり、根拠と版が記録される</td>
+</tr>
+<tr>
+<td>A03</td>
+<td>10マス・ヒント7のテストで期待する4マスを指定</td>
+<td>座標、黒マス数、表示・検証結果が一致（テスト専用ルール）</td>
+</tr>
+<tr>
+<td>A04</td>
+<td>範囲外・矛盾・Unknownへの変更を返す</td>
+<td>INVALID_DEDUCTION、盤面と履歴に部分的な更新なし</td>
+</tr>
+<tr>
+<td>A05</td>
+<td>例外・無限ループ・無限列挙を含むテストルール</td>
+<td>エラーまたは時間制限として分類し、UI操作を回復できる</td>
+</tr>
+<tr>
+<td>A06</td>
+<td><code>board.</code> / <code>line.</code> で補完を要求</td>
+<td>自作APIの型に合うメンバー候補が出る</td>
+</tr>
+<tr>
+<td>A07</td>
+<td>意図的な型エラーを入力し、整形・コンパイル</td>
+<td>診断位置が正しく、失敗版は実行されず、整形後も意味が保持される</td>
+</tr>
+<tr>
+<td>A08</td>
+<td>編集中に以前の版で実行</td>
+<td>実行版が固定され、途中の変更が混ざらない</td>
+</tr>
+<tr>
+<td>A09</td>
+<td>複数解のある2×2（全行列ヒント1）で(0,0)を黒と断定</td>
+<td>OracleがREFUTEDと反例を返す。任意の正解との一致で合格しない</td>
+</tr>
+<tr>
+<td>A10</td>
+<td>矛盾盤面、検証時間切れ、未検証をそれぞれ用意</td>
+<td>UNSAT_PRESTATE、UNKNOWN、NOT_CHECKEDを区別する</td>
+</tr>
+<tr>
+<td>A11</td>
+<td>検証をオン・オフして同じRunを実行</td>
+<td>制限に達しない条件で盤面・推論履歴が一致。検証結果は推論に流れない</td>
+</tr>
+<tr>
+<td>A12</td>
+<td>Run保存、ページ再読込、履歴再生</td>
+<td>盤面と全ステップが復元され、再生時にプラグインを実行しない</td>
+</tr>
+<tr>
+<td>A13</td>
+<td>同一条件で2回の実行、さらにCLIでも実行</td>
+<td>時刻・実測時間を除く正規化した結果と履歴が一致</td>
+</tr>
+<tr>
+<td>A14</td>
+<td>同一問題集合に2つの設定を実行</td>
+<td>条件別集計、除外・追加の差、異常数、CSV / JSONが得られる（次段階）</td>
+</tr>
+<tr>
+<td>A15</td>
+<td>プラグイン・問題をエクスポートして新規環境へインポート</td>
+<td>版・ソース・出典・設定が保持される。第三者コードは自動実行されない</td>
+</tr>
+<tr>
+<td>A16</td>
+<td>Human baseline固定後にAIルールを追加</td>
+<td>人間由来集合の結果は変わらず、AI由来ルールの寄与を別に記録できる（次段階）</td>
+</tr>
+</tbody>
+</table></div>
+<p>PoC完了の必須条件は、カスタムContractsを参照したC#コードについて、ブラウザ内で補完・診断・整形・Emit・動的実行・新版への切替・強制停止を確認すること。MVP完了はA01〜A13、A15の合格と実測レポートを条件とする。A14・A16は実験拡張段階の完了条件。</p>
+</section><section aria-labelledby="chapter-16" class="chapter"><h2 id="chapter-16">16　リポジトリ・開発計画</h2>
+<h3>16.1　推奨リポジトリ構成</h3>
+<pre><code class="language-text">nonogram-reasoning-lab/
+├── AGENTS.md                 # AIの共通開発指示
+├── CLAUDE.md                 # 必要ならAGENTS.mdの規則を参照・補足
+├── docs/                     # 本設計書、ADR、API・スキーマ
+├── global.json               # .NET SDK固定
+├── Directory.Packages.props  # NuGet版管理
+├── src/
+│   ├── Nonogram.Contracts/    # 公開API（人間とAIで合意）
+│   ├── Nonogram.Engine/       # 推論実行エンジン
+│   ├── Nonogram.CompilerHost/ # Roslyn、言語サービス
+│   ├── Nonogram.ExecutionHost/# .NET browser-wasm、ロード
+│   ├── Nonogram.Validator/    # 独立検証（Engineから参照禁止）
+│   ├── Nonogram.Cli/          # ネイティブ実験
+│   └── web/                  # React、CodeMirror、Workers、保存
+├── plugins/
+│   ├── human/                # 人間の推論（AIは無断変更禁止）
+│   └── ai/                   # ベースライン固定後に追加
+├── puzzles/                  # 自作・許諾済み問題、manifest
+├── tests/                    # C#、TS、E2E、独立フィクスチャ
+├── scripts/                  # ビルド、検証、エクスポート等
+└── .github/workflows/        # CI、静的配布等
+</code></pre>
+<p>Gitは最初に初期化する。CodeGraph等は既存の開発環境で利用できる場合に初期化し、導入・実行状況を記録する。ripgrep、ast-grep、Playwright CLIなども必要に応じて活用する。開発用ツールは利用可能性を確認し、未導入のツールを必須と仮定しない。SDK・npm・NuGetの依存固定、ビルドの再現、READMEの手順を優先する。</p>
+<h3>16.2　段階的開発ロードマップ</h3>
+<div class="roadmap"><div><b>0</b><span>WASM技術PoC</span></div><div><b>1</b><span>純粋Engine・API</span></div><div><b>2</b><span>IDE・盤面UI統合</span></div><div><b>3</b><span>検証・永続化</span></div><div><b>4</b><span>実験機能</span></div><div><b>5</b><span>AI提案・技能還元</span></div></div>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>段階</th>
+<th>実装タスク</th>
+<th>完了判定</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>0：技術PoC</td>
+<td>ブラウザWASM＋Roslyn、カスタムContracts参照、補完、診断、整形、Emit、ロード、Worker終了。WasmSharp流用と独自ホストを比較</td>
+<td>固定ブラウザでの一連の動作を自動テスト・実測。未解決事項を明記</td>
+</tr>
+<tr>
+<td>1：純粋Engine</td>
+<td>ドメイン型、読み取り専用盤面、標準スケジューラ、履歴、ネイティブテスト</td>
+<td>テストフィクスチャのみでA01〜A04。APIを人間がレビュー</td>
+</tr>
+<tr>
+<td>2：アプリ・IDE</td>
+<td>問題入力、盤面、プラグイン編集、版管理、実行、表示、Worker通信</td>
+<td>実際にC#ソースを入力して一手を確認できる。A05〜A08</td>
+</tr>
+<tr>
+<td>3：検証・保存（MVP）</td>
+<td>Oracle隔離、反例、履歴再生、IndexedDB、入出力、CLI</td>
+<td>MVP受入テスト合格。人間が独自プラグインを追加できる</td>
+</tr>
+<tr>
+<td>4：実験基盤</td>
+<td>コーパス、バッチ、統計、アブレーション、組合せ探索、エクスポート</td>
+<td>A14合格。条件固定と比較ができる</td>
+</tr>
+<tr>
+<td>5：AIとの共同研究</td>
+<td>人間由来集合の固定、AIへの分析依頼、独立プラグイン追加、習得記録</td>
+<td>A16合格。人間の技能還元を記録できる</td>
+</tr>
+</tbody>
+</table></div>
+<p>各段階で小さく動作する成果をコミットし、テストを実行する。実装時間の見積もりは技術PoCの結果と依存の採用方針を確定してから行う。ユーザーの趣味・研究時間を基盤構築に消費させないことを優先し、動作確認前に大規模UIや過剰な拡張機能を作り込まない。</p>
+<h3>16.3　技術リスクと代替案</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>リスク</th>
+<th>検証・対策</th>
+<th>代替案</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Roslyn Workspaces / MEF等がWASMで動かない</td>
+<td>固定SDK・依存版で補完と整形を独立検証</td>
+<td>既存OSSの適合部分を流用。最終手段としてネイティブ補助サービス（要承認）</td>
+</tr>
+<tr>
+<td>動的アセンブリロード・型同一性・アンロード</td>
+<td>同一Contracts、IL実行、複数版ロード、メモリ計測</td>
+<td>RunごとWorker再生成。必要なら静的ビルド方式を暫定採用</td>
+</tr>
+<tr>
+<td>Worker内でランタイムが起動しないブラウザ</td>
+<td>公式設定・実装例・ブラウザ別テスト</td>
+<td>対応ブラウザを限定。UIスレッドでの任意コード実行は安易に採用しない</td>
+</tr>
+<tr>
+<td>初回容量・コンパイルの遅さ</td>
+<td>遅延初期化、キャッシュ、参照の削減、計測</td>
+<td>互換性維持の範囲で最適化。ネイティブCLI併用</td>
+</tr>
+<tr>
+<td>Oracleが大規模問題で遅い</td>
+<td>時間・メモリ制限、独立実行、UNKNOWNの厳格化</td>
+<td>SAT/CSP、ネイティブ検証（必要に応じて）</td>
+</tr>
+<tr>
+<td>プラグインを細かく分けすぎる / 粗すぎる</td>
+<td>本人が粒度を定義。根拠・一手の意味を記録</td>
+<td>ルールの分割・統合・版管理・比較</td>
+</tr>
+<tr>
+<td>実験結果への隠れた推論の混入</td>
+<td>空集合テスト、依存方向CI、コードレビュー</td>
+<td>共通APIから解法を除去し、再測定</td>
+</tr>
+<tr>
+<td>未信頼コード・データ消失</td>
+<td>信頼済みのみ実行、バックアップ、隔離を検証</td>
+<td>公開・共有機能の延期</td>
+</tr>
+</tbody>
+</table></div>
+<p>C# / 完全ブラウザ実行 / 補完・整形は重要な採用方針である。PoC失敗を理由にAIが独断でTypeScriptの推論へ置換したり、クラウド実行へ変更したりしてはならない。原因と代替案、目的への影響を示して判断を仰ぐ。</p>
+</section><section aria-labelledby="chapter-17" class="chapter"><h2 id="chapter-17">17　Codex / Claude Codeへの実装指示</h2>
+<p>以下の指示をプロジェクトの <code>AGENTS.md</code> 等に反映するための原案として使用する。本書は長期仕様、エージェント向け指示は日常の遵守事項として区別する。</p>
+<div class="instruction"><div class="eyebrow">IMPLEMENTATION BRIEF</div>
+<p><strong>このプロジェクトの目的は、人間が自ら実装するNonogramの推論アルゴリズムを、独立して検証・組み合わせ・可視化できる実験装置を開発することである。通常の自動ソルバーを開発することではない。</strong></p></div>
+<ol>
+<li>最初にGitを初期化し、利用可能であればCodeGraphを初期化する。現状環境と依存を調査し、README・設計判断記録（ADR）を整備する。</li>
+<li>Phase 0のPoCを先行実装する。特にC#のブラウザ内コンパイル、Contracts参照の補完、整形、診断、動的ロード、Workerによる強制終了を実際に検証する。採用候補の固定バージョンと成功・失敗を記録する。</li>
+<li>React/TypeScriptとC#の境界を明確化し、公開Contractsは小さく安定させる。推論を含まないAPIだけを共通化する。破壊的変更は理由と移行方法を示す。</li>
+<li><code>plugins/human/</code> の推論の発案・実装は人間に委ねる。許可なく作成・修正しない。初期開発は明示的なテストフィクスチャのみを使用し、実験の既定集合に入れない。</li>
+<li>検証ソルバーは独立実装とし、Engine・Contracts・プラグイン側から参照しない。正解や配置候補を推論側へ漏らさない。空集合実験で盤面が不変であることを保証する。</li>
+<li>版と実行条件を固定し、手詰まりを正当な結果として表示する。例外、矛盾、タイムアウト、未検証を区別する。完全探索への自動フォールバックは禁止する。</li>
+<li>実装は段階ごとに小さく進め、単体・統合・E2Eテストを実行する。正常系だけでなく、無限ループ、非適用、反例、複数解、入力不正を検証する。</li>
+<li>ローカル動作、再現可能なビルド、ソースの入出力、バックアップ、依存ライセンスを整備する。未信頼コードを安全に実行できると主張しない。</li>
+<li>各段階の終了時に、実装した機能、テスト結果、未解決点、仕様からの変更、次の作業を報告する。PoCを通過する前に、大規模な機能追加を行わない。</li>
+<li>人間由来の推論集合の固定後に、別途指示があった場合のみ、新しい推論の分析・提案・実装を行う。由来と根拠、反例検証、人間での実践手順を記録する。</li>
+</ol>
+<h3>17.1　AIへ新しい推論を提案させる際の指示案（後期）</h3>
+<blockquote>
+<p>与えられたHuman baseline、適用条件、手詰まり盤面、推論履歴を分析し、既存ルールでは導けない可能性のある推論を提案してください。総当たり・全候補列挙だけに頼らず、人間が紙とペンで実践できる形を優先してください。各候補について、適用条件、結論、論理的根拠、最小の例題、非適用例、既存ルールとの関係、手計算の手順、認知負荷の見立てを示してください。既知の手法であれば出典を示し、新規性は断定しないでください。承認されたものだけを <code>plugins/ai/</code> に独立実装し、Oracleで正当性を検証し、固定した問題集合で追加実験を行ってください。人間のプラグインとベースラインは変更しないでください。</p>
+</blockquote>
+<h3>17.2　開発開始時の確認事項</h3>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>決定事項</th>
+<th>現時点の案</th>
+<th>確定時期</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>プロジェクト名</td>
+<td>Nonogram Reasoning Lab</td>
+<td>開始時に任意で変更</td>
+</tr>
+<tr>
+<td>.NET / Roslyn / OSS固定版</td>
+<td>.NET 10 LTS候補、適合するRoslyn・OSSを選定</td>
+<td>Phase 0</td>
+</tr>
+<tr>
+<td>プラグインAPIの粒度</td>
+<td>一手単位、全盤面読み取り、列挙方式</td>
+<td>Phase 1で本人がレビュー</td>
+</tr>
+<tr>
+<td>プラグイン保存と共有</td>
+<td>ローカル優先、JSONとC#ソースの交換</td>
+<td>Phase 2〜3</td>
+</tr>
+<tr>
+<td>公開範囲・利用許諾</td>
+<td>個人利用から開始。未信頼コードは対象外</td>
+<td>公開前に決定</td>
+</tr>
+<tr>
+<td>計測目標・最大サイズ</td>
+<td>30×30を代表に実測し、入力上限は100×100案</td>
+<td>Phase 0〜3</td>
+</tr>
+<tr>
+<td>初期の問題集合と由来</td>
+<td>自作・許諾確認済み、固定コーパス</td>
+<td>Phase 3〜4</td>
+</tr>
+</tbody>
+</table></div>
+</section><section aria-labelledby="chapter-18" class="chapter"><h2 id="chapter-18">18　参照情報と未検証事項</h2>
+<p>技術情報は2026年12月4日時点で公開資料を確認した。以下は採用候補や技術的根拠であり、依存関係・バージョンの組合せについての実動作検証ではない。最新版の仕様と固定した対象版の仕様を混同しないこと。</p>
+<div aria-label="表：横スクロール可能" class="table-wrap" role="region" tabindex="0"><table>
+<thead>
+<tr>
+<th>ID</th>
+<th>参照先</th>
+<th>本設計への関係</th>
+</tr>
+</thead>
+<tbody>
+<tr id="ref-r1">
+<td>R1</td>
+<td><a href="https://learn.microsoft.com/ja-jp/aspnet/core/client-side/dotnet-interop/wasm-browser-app?view=aspnetcore-10.0">Microsoft Learn：WebAssembly Browser AppのJS相互運用</a></td>
+<td>JavaScriptからC#を呼ぶ構成の公式資料</td>
+</tr>
+<tr id="ref-r2">
+<td>R2</td>
+<td><a href="https://github.com/dotnet/runtime/blob/main/src/mono/wasm/features.md">.NET Runtime：WASM features</a></td>
+<td>browser-wasmとJSホストAPIの参考</td>
+</tr>
+<tr id="ref-r3">
+<td>R3</td>
+<td><a href="https://learn.microsoft.com/aspnet/core/blazor/webassembly-build-tools-and-aot?view=aspnetcore-10.0">Microsoft Learn：WebAssembly build tools / AOT</a></td>
+<td>IL実行・AOT・サイズのトレードオフ</td>
+</tr>
+<tr id="ref-r4">
+<td>R4</td>
+<td><a href="https://github.com/JakeYallop/WasmSharp">WasmSharp</a> ・ <a href="https://wasmsharp.pages.dev/">デモ</a></td>
+<td>ブラウザ内C#コンパイル、補完、診断、CodeMirror系の参考</td>
+</tr>
+<tr id="ref-r5">
+<td>R5</td>
+<td><a href="https://github.com/jjonescz/DotNetLab">.NET Lab</a> ・ <a href="https://lab.razor.fyi/">デモ</a></td>
+<td>Roslyn言語サービス、複数ソース等の参考</td>
+</tr>
+<tr id="ref-r6">
+<td>R6</td>
+<td><a href="https://github.com/Mythetech/Apollo">Apollo</a></td>
+<td>ブラウザC#エディタの参考</td>
+</tr>
+<tr id="ref-r7">
+<td>R7</td>
+<td><a href="https://github.com/dotnet/roslyn/blob/main/.github/instructions/IDE.instructions.md">Roslyn IDE開発ガイド</a> ・ <a href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.codeanalysis.formatting.formatter.formatasync">Formatter.FormatAsync API</a></td>
+<td>Workspaces・言語サービス・整形API</td>
+</tr>
+<tr id="ref-r8">
+<td>R8</td>
+<td><a href="https://learn.microsoft.com/en-us/dotnet/standard/assembly/unloadability">Microsoft Learn：Assembly unloadability</a></td>
+<td>アンロードの一般的性質。WASM固有の互換性は別途検証</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>未検証・未決定の明示：</strong> 本書のC# / TS / JSONは提案仕様・概念例であり、コンパイル・統合テストはまだ実施していない。WasmSharpのカスタム参照・整形・プラグイン実行対応、Roslyn言語サービスのWorker上での動作、ランタイムのトリミング・動的ロード・アンロード、Safari互換性、性能値、独立OracleのスケーラビリティはPhase 0以降の検証事項である。プロジェクト名・API・サイズ上限・開発段階・UIは提案として補完した。</p>
+</section><section aria-labelledby="chapter-19" class="chapter"><h2 id="chapter-19">19　結論</h2>
+<p>本プロジェクトの本質は、人間が持っている推論能力の一部をプログラムとして外部化し、その組合せと限界を観測しながら、自分の知性を発展させることにある。AIは単に代わりに解答する装置ではなく、研究環境を構築し、後に人間の思考を拡張する協力者として位置づけられる。</p>
+<p>C#で自身の思考を実装できる軽快なPlayground、推論の意味論を変えずに実行するEngine、独立した厳密検証、再現可能な実験の4点を確立すれば、技術的な基盤を過度に意識することなく、思考の研究そのものに集中できる。</p>
+<div class="closing">人間の知性を代替するのではなく、<br/>人間の知性を育てるために生成AIを活用する。</div>
+</section><footer class="footer">Nonogram Reasoning Lab · 企画・技術設計書 v0.1 · 2026-12-04<div class="backtop"><a href="#top">ページ先頭に戻る ↑</a></div></footer></main></div></body></html>

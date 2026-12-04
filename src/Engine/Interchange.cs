@@ -1,0 +1,500 @@
+using System.Text;
+using System.Text.Json;
+using OekakiLogic.Api;
+
+namespace OekakiLogic.Engine;
+
+/// <summary>保存・交換用の問題（制約＋メタデータ）。設計書 13.2 の形式に対応する。</summary>
+/// <param name="Puzzle">問題の制約。</param>
+public sealed record PuzzleDocument(Puzzle Puzzle)
+{
+    /// <summary>問題 ID（例: <c>example.cross-5</c>）。</summary>
+    public string? PuzzleId { get; init; }
+
+    /// <summary>題名。</summary>
+    public string? Title { get; init; }
+
+    /// <summary>出典と利用許諾。</summary>
+    public PuzzleSource? Source { get; init; }
+
+    /// <summary>タグ。</summary>
+    public IReadOnlyList<string> Tags { get; init; } = [];
+}
+
+/// <summary>問題の出典。</summary>
+/// <param name="Kind">種別（例: <c>original</c>）。</param>
+/// <param name="License">利用許諾。</param>
+/// <param name="Reference">書籍名・URL など。</param>
+/// <param name="Author">作者。</param>
+public sealed record PuzzleSource(string Kind, string? License = null, string? Reference = null, string? Author = null);
+
+/// <summary>JSON の形式が仕様と異なる。</summary>
+public sealed class InterchangeFormatException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// 問題と実行記録の JSON 入出力（schemaVersion 1）。出力は同じ入力に対して常に同じ文字列になる。
+/// 読み込みは形式だけを検査し、問題の構造上の不備は <see cref="Puzzle.Validate"/> に任せる。
+/// </summary>
+public static class Interchange
+{
+    /// <summary>対応するスキーマの版。</summary>
+    public const int SchemaVersion = 1;
+
+    private static readonly JsonWriterOptions WriterOptions = new() { Indented = true };
+
+    // ---- Puzzle ---------------------------------------------------------------------------
+
+    /// <summary>問題 JSON を読む。外部形式の <c>[0]</c> は空ヒントとして取り込む。</summary>
+    public static PuzzleDocument ParsePuzzle(string json) => Read(json, root =>
+    {
+        RequireSchema(root);
+        return new PuzzleDocument(ReadPuzzle(root))
+        {
+            PuzzleId = OptionalString(root, "puzzleId"),
+            Title = OptionalString(root, "title"),
+            Source = root.TryGetProperty("source", out var source) && source.ValueKind != JsonValueKind.Null
+                ? new PuzzleSource(
+                    RequiredString(source, "kind"),
+                    OptionalString(source, "license"),
+                    OptionalString(source, "reference"),
+                    OptionalString(source, "author"))
+                : null,
+            Tags = root.TryGetProperty("tags", out var tags) && tags.ValueKind != JsonValueKind.Null
+                ? Array(tags, "tags").Select(t => t.ValueKind == JsonValueKind.String ? t.GetString()! : throw Error("tags は文字列の配列です。")).ToArray()
+                : [],
+        };
+    });
+
+    /// <summary>問題 JSON を書く。</summary>
+    public static string SerializePuzzle(PuzzleDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        return Write(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", SchemaVersion);
+            WriteOptional(writer, "puzzleId", document.PuzzleId);
+            WriteOptional(writer, "title", document.Title);
+            WritePuzzleBody(writer, document.Puzzle);
+            if (document.Source is { } source)
+            {
+                writer.WriteStartObject("source");
+                writer.WriteString("kind", source.Kind);
+                writer.WriteString("license", source.License);
+                WriteOptional(writer, "reference", source.Reference);
+                WriteOptional(writer, "author", source.Author);
+                writer.WriteEndObject();
+            }
+            writer.WriteStartArray("tags");
+            foreach (var tag in document.Tags) writer.WriteStringValue(tag);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        });
+    }
+
+    // ---- Run trace ------------------------------------------------------------------------
+
+    /// <summary>実行記録 JSON を書く（設計書 13.3）。実測時間は含めない。</summary>
+    public static string SerializeTrace(RunTrace trace)
+    {
+        ArgumentNullException.ThrowIfNull(trace);
+        return Write(writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("schemaVersion", SchemaVersion);
+            writer.WriteString("strategy", trace.Strategy);
+            writer.WriteString("engineVersion", trace.EngineVersion);
+            writer.WriteNumber("apiVersion", trace.ApiVersion);
+            writer.WriteStartObject("puzzle");
+            WritePuzzleBody(writer, trace.Puzzle);
+            writer.WriteEndObject();
+            writer.WriteStartArray("plugins");
+            foreach (var plugin in trace.Plugins)
+            {
+                writer.WriteStartObject();
+                writer.WriteString("pluginId", plugin.PluginId);
+                writer.WriteString("version", plugin.Version);
+                writer.WriteString("artifactHash", plugin.ArtifactHash);
+                writer.WriteEndObject();
+            }
+            writer.WriteEndArray();
+            writer.WriteStartObject("limits");
+            WriteNullableNumber(writer, "maxSteps", trace.Options.MaxSteps);
+            writer.WriteNumber("maxDeductionsPerCall", trace.Options.MaxDeductionsPerCall);
+            WriteNullableNumber(writer, "perCallMs", trace.Options.PerCallTimeLimit?.TotalMilliseconds);
+            WriteNullableNumber(writer, "runMs", trace.Options.RunTimeLimit?.TotalMilliseconds);
+            writer.WriteEndObject();
+            if (trace.InitialBoard is { } initial)
+            {
+                writer.WriteStartArray("initialBoard");
+                foreach (var row in initial.ToRows()) writer.WriteStringValue(row);
+                writer.WriteEndArray();
+            }
+            else
+            {
+                writer.WriteNull("initialBoard");
+            }
+            writer.WriteString("status", StatusName(trace.Status));
+            if (trace.Termination is { } termination) WriteTermination(writer, termination);
+            else writer.WriteNull("termination");
+            writer.WriteStartArray("steps");
+            foreach (var step in trace.Steps) WriteStep(writer, step);
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        });
+    }
+
+    /// <summary>実行記録 JSON を読む。盤面と手が整合しなければ <see cref="ReplayException"/>。</summary>
+    public static RunTrace ParseTrace(string json) => Read(json, root =>
+    {
+        RequireSchema(root);
+        var puzzle = ReadPuzzle(Property(root, "puzzle"));
+        var plugins = Array(Property(root, "plugins"), "plugins").Select(p => new PluginRef(
+            RequiredString(p, "pluginId"), RequiredString(p, "version"), OptionalString(p, "artifactHash"))).ToArray();
+        var limits = Property(root, "limits");
+        var options = new EngineOptions
+        {
+            MaxSteps = OptionalInt(limits, "maxSteps"),
+            MaxDeductionsPerCall = RequiredInt(limits, "maxDeductionsPerCall"),
+            PerCallTimeLimit = OptionalDouble(limits, "perCallMs") is { } call ? TimeSpan.FromMilliseconds(call) : null,
+            RunTimeLimit = OptionalDouble(limits, "runMs") is { } run ? TimeSpan.FromMilliseconds(run) : null,
+        };
+        Board? initial = null;
+        if (Property(root, "initialBoard") is { ValueKind: not JsonValueKind.Null } rows)
+        {
+            try
+            {
+                initial = Board.Parse(puzzle, Array(rows, "initialBoard").Select(r => r.GetString() ?? throw Error("initialBoard は文字列の配列です。")));
+            }
+            catch (Exception ex) when (ex is FormatException or PuzzleException or InvalidOperationException)
+            {
+                throw Error("initialBoard を読めません: " + ex.Message, ex);
+            }
+        }
+        var byId = plugins.ToDictionary(p => p.PluginId, StringComparer.Ordinal);
+        var steps = Array(Property(root, "steps"), "steps").Select(s => ReadStep(s, byId)).ToArray();
+        var trace = new RunTrace(
+            puzzle, initial, plugins, options,
+            ParseStatus(RequiredString(root, "status")),
+            Property(root, "termination") is { ValueKind: not JsonValueKind.Null } t ? ReadTermination(t) : null,
+            steps)
+        {
+            Strategy = RequiredString(root, "strategy"),
+            EngineVersion = RequiredString(root, "engineVersion"),
+            ApiVersion = RequiredInt(root, "apiVersion"),
+        };
+        if (initial is not null) Replay.Apply(initial, steps); // reject traces that cannot be replayed
+        return trace;
+    });
+
+    // ---- Names ----------------------------------------------------------------------------
+
+    /// <summary>状態の JSON 名（例: <c>INVALID_DEDUCTION</c>）。</summary>
+    public static string StatusName(RunStatus status) => status switch
+    {
+        RunStatus.Running => "RUNNING",
+        RunStatus.Solved => "SOLVED",
+        RunStatus.Stalled => "STALLED",
+        RunStatus.InvalidInput => "INVALID_INPUT",
+        RunStatus.InvalidDeduction => "INVALID_DEDUCTION",
+        RunStatus.Contradiction => "CONTRADICTION",
+        RunStatus.PluginError => "PLUGIN_ERROR",
+        RunStatus.Timeout => "TIMEOUT",
+        RunStatus.LimitReached => "LIMIT_REACHED",
+        RunStatus.Cancelled => "CANCELLED",
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
+    };
+
+    /// <summary><see cref="StatusName"/> の逆変換。</summary>
+    public static RunStatus ParseStatus(string name)
+    {
+        foreach (var status in Enum.GetValues<RunStatus>())
+            if (StatusName(status) == name) return status;
+        throw Error($"未知の status: {name}");
+    }
+
+    private static string StateName(CellState state) => state switch
+    {
+        CellState.Filled => "filled",
+        CellState.Empty => "empty",
+        CellState.Unknown => "unknown",
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
+    };
+
+    private static CellState ParseState(string? name) => name switch
+    {
+        "filled" => CellState.Filled,
+        "empty" => CellState.Empty,
+        "unknown" => CellState.Unknown,
+        _ => throw Error($"未知の state: {name}"),
+    };
+
+    private static string AxisName(Axis axis) => axis switch
+    {
+        Axis.Row => "row",
+        Axis.Column => "column",
+        _ => throw new ArgumentOutOfRangeException(nameof(axis), axis, null),
+    };
+
+    private static Axis ParseAxis(string? name) => name switch
+    {
+        "row" => Axis.Row,
+        "column" => Axis.Column,
+        _ => throw Error($"未知の axis: {name}"),
+    };
+
+    // ---- Writers --------------------------------------------------------------------------
+
+    private static void WritePuzzleBody(Utf8JsonWriter writer, Puzzle puzzle)
+    {
+        writer.WriteNumber("width", puzzle.Width);
+        writer.WriteNumber("height", puzzle.Height);
+        WriteClues(writer, "rowClues", puzzle.RowClues);
+        WriteClues(writer, "columnClues", puzzle.ColumnClues);
+        WriteAssignments(writer, "initialCells", puzzle.InitialCells);
+    }
+
+    private static void WriteClues(Utf8JsonWriter writer, string name, IReadOnlyList<IReadOnlyList<int>> lines)
+    {
+        writer.WriteStartArray(name);
+        foreach (var line in lines)
+        {
+            writer.WriteStartArray();
+            foreach (var clue in line) writer.WriteNumberValue(clue);
+            writer.WriteEndArray();
+        }
+        writer.WriteEndArray();
+    }
+
+    private static void WriteAssignments(Utf8JsonWriter writer, string name, IEnumerable<CellAssignment> assignments)
+    {
+        writer.WriteStartArray(name);
+        foreach (var (cell, state) in assignments)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("x", cell.X);
+            writer.WriteNumber("y", cell.Y);
+            writer.WriteString("state", StateName(state));
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
+    private static void WriteCell(Utf8JsonWriter writer, Cell cell)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("x", cell.X);
+        writer.WriteNumber("y", cell.Y);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteLine(Utf8JsonWriter writer, LineRef line)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("axis", AxisName(line.Axis));
+        writer.WriteNumber("index", line.Index);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteStep(Utf8JsonWriter writer, Step step)
+    {
+        writer.WriteStartObject();
+        writer.WriteNumber("stepIndex", step.Number);
+        writer.WriteNumber("beforeRevision", step.BeforeRevision);
+        writer.WriteNumber("afterRevision", step.AfterRevision);
+        writer.WriteString("pluginId", step.Plugin.PluginId);
+        writer.WriteString("pluginVersion", step.Plugin.Version);
+        WriteAssignments(writer, "assignments", step.Changes);
+        WriteAssignments(writer, "alreadyKnown", step.AlreadyKnown);
+        writer.WriteStartObject("evidence");
+        writer.WriteStartArray("cells");
+        foreach (var cell in step.Evidence.Cells) WriteCell(writer, cell);
+        writer.WriteEndArray();
+        writer.WriteStartArray("lines");
+        foreach (var line in step.Evidence.Lines) WriteLine(writer, line);
+        writer.WriteEndArray();
+        writer.WriteString("explanation", step.Evidence.Explanation);
+        writer.WriteEndObject();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteTermination(Utf8JsonWriter writer, Termination termination)
+    {
+        writer.WriteStartObject("termination");
+        writer.WriteString("status", StatusName(termination.Status));
+        writer.WriteString("code", termination.Code);
+        writer.WriteString("message", termination.Message);
+        writer.WriteString("pluginId", termination.PluginId);
+        WriteNullableNumber(writer, "deductionIndex", termination.DeductionIndex);
+        writer.WriteString("exceptionType", termination.ExceptionType);
+        if (termination.Cell is { } cell)
+        {
+            writer.WritePropertyName("cell");
+            WriteCell(writer, cell);
+        }
+        else
+        {
+            writer.WriteNull("cell");
+        }
+        writer.WriteStartArray("lines");
+        foreach (var line in termination.Lines) WriteLine(writer, line);
+        writer.WriteEndArray();
+        writer.WriteStartArray("puzzleIssues");
+        foreach (var issue in termination.PuzzleIssues)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("code", issue.Code);
+            writer.WriteString("message", issue.Message);
+            if (issue.Line is { } line)
+            {
+                writer.WritePropertyName("line");
+                WriteLine(writer, line);
+            }
+            if (issue.Cell is { } issueCell)
+            {
+                writer.WritePropertyName("cell");
+                WriteCell(writer, issueCell);
+            }
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
+    private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)
+    {
+        if (value is not null) writer.WriteString(name, value);
+    }
+
+    private static void WriteNullableNumber(Utf8JsonWriter writer, string name, double? value)
+    {
+        if (value is { } number) writer.WriteNumber(name, number);
+        else writer.WriteNull(name);
+    }
+
+    private static string Write(Action<Utf8JsonWriter> body)
+    {
+        using var stream = new MemoryStream();
+        using (var writer = new Utf8JsonWriter(stream, WriterOptions)) body(writer);
+        return Encoding.UTF8.GetString(stream.ToArray()) + "\n";
+    }
+
+    // ---- Readers --------------------------------------------------------------------------
+
+    private static Puzzle ReadPuzzle(JsonElement element)
+    {
+        var width = RequiredInt(element, "width");
+        var height = RequiredInt(element, "height");
+        var rows = ReadClues(Property(element, "rowClues"), "rowClues");
+        var columns = ReadClues(Property(element, "columnClues"), "columnClues");
+        var initial = element.TryGetProperty("initialCells", out var cells) && cells.ValueKind != JsonValueKind.Null
+            ? ReadAssignments(cells, "initialCells")
+            : [];
+        return new Puzzle(width, height, rows, columns, initial);
+    }
+
+    private static int[][] ReadClues(JsonElement element, string name) => Array(element, name).Select(line =>
+    {
+        var clues = Array(line, name).Select(c => c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out var v)
+            ? v
+            : throw Error($"{name} のヒントは整数です: {c.GetRawText()}")).ToArray();
+        return clues is [0] ? [] : clues; // external formats encode an empty line as [0]
+    }).ToArray();
+
+    private static CellAssignment[] ReadAssignments(JsonElement element, string name) =>
+        Array(element, name).Select(a => new CellAssignment(
+            RequiredInt(a, "x"), RequiredInt(a, "y"), ParseState(RequiredString(a, "state")))).ToArray();
+
+    private static Cell ReadCell(JsonElement element) => new(RequiredInt(element, "x"), RequiredInt(element, "y"));
+
+    private static LineRef ReadLine(JsonElement element) =>
+        new(ParseAxis(RequiredString(element, "axis")), RequiredInt(element, "index"));
+
+    private static Step ReadStep(JsonElement element, Dictionary<string, PluginRef> plugins)
+    {
+        var id = RequiredString(element, "pluginId");
+        var version = RequiredString(element, "pluginVersion");
+        var plugin = plugins.TryGetValue(id, out var known) && known.Version == version ? known : new PluginRef(id, version);
+        var number = RequiredInt(element, "stepIndex");
+        if (RequiredInt(element, "beforeRevision") != number - 1 || RequiredInt(element, "afterRevision") != number)
+            throw Error($"手番 {number} のリビジョンが手番と一致しません。");
+        var evidence = Property(element, "evidence");
+        return new Step(
+            number,
+            plugin,
+            ReadAssignments(Property(element, "assignments"), "assignments"),
+            element.TryGetProperty("alreadyKnown", out var known2) ? ReadAssignments(known2, "alreadyKnown") : [],
+            new Evidence(
+                Array(Property(evidence, "cells"), "cells").Select(ReadCell).ToArray(),
+                Array(Property(evidence, "lines"), "lines").Select(ReadLine).ToArray(),
+                RequiredString(evidence, "explanation")));
+    }
+
+    private static Termination ReadTermination(JsonElement element) =>
+        new(ParseStatus(RequiredString(element, "status")), RequiredString(element, "code"), RequiredString(element, "message"))
+        {
+            PluginId = OptionalString(element, "pluginId"),
+            DeductionIndex = OptionalInt(element, "deductionIndex"),
+            ExceptionType = OptionalString(element, "exceptionType"),
+            Cell = element.TryGetProperty("cell", out var cell) && cell.ValueKind != JsonValueKind.Null ? ReadCell(cell) : null,
+            Lines = element.TryGetProperty("lines", out var lines) ? Array(lines, "lines").Select(ReadLine).ToArray() : [],
+            PuzzleIssues = element.TryGetProperty("puzzleIssues", out var issues)
+                ? Array(issues, "puzzleIssues").Select(i => new PuzzleIssue(RequiredString(i, "code"), RequiredString(i, "message"))
+                {
+                    Line = i.TryGetProperty("line", out var l) && l.ValueKind != JsonValueKind.Null ? ReadLine(l) : null,
+                    Cell = i.TryGetProperty("cell", out var c) && c.ValueKind != JsonValueKind.Null ? ReadCell(c) : null,
+                }).ToArray()
+                : [],
+        };
+
+    private static T Read<T>(string json, Func<JsonElement, T> body)
+    {
+        ArgumentNullException.ThrowIfNull(json);
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) throw Error("JSON の最上位はオブジェクトです。");
+            return body(document.RootElement);
+        }
+        catch (JsonException ex)
+        {
+            throw Error("JSON として読めません: " + ex.Message, ex);
+        }
+    }
+
+    private static void RequireSchema(JsonElement root)
+    {
+        var version = RequiredInt(root, "schemaVersion");
+        if (version != SchemaVersion) throw Error($"schemaVersion {version} には対応していません（対応: {SchemaVersion}）。");
+    }
+
+    private static JsonElement Property(JsonElement element, string name)
+    {
+        if (element.ValueKind != JsonValueKind.Object) throw Error($"{name} を含むオブジェクトが必要です。");
+        return element.TryGetProperty(name, out var value) ? value : throw Error($"{name} がありません。");
+    }
+
+    private static IEnumerable<JsonElement> Array(JsonElement element, string name) =>
+        element.ValueKind == JsonValueKind.Array ? element.EnumerateArray().ToArray() : throw Error($"{name} は配列です。");
+
+    private static int RequiredInt(JsonElement element, string name) =>
+        Property(element, name) is { ValueKind: JsonValueKind.Number } value && value.TryGetInt32(out var number)
+            ? number
+            : throw Error($"{name} は整数です。");
+
+    private static int? OptionalInt(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? RequiredInt(element, name) : null;
+
+    private static double? OptionalDouble(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null
+            ? value.ValueKind == JsonValueKind.Number ? value.GetDouble() : throw Error($"{name} は数値です。")
+            : null;
+
+    private static string RequiredString(JsonElement element, string name) =>
+        Property(element, name) is { ValueKind: JsonValueKind.String } value ? value.GetString()! : throw Error($"{name} は文字列です。");
+
+    private static string? OptionalString(JsonElement element, string name) =>
+        element.TryGetProperty(name, out var value) && value.ValueKind != JsonValueKind.Null ? RequiredString(element, name) : null;
+
+    private static InterchangeFormatException Error(string message, Exception? inner = null) => new(message, inner);
+}

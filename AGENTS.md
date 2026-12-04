@@ -1,0 +1,44 @@
+# AGENTS.md — Oekaki Logic Lab 開発規則
+
+AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、現状の設計は [第1段階報告書](docs/phase-1-report.html) を参照する。
+
+## 目的
+
+人間が自ら実装するお絵描きロジック（Nonogram）の推論アルゴリズムを、独立して検証・組み合わせ・可視化できる実験装置を作る。高速な自動ソルバーを作ることではない。手詰まり（STALLED）は正当な観測結果である。
+
+## 守ること
+
+- `plugins/human/` の推論の発案・実装は人間が行う。AI は許可なく作成・修正しない。人間がベースラインを固定し、明示的に依頼するまで新しい推論を提案しない。
+- 基盤確認用のプラグインは `tests/` 内のフィクスチャ（固定の割当・テスト内の答え）に限り、推論ロジックを書かない。実験の既定集合に入れない。
+- `src/Contracts`（`OekakiLogic.Api`）は人間とAIで合意した公開 API。配置候補の生成・強制マス抽出・ヒント照合など解法に当たる処理を入れない。公開型を変えるときは理由・移行方法を示して承認を得る（`ArchitectureTests` の一覧も更新）。
+- エンジンはヒントと既知の盤面以外からマスを確定しない。プラグインが 0 個なら盤面は不変。完全探索への自動フォールバックは禁止。
+- 検証ソルバー（第3段階）は独立プロジェクトとし、Engine・Contracts・プラグインから参照しない。正解・配置候補・確定マスを推論側へ返さない。
+- 例外・矛盾・タイムアウト・制限・未検証を区別して記録する。
+- 未信頼コードを安全に実行できると主張しない。
+
+## 構成と依存方向
+
+| 場所 | 役割 | 参照してよいもの |
+| --- | --- | --- |
+| `src/Contracts` | 公開 API（盤面・推論・プラグイン契約） | BCL のみ |
+| `src/Engine` | 実行方式・構造検査・履歴・JSON | Contracts |
+| `src/Runtime` | .NET WebAssembly、Roslyn、動的ロード | Contracts、Engine |
+| `ui/` | Monaco と Worker の接続、配布ビルド | — |
+| `tests/Engine.Tests` | xUnit v3（ネイティブ） | Contracts、Engine |
+| `tests/*.js` | Chrome 上の操作試験と計測 | — |
+
+プラグインのコンパイル参照は `OekakiLogic.Api`・`System.Runtime`・`System.Collections`・`System.Linq` だけ（`src/Runtime/Runtime.csproj` の `PublishPluginReferences`）。Engine はプラグインから参照できない。
+
+## コマンド
+
+```sh
+dotnet test tests/Engine.Tests          # ネイティブテスト
+npm run build                           # dist/ を再生成（NuGet はロックファイル固定）
+npm start                               # http://127.0.0.1:38471/
+```
+
+ブラウザ試験は README の手順（`playwright-cli`、専用セッション名）で行い、作ったセッションだけを閉じる。依存の追加・版変更はロックファイル（`packages.lock.json`、`package-lock.json`）を更新し、`Directory.Packages.props` で版を管理する。
+
+## 段階の終わりに
+
+実装した機能、テスト結果、未解決点、仕様からの変更、次の作業を `docs/phase-N-report.html` にまとめる。

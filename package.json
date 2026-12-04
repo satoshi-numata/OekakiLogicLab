@@ -1,0 +1,13 @@
+{
+  "name": "web_oekaki-logic-lab",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "dotnet publish src/Runtime -c Release -p:RestoreLockedMode=true -o dist && node ui/build.mjs",
+    "start": "python3 -m http.server 38471 --bind 127.0.0.1 --directory dist/wwwroot"
+  },
+  "devDependencies": {
+    "monaco-editor": "0.55.1",
+    "esbuild": "0.25.12"
+  }
+}
