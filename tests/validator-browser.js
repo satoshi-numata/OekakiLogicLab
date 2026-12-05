@@ -15,7 +15,7 @@ async page => {
       await download.saveAs('.playwright-cli/' + file);
     };
     await go('studio');
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2);
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready');
     await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
     await tab.getByLabel('新しいプラグインの ID').fill('test.phase3');
     await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();

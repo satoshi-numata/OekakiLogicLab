@@ -33,7 +33,7 @@ async page => {
     tab.on('pageerror', e => errors.push(String(e)));
     const start = Date.now();
     await tab.goto(url + '#/solve');
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 90000 });
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     return { tab, errors, readyMs: Date.now() - start };
   }
 
@@ -94,7 +94,7 @@ async page => {
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
       await tab.getByLabel('新しいプラグインの ID').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
-      await tab.getByRole('heading', { name: id + '.cs' }).waitFor({ timeout: 10000 });
+      await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor({ timeout: 10000 });
     };
     const compile = async (source, expected) => {
       if (source) await setSource(source);
@@ -154,6 +154,10 @@ async page => {
     check('formatted source compiles to v1', (await versionRows()) === 1, await compileState());
     timings.compileSameMs = await compile(null, '新しい版は作りません');
     check('unchanged source does not create a version', (await versionRows()) === 1, await compileState());
+    await showTab(tab, '版');
+    const rowButtons = await tab.locator('table.versions tbody tr').first().getByRole('button').allInnerTexts();
+    await showTab(tab, 'コード診断');
+    check('a version row has no download button (sources stay in the browser)', rowButtons.length > 0 && !rowButtons.some(b => b.includes('.cs')), rowButtons);
 
     // Plugins used in the runs below.
     for (const [id, source] of [['test.fixed-cross', fixedCross], ['test.throws', throws], ['test.loops', loops], ['test.endless', endless]]) {
@@ -182,7 +186,7 @@ async page => {
     // Edit and compile v2 (throws) while the run is paused at step 1.
     await go('studio');
     await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="test.fixed-cross"]').click();
-    await tab.getByRole('heading', { name: 'test.fixed-cross.cs' }).waitFor();
+    await tab.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor();
     await compile(throws.replace('Throws', 'FixedCross'), 'v2 を保存');
     check('A08 compiling during a paused run reports that the run keeps its versions', (await compileState()).includes('開始時の版のまま'), await compileState());
     await go('solve');
@@ -209,7 +213,7 @@ async page => {
     timings.watchdogMs = Date.now() - start;
     check('A05 infinite loop ends as TIMEOUT by the watchdog', (await tab.locator('.termination').innerText()).includes('timeout.watchdog'), { ms: timings.watchdogMs });
     const restart = Date.now();
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 60000 });
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 60000 });
     timings.executionRestartMs = Date.now() - restart;
     await reset();
     await only('test.fixed-cross');
@@ -226,7 +230,7 @@ async page => {
     await button('停止').click();
     await waitStatus('CANCELLED', 15000);
     check('Stop terminates a stuck plugin and records CANCELLED', (await tab.locator('.termination').innerText()).includes('cancelled.terminated'), null);
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 60000 });
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 60000 });
 
     // Endless enumeration of an already-known cell.
     await reset();
@@ -324,7 +328,7 @@ async page => {
         && imported.lineup.length === 5 && imported.lineup.every(e => !e.enabled) && imported.puzzle?.kind === 'original'
         && imported.generation === generation, imported);
     await o.evaluate(() => { location.hash = '#/studio?id=test.fixed-cross'; });
-    await o.getByRole('heading', { name: 'test.fixed-cross.cs' }).waitFor({ timeout: 10000 });
+    await o.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor({ timeout: 10000 });
     await showTab(o, '版');
     await o.locator('table.versions tr', { hasText: 'v1' }).getByRole('button', { name: '再コンパイルして照合' }).click();
     await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('ハッシュ一致'), null, { timeout: 60000 });

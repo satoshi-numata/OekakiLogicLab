@@ -9,7 +9,7 @@ async page => {
     const tab = await context.newPage();
     const start = Date.now();
     await tab.goto(page.url().split('#')[0] + '#/solve');
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 90000 });
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     const readyMs = Date.now() - start;
     const lengths = await Promise.all(responses.map(async r => Number(await r.headerValue('content-length') || 0)));
     const timings = await tab.evaluate(async () => {

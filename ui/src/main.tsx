@@ -30,10 +30,15 @@ function parseHash() {
   return { path: routes.some(r => r.path === path) ? path : 'solve', params: new URLSearchParams(query) };
 }
 
-function WorkerBadge({ worker, label }: { worker: DotnetWorker; label: string }) {
+/**
+ * A Worker's state. Starting and ready need no badge (pages say when they wait for a Worker); only a Worker that
+ * failed to start is shown. The state is also kept on <html data-compiler / data-execution> for styling and tests.
+ */
+function WorkerStatus({ worker, label, name }: { worker: DotnetWorker; label: string; name: 'compiler' | 'execution' }) {
   const { state, error } = useWorker(worker);
-  const text = { booting: '起動中', ready: '準備完了', failed: '起動失敗' }[state];
-  return <span className={`badge ${state}`} title={error || undefined}>{label}: {text}</span>;
+  useEffect(() => { document.documentElement.dataset[name] = state; }, [name, state]);
+  if (state !== 'failed') return null;
+  return <span className="badge failed" role="alert" title={error || undefined}>{label}: 起動失敗</span>;
 }
 
 function App({ services, initialSettings }: { services: Services; initialSettings: Settings }) {
@@ -93,8 +98,8 @@ function App({ services, initialSettings }: { services: Services; initialSetting
             ))}
           </nav>
           <div className="workers">
-            <WorkerBadge worker={services.compilerWorker} label="コンパイラ" />
-            <WorkerBadge worker={services.executionWorker} label="実行" />
+            <WorkerStatus worker={services.compilerWorker} label="コンパイラ" name="compiler" />
+            <WorkerStatus worker={services.executionWorker} label="実行" name="execution" />
           </div>
         </div>
       </header>

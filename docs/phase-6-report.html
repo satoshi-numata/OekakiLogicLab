@@ -60,14 +60,21 @@
 <li>コンパイルの結果を伝える欄（<code>role="status"</code>）は、読み上げのために要素としては残し、コンパイルするまでは空で高さを取らないようにした。</li>
 </ul>
 
+<h2>4. 自明な表示とブラウザの外へ出す操作をなくす</h2>
+<ul>
+<li><b>エディタ上部のファイル欄</b>（「C# human.my-rule.cs Deduction（推論）」）をなくし、エディタを上端まで広げた。開いているファイルと役割は、エクスプローラーで選択中の行とその役割の印から分かる。読み上げのため、エディタ自身の名前（<code>aria-label</code>）を「C# プラグインエディタ（human.my-rule.cs・Deduction（推論））」とした。</li>
+<li><b>ページ右上の「コンパイラ: 準備完了」「実行: 準備完了」</b>をなくした。準備中であることは、それを待つ画面（スタジオの「コンパイラを準備中…」など）が伝える。ただし Worker が起動に失敗したときだけは、気付けるようにページ右上に「起動失敗」を出す（<code>role="alert"</code>）。Worker の状態は <code>&lt;html data-compiler data-execution&gt;</code> にも持たせ、ブラウザ試験はこれで準備完了を待つ。</li>
+<li><b>「.cs を書き出す」ボタンと、版の表の各行の「.cs」ボタン</b>をなくした。このアプリはブラウザの中で完結し、ソースは IndexedDB に下書き・版として残る（版のソースは「下書きに戻す」でエディタに戻せる）。</li>
+</ul>
+
 <h2>テスト結果</h2>
 <table><thead><tr><th>対象</th><th>結果</th></tr></thead><tbody>
 <tr><td><code>dotnet test --project tests/Engine.Tests</code></td><td>129 件合格（ApiReferenceTests 3 件を追加。リファレンスの項目名を 1 つ変えると両方向で失敗することも確認）</td></tr>
 <tr><td><code>dotnet test --project tests/Validator.Tests</code></td><td>11 件合格</td></tr>
 <tr><td><code>node --test</code>（実験・回帰の単体テスト）</td><td>16 件合格</td></tr>
 <tr><td><code>npm run check</code></td><td>型エラーなし</td></tr>
-<tr><td>Chrome <code>tests/studio-browser.js</code>（新規）</td><td>41 項目合格（保存済みの表示と待機中の説明文がないこと・⌘S でエディタ右下に知らせが出て下書きがすぐ書き込まれること・知らせが自然に消えることを追加。見出しと旧フォームがないこと・ツリーの表示・ダイアログの既定フォルダー・重複 ID の拒否・Esc で閉じること・入れた設定での作成・入れ子のフォルダー・フォルダーの開閉と記憶を追加。カーソル追従・ホバー・F1・リンク・検索・挿入と取り消し・左右と下に余白がないこと・リファレンスが一覧の下にあること・3 本の境界線のドラッグ／最小の大きさで止まること／下の欄の折りたたみ／キーボード／ダブルクリック・ペインを隠すボタンがないこと・再読み込み後の復元・ページエラーなし）</td></tr>
-<tr><td>Chrome <code>browser.js</code>・<code>plugin-roles-browser.js</code>・<code>validator-browser.js</code>・<code>experiment-browser.js</code>・<code>audit-browser.js</code></td><td>すべて合格（browser.js 31 項目）。プラグインを作る手順は、どの試験も一覧のアイコンからダイアログを使う方法に改めた</td></tr>
+<tr><td>Chrome <code>tests/studio-browser.js</code>（新規）</td><td>42 項目合格（エディタ上部のファイル欄・Worker の表示・「.cs を書き出す」がないこと、エディタの名前が開いているファイルを示すことを追加。保存済みの表示と待機中の説明文がないこと・⌘S でエディタ右下に知らせが出て下書きがすぐ書き込まれること・知らせが自然に消えることを追加。見出しと旧フォームがないこと・ツリーの表示・ダイアログの既定フォルダー・重複 ID の拒否・Esc で閉じること・入れた設定での作成・入れ子のフォルダー・フォルダーの開閉と記憶を追加。カーソル追従・ホバー・F1・リンク・検索・挿入と取り消し・左右と下に余白がないこと・リファレンスが一覧の下にあること・3 本の境界線のドラッグ／最小の大きさで止まること／下の欄の折りたたみ／キーボード／ダブルクリック・ペインを隠すボタンがないこと・再読み込み後の復元・ページエラーなし）</td></tr>
+<tr><td>Chrome <code>browser.js</code>・<code>plugin-roles-browser.js</code>・<code>validator-browser.js</code>・<code>experiment-browser.js</code>・<code>audit-browser.js</code></td><td>すべて合格（browser.js 32 項目。版の行にダウンロードのボタンがないことを追加）。準備完了の待ち方を、右上の表示から <code>&lt;html&gt;</code> の data 属性に改めた。プラグインを作る手順は、どの試験も一覧のアイコンからダイアログを使う方法に改めた</td></tr>
 <tr><td><code>cli-parity.mjs</code>（通常・<code>--roles</code>）・<code>experiment-parity.mjs</code></td><td>すべて一致</td></tr>
 </tbody></table>
 <p><code>browser.js</code> は、版の表とプラグイン情報がタブに移ったため、タブを選んでから読むようにした。また、エディタに見えている行だけから全文や行番号を組み立てていた箇所（A07）を、行の表示位置順に並べる・自動保存された下書きを読む方法に改めた（エディタの高さが変わっても成り立つ）。</p>
@@ -78,6 +85,7 @@
 <li>スタジオではページの左右と下の余白をなくし、API リファレンスをプラグイン一覧の下に置いた（最初は右端の列に置いていた）。一覧とリファレンスは常に表示とし、ペインを隠す「一覧」「API リファレンス」「下の欄」ボタンはなくした（下の欄はタブで開閉する）。</li>
 <li>スタジオの見出しと新規作成のフォームをなくし、プラグイン一覧をファイルツリーに、新規作成を一覧上部のアイコンとダイアログに変えた。</li>
 <li>下書きの保存状態の表示と、コンパイル前の説明文をなくし、<kbd>⌘S</kbd>／<kbd>Ctrl+S</kbd> で自動保存を知らせるようにした。</li>
+<li>エディタ上部のファイル欄、ページ右上の Worker の準備完了表示（失敗時のみ表示）、「.cs を書き出す」ボタンと版ごとの「.cs」ボタンをなくした。</li>
 <li>コンパイラ Worker に <code>SymbolAt</code> を追加し、<code>Complete</code> の候補にシグネチャ（<code>detail</code>）と API の識別（<code>api</code>）を加えた。</li>
 </ul>
 

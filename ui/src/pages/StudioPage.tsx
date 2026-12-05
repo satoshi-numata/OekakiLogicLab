@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, Field, useApp, useData, useWorker } from '../app';
 import { decodeBase64, type Marker } from '../dotnet';
-import { download, fileSafe, formatTime, now, sha256, shortHash } from '../model';
+import { formatTime, now, sha256, shortHash } from '../model';
 import { nextVersion } from '../versions';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
@@ -237,6 +237,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       pendingSave.current?.();
       instance.setModel(model);
     }
+    // The explorer shows which file is open; screen readers hear it from the editor itself.
+    instance.updateOptions({ ariaLabel: `C# プラグインエディタ（${selected.id}.cs・${roleLabels[selected.role ?? 'deduction']}）` });
     setMarkerList(null);
     diagnose(model);
   }, [selected?.id, diagnose]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -449,11 +451,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
           {selected && form ? (
             <>
               <div className="code">
-                <div className="file">
-                  <span className="lang">C#</span>
-                  <h2>{selected.id}.cs</h2>
-                  <span className="tag">{roleLabels[role]}</span>
-                </div>
                 <div className="editor-area">
                   <div ref={host} className="monaco" />
                   {savedNotice > 0 && (
@@ -470,7 +467,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <button onClick={() => { editor.current?.focus(); editor.current?.getAction('editor.action.formatDocument')?.run(); }} disabled={!compilerReady}>整形</button>
                   <button onClick={() => { editor.current?.focus(); editor.current?.trigger('button', 'editor.action.triggerSuggest', {}); }} disabled={!compilerReady}>補完</button>
                   <button onClick={() => { editor.current?.focus(); lookup.current(true); }} disabled={!compilerReady} title="カーソル位置の API をリファレンスで開きます">調べる <kbd>F1</kbd></button>
-                  <button onClick={() => download(`${fileSafe(selected.id)}.cs`, currentModel()?.getValue() ?? selected.draft, 'text/plain')}>.cs を書き出す</button>
                   <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                 </div>
                 <div className={`compile-state ${compileState.kind}`} role="status" data-testid="compile-state">
@@ -526,7 +522,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                               <td><code title={v.artifactHash}>{shortHash(v.artifactHash)}</code>{artifactHashes && !artifactHashes.has(v.artifactHash) && <span className="tag warn">成果物なし</span>}</td>
                               <td className="row-actions">
                                 <button onClick={() => restore(v)}>下書きに戻す</button>
-                                <button onClick={() => download(`${fileSafe(v.pluginId)}.v${v.version}.cs`, v.source, 'text/plain')}>.cs</button>
                                 {artifactHashes && !artifactHashes.has(v.artifactHash) && <button onClick={() => verify(v)} disabled={!compilerReady}>再コンパイルして照合</button>}
                               </td>
                             </tr>

@@ -17,14 +17,14 @@ async page => {
     const go = path => tab.evaluate(p => { location.hash = '#/' + p; }, path);
     const button = name => tab.getByRole('button', { name, exact: true });
     await tab.goto(url + '#/studio');
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 90000 });
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
 
     const create = async (id, code) => {
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
       await tab.getByLabel('新しいプラグインの種類').selectOption('deduction');
       await tab.getByLabel('新しいプラグインの ID').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
-      await tab.getByRole('heading', { name: id + '.cs' }).waitFor();
+      await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor();
       const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
       await editor.focus();
       await tab.keyboard.press('ControlOrMeta+a');

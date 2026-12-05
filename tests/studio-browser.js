@@ -17,12 +17,12 @@ async page => {
     const errors = [];
     tab.on('pageerror', e => errors.push(String(e)));
     await tab.goto(url + '#/studio');
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 90000 });
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     const button = name => tab.getByRole('button', { name, exact: true });
     await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
     await tab.getByLabel('新しいプラグインの ID').fill('test.reference');
     await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
-    await tab.getByRole('heading', { name: 'test.reference.cs' }).waitFor({ timeout: 10000 });
+    await tab.locator('[data-plugin-id="test.reference"][aria-current=true]').waitFor({ timeout: 10000 });
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
 
     const reference = tab.locator('[data-testid=api-reference]');
@@ -184,7 +184,7 @@ async page => {
 
     const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout.v2')));
     await tab.reload();
-    await tab.getByRole('heading', { name: 'test.reference.cs' }).waitFor({ timeout: 20000 });
+    await tab.locator('[data-plugin-id="test.reference"][aria-current=true]').waitFor({ timeout: 20000 });
     const reloaded = await width('#studio-side');
     check('pane sizes survive a reload', Math.abs(reloaded - sideAfter) <= 2 && saved.tab === 'versions', { saved, reloaded });
 
@@ -229,7 +229,7 @@ async page => {
     const preview = await dialog.locator('#new-plugin-id-help').innerText();
     await dialog.getByLabel('名前').fill('深い例');
     await dialog.getByRole('button', { name: '作成', exact: true }).click();
-    await tab.getByRole('heading', { name: 'test.tree.deep-one.cs' }).waitFor({ timeout: 10000 });
+    await tab.locator('[data-plugin-id="test.tree.deep-one"][aria-current=true]').waitFor({ timeout: 10000 });
     const created = await tab.evaluate(() => new Promise((ok, fail) => {
       const open = indexedDB.open('oekaki-logic-lab');
       open.onerror = () => fail(open.error);
@@ -253,8 +253,13 @@ async page => {
       foldedRows === 0 && storedFold === '["test"]' && await explorer.locator('.tree-row.is-file').count() === 2, { foldedRows, storedFold });
 
     // ---- Cmd/Ctrl+S: no "saved" label; a short notice at the editor's bottom right, and the draft is written now ----
-    const savedLabel = await tab.locator('.code > .file').innerText();
-    check('the file bar no longer shows the draft-saved label', !savedLabel.includes('保存済み') && !savedLabel.includes('保存中'), savedLabel);
+    const exportButtons = await button('.cs を書き出す').count();
+    const badges = await tab.locator('header .badge').count();
+    check('no .cs export button under the editor and no Worker badges in the header', exportButtons === 0 && badges === 0, { exportButtons, badges });
+    const fileBars = await tab.locator('.code > .file').count();
+    const editorLabel = await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).getAttribute('aria-label');
+    check('there is no file bar above the editor; the editor itself names the open file',
+      fileBars === 0 && (await tab.locator('.studio-center h2').count()) === 0 && editorLabel.includes('test.tree.deep-one.cs'), { fileBars, editorLabel });
     const idleState = await tab.locator('[data-testid=compile-state]');
     check('before compiling, the status line under the editor is empty and takes no room',
       (await idleState.innerText()) === '' && (await idleState.boundingBox()).height === 0, await idleState.innerText());

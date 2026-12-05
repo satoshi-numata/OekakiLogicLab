@@ -10,13 +10,13 @@ async page => {
     const button = name => tab.getByRole('button', { name, exact: true });
     const assert = (ok, message) => { if (!ok) throw new Error(message); };
     await go('studio');
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2);
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready');
     const create = async (id, role, code) => {
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
       await tab.getByLabel('新しいプラグインの種類').selectOption(role);
       await tab.getByLabel('新しいプラグインの ID').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
-      await tab.getByRole('heading', { name: id + '.cs' }).waitFor();
+      await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor();
       const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
       await editor.focus();
       await tab.keyboard.press('ControlOrMeta+a');

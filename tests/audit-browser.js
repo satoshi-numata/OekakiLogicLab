@@ -16,7 +16,7 @@ async page => {
     const errors = [];
     tab.on('pageerror', e => errors.push(String(e)));
     await tab.goto(url + '#/studio');
-    await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 90000 });
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     const button = name => tab.getByRole('button', { name, exact: true });
     const go = async route => {
       await tab.evaluate(r => { location.hash = '#/' + r; }, route);
@@ -44,7 +44,7 @@ async page => {
     await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
     await tab.getByLabel('新しいプラグインの ID').fill('test.audit');
     await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
-    await tab.getByRole('heading', { name: 'test.audit.cs' }).waitFor({ timeout: 10000 });
+    await tab.locator('[data-plugin-id="test.audit"][aria-current=true]').waitFor({ timeout: 10000 });
     await compile('v1 を保存');
     const backup = await tab.evaluate(async () => {
       const db = window.__lab.db;
@@ -75,7 +75,7 @@ async page => {
     check('overwriting keeps the stored v1 and adds the new v2', !afterImport.v1.includes('other machine') && afterImport.v2?.includes('// v2'), afterImport);
 
     await go('studio?id=test.audit');
-    await tab.getByRole('heading', { name: 'test.audit.cs' }).waitFor({ timeout: 10000 });
+    await tab.locator('[data-plugin-id="test.audit"][aria-current=true]').waitFor({ timeout: 10000 });
     const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     await editor.focus();
     await tab.keyboard.press('Escape');
