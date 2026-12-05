@@ -56,10 +56,14 @@ export type PluginKind = DeductionUnit | 'completion' | 'strategy';
 export const kindLabels: Record<PluginKind, string> = {
   board: 'Deduction（ボード単位）', line: 'Deduction（ライン単位）', completion: 'Completion（完成判定）', strategy: 'Strategy（選択戦略）',
 };
-/** The kind of a plugin or version. Deductions without a recorded unit (API v1/v2) read the board. */
+/** The kind of a plugin. Deductions without a recorded unit (API v1/v2) read the board. */
 export const kindOf = (p: { role?: PluginRole; unit?: DeductionUnit }): PluginKind =>
   (p.role ?? 'deduction') === 'deduction' ? (p.unit ?? 'board') : (p.role as 'completion' | 'strategy');
 export const roleOfKind = (kind: PluginKind): PluginRole => (kind === 'board' || kind === 'line' ? 'deduction' : kind);
+/**
+ * A plugin as a run names it. `version` is the trace format's code identifier: the app fills it with the start of the
+ * artifact hash (see `codeId`), so it changes whenever the plugin is compiled to different code.
+ */
 export interface PluginRef { role?: PluginRole; pluginId: string; version: string; artifactHash: string | null }
 
 export interface Limits {
@@ -125,16 +129,15 @@ export interface PluginRecord {
   draft: string;
   draftUpdatedAt: string;
   createdAt: string;
-  latestVersion: number;
+  /** The last successful compile. Runs use it; the next compile replaces it. Absent until the first compile. */
+  build?: PluginBuild;
 }
 
-export interface PluginVersionRecord {
-  role?: PluginRole;
+/** A plugin's compiled code: the source it was built from and the artifact (kept in the artifacts store by hash). */
+export interface PluginBuild {
+  role: PluginRole;
   /** For a Deduction compiled under API v3: board or line (the base class it inherits). */
   unit?: DeductionUnit;
-  key: string; // `${pluginId}@${version}`
-  pluginId: string;
-  version: string;
   source: string;
   sourceHash: string;
   artifactHash: string;
@@ -158,11 +161,12 @@ export interface RunRecord {
   note: string;
 }
 
-export interface LineupEntry { pluginId: string; version: string; enabled: boolean }
+export interface LineupEntry { pluginId: string; enabled: boolean }
 
 export interface Settings {
   id: 'settings';
   lineup: LineupEntry[];
+  /** Plugin IDs; null uses the system default. */
   completion: string | null;
   strategy: string | null;
   limits: Limits;

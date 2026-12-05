@@ -29,8 +29,8 @@ async page => {
       await editor.focus();
       await tab.keyboard.press('ControlOrMeta+a');
       await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n' + code);
-      await button('コンパイルして版を保存').click();
-      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'), null, { timeout: 60000 });
+      await button('コンパイル').click();
+      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
     // Test fixtures: rows of the known answer of the 5x5 cross, one row per deduction. Other sizes: nothing.
     const rows = (name, from, to) => `public sealed class ${name} : BoardDeductionPlugin {

@@ -163,7 +163,7 @@ test('traces: summaries, unknown cells, canonical JSON and CSV escaping', () => 
   assert.equal(canonicalJson({ b: 1, a: [{ d: null, c: 'x' }], u: undefined }), '{"a":[{"c":"x","d":null}],"b":1}');
   const def = definition('compare', [{ id: 'c1', label: 'x, "quoted"', deductions: [ref('a')], baseline: true }], [puzzle('p')]);
   const csv = runsCsv(def, [run('c1', 'p', 'SOLVED')]).split('\n');
-  assert.match(csv[1], /^c1,"x, ""quoted""",1,a@1,p,P,/);
+  assert.match(csv[1], /^c1,"x, ""quoted""",1,a,p,P,/);
   assert.ok(csv[0].endsWith('a:steps,a:cells,a:filled,b:steps,b:cells,b:filled,c:steps,c:cells,c:filled'));
   assert.ok(csv[1].endsWith(',0,0,0,,,,,,'), 'plugins outside the condition are blank, not zero');
 });

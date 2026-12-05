@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, Field, useApp, useData, useWorker } from '../app';
 import { decodeBase64, type Marker } from '../dotnet';
-import { formatTime, now, sha256, shortHash } from '../model';
-import { nextVersion } from '../versions';
+import { now, sha256 } from '../model';
+import { assemblyName } from '../builds';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
-import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, masteryLevels, roleLabels, roleOfKind, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
+import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, masteryLevels, roleLabels, roleOfKind, type Origin, type PluginBuild, type PluginRecord } from '../types';
 import { Divider } from '../components/Divider';
 import { PluginExplorer, folderOf } from '../components/PluginExplorer';
 import { ConfirmDialog } from '../components/ConfirmDialog';
@@ -15,10 +15,8 @@ import { resolve } from '../reference/apiReference';
 
 const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 
-export const assemblyName = (pluginId: string, version: string | number) => `Plugin_${pluginId.replace(/[^A-Za-z0-9_]/g, '_')}_v${version}`;
-
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
-type BottomTab = 'diagnostics' | 'versions' | 'info';
+type BottomTab = 'diagnostics' | 'info';
 // The sidebar always shows the plugin list above the API reference; the editor and its bottom panel fill the rest.
 // Only the bottom panel folds (to its tab bar).
 interface StudioLayout {
@@ -39,7 +37,7 @@ function loadLayout(): StudioLayout {
     const layout = { ...DEFAULT_LAYOUT };
     for (const key of Object.keys(DEFAULT_LAYOUT) as (keyof StudioLayout)[])
       if (typeof stored[key] === typeof DEFAULT_LAYOUT[key] && (typeof stored[key] !== 'number' || Number.isFinite(stored[key]))) (layout as Record<string, unknown>)[key] = stored[key];
-    if (!['diagnostics', 'versions', 'info'].includes(layout.tab)) layout.tab = 'diagnostics';
+    if (!['diagnostics', 'info'].includes(layout.tab)) layout.tab = 'diagnostics';
     return layout;
   } catch {
     return { ...DEFAULT_LAYOUT };
@@ -78,15 +76,14 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const compilerReady = useWorker(compilerWorker).state === 'ready';
   const [plugins, reloadPlugins] = useData(() => db.all('plugins'), []);
   const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
-  const [versions, reloadVersions] = useData(() => (selectedId ? db.versionsOf(selectedId) : Promise.resolve([])), [selectedId]);
   const [artifactHashes, reloadArtifacts] = useData(async () => new Set((await db.all('artifacts')).map(a => a.hash)), []);
   const [meta, setMeta] = useState<PluginRecord | null>(null);
   const [metaDirty, setMetaDirty] = useState(false);
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
   const [creatingOpen, setCreatingOpen] = useState(false);
-  /** The plugin waiting for the person to confirm its deletion, with how many versions go with it. */
-  const [deleting, setDeleting] = useState<{ plugin: PluginRecord; versions: number } | null>(null);
+  /** The plugin waiting for the person to confirm its deletion. */
+  const [deleting, setDeleting] = useState<PluginRecord | null>(null);
   /** Bumped by Cmd/Ctrl+S: shows the "saved automatically" notice at the editor's bottom right (0: hidden). */
   const [savedNotice, setSavedNotice] = useState(0);
 
@@ -258,7 +255,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     await db.put('plugins', {
       id: p.id, title: p.title, description: p.description, rationale: '', origin: originOf(p.id), author: p.author.trim(), methodCategory: p.methodCategory.trim(),
       role: roleOfKind(p.kind), ...(p.kind === 'board' || p.kind === 'line' ? { unit: p.kind } : {}),
-      mastery: masteryLevels[0], notes: '', draft: pluginTemplate(className(p.id, p.kind), p.kind), draftUpdatedAt: time, createdAt: time, latestVersion: 0,
+      mastery: masteryLevels[0], notes: '', draft: pluginTemplate(className(p.id, p.kind), p.kind), draftUpdatedAt: time, createdAt: time,
     });
     creating.current = true;
     setCreatingOpen(false);
@@ -267,26 +264,26 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     dataChanged();
   };
 
+  /** Compiles the draft. On success it becomes the plugin's code for runs, replacing the previous compile. */
   const compile = async () => {
     const model = currentModel();
     if (!selected || !model) return;
     const source = model.getValue();
     const sourceHash = await sha256(source);
-    const latest = versions?.[versions.length - 1];
-    if (latest && latest.sourceHash === sourceHash && artifactHashes?.has(latest.artifactHash)) {
-      setCompileState({ kind: 'ok', message: `ソースは v${latest.version} と同じです。新しい版は作りません。` });
+    const built = (await db.get('plugins', selected.id))?.build;
+    if (built && built.sourceHash === sourceHash && built.apiVersion === PLUGIN_API_VERSION && artifactHashes?.has(built.artifactHash)) {
+      setCompileState({ kind: 'ok', message: '前回のコンパイルからソースは変わっていません。' });
       return;
     }
-    // Number from what is stored now: an import may have added versions without raising the plugin's counter.
-    const version = nextVersion((await db.get('plugins', selected.id))?.latestVersion ?? selected.latestVersion, await db.versionsOf(selected.id));
-    setCompileState({ kind: 'busy', message: `v${version} をコンパイル中…` });
+    setCompileState({ kind: 'busy', message: 'コンパイル中…' });
     try {
-      const result = await compiler.build(source, assemblyName(selected.id, version));
+      const result = await compiler.build(source, assemblyName(selected.id, sourceHash));
       if (!model.isDisposed() && model.getValue() === source) setMarkers(model, result.markers);
       setMarkerList(result.markers);
       if (result.status === 'compile') {
         patchLayout({ tab: 'diagnostics', bottomCollapsed: false });
-        setCompileState({ kind: 'error', message: 'コンパイルエラーがあります。版は作られず、実行もされません。', markers: result.markers });
+        const kept = built ? '実行には前回コンパイルしたコードが使われます。' : 'まだ実行には使えません。';
+        setCompileState({ kind: 'error', message: `コンパイルエラーがあります。${kept}`, markers: result.markers });
         return;
       }
       if (result.status === 'contract') {
@@ -299,58 +296,26 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       }
       const image = decodeBase64(result.image);
       const artifactHash = await sha256(image);
-      const record: PluginVersionRecord = {
-        key: `${selected.id}@${version}`, pluginId: selected.id, version, source, sourceHash, artifactHash,
-        role: result.role, ...(result.unit ? { unit: result.unit } : {}), entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(),
+      const build: PluginBuild = {
+        role: result.role, ...(result.unit ? { unit: result.unit } : {}), source, sourceHash, artifactHash,
+        entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(),
       };
       const plugin = (await db.get('plugins', selected.id)) ?? selected;
-      const lineup = settings.lineup.some(e => e.pluginId === selected.id)
-        ? settings.lineup.map(e => (e.pluginId === selected.id ? { ...e, version } : e))
-        : [...settings.lineup, { pluginId: selected.id, version, enabled: true }];
-      await db.batch((put, _remove, add) => {
-        add('pluginVersions', record); // versions are immutable: never overwrite an existing key
+      await db.batch(put => {
         put('artifacts', { hash: artifactHash, image, entryType: result.entryType });
-        put('plugins', { ...plugin, ...(result.unit ? { unit: result.unit } : {}), draft: source, draftUpdatedAt: now(), latestVersion: Number(version) });
+        put('plugins', { ...plugin, ...(result.unit ? { unit: result.unit } : {}), draft: source, draftUpdatedAt: now(), build });
       });
-      if (result.role === 'deduction') await updateSettings({ lineup });
-      else if (settings[result.role]?.startsWith(selected.id + '@')) await updateSettings({ [result.role]: record.key });
+      // A Deduction compiled for the first time joins the end of the lineup.
+      if (result.role === 'deduction' && !settings.lineup.some(e => e.pluginId === selected.id))
+        await updateSettings({ lineup: [...settings.lineup, { pluginId: selected.id, enabled: true }] });
       reloadPlugins();
-      reloadVersions();
       reloadArtifacts();
       dataChanged();
-      const pinned = run.active ? '（実行中の推論は開始時の版のまま続きます）' : '';
-      setCompileState({ kind: 'ok', message: `v${version} を保存しました。${pinned}` });
+      const pinned = run.active ? '（実行中の推論は開始時のコードのまま続きます）' : '';
+      setCompileState({ kind: 'ok', message: `コンパイルしました。${pinned}` });
     } catch (error) {
       setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
     }
-  };
-
-  /** Rebuilds a stored version (e.g. imported, without artifact) and keeps the result only if the hash matches. */
-  const verify = async (v: PluginVersionRecord) => {
-    setCompileState({ kind: 'busy', message: `v${v.version} を再コンパイルして照合中…` });
-    try {
-      if (v.apiVersion !== 1 && v.apiVersion !== PLUGIN_API_VERSION) throw new Error(`API v${v.apiVersion} はこの環境で再コンパイルできません。`);
-      if ((await sha256(v.source)) !== v.sourceHash) throw new Error('ソースのハッシュが記録と一致しません。');
-      const result = await compiler.build(v.source, assemblyName(v.pluginId, v.version), v.apiVersion);
-      if (result.status !== 'ok') throw new Error(result.status === 'contract' ? result.message : 'コンパイルエラーになりました。');
-      const image = decodeBase64(result.image);
-      if (result.role !== (v.role ?? 'deduction') || result.entryType !== v.entryType) throw new Error('版に記録された役割またはクラス名が一致しません。');
-      const hash = await sha256(image);
-      if (hash !== v.artifactHash) throw new Error(`成果物のハッシュが一致しません（記録 ${shortHash(v.artifactHash)}、今回 ${shortHash(hash)}）。コンパイラの版が異なる可能性があります。`);
-      await db.put('artifacts', { hash, image, entryType: result.entryType });
-      reloadArtifacts();
-      setCompileState({ kind: 'ok', message: `v${v.version} の成果物を再生成しました（ハッシュ一致）。` });
-    } catch (error) {
-      setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
-    }
-  };
-
-  const restore = (v: PluginVersionRecord) => {
-    const model = currentModel();
-    if (!model || !confirm(`下書きを v${v.version} のソースで置き換えますか？（Ctrl+Z で戻せます）`)) return;
-    editor.current?.pushUndoStop();
-    model.pushEditOperations([], [{ range: model.getFullModelRange(), text: v.source }], () => null);
-    editor.current?.pushUndoStop();
   };
 
   const saveMeta = async () => {
@@ -365,9 +330,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   };
 
   /** Opens the confirmation for deleting a plugin (from the list's trash button or the info tab). */
-  const requestDelete = async (id: string) => {
+  const requestDelete = (id: string) => {
     const plugin = sorted.find(p => p.id === id);
-    if (plugin) setDeleting({ plugin, versions: (await db.versionsOf(id)).length });
+    if (plugin) setDeleting(plugin);
   };
 
   const remove = async (id: string) => {
@@ -428,7 +393,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const kind = selected ? kindOf(selected) : 'board';
   const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
     { id: 'diagnostics', label: 'コード診断', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
-    { id: 'versions', label: '版', badge: versions ? String(versions.length) : undefined },
     { id: 'info', label: 'プラグイン情報', badge: metaDirty ? '未保存' : undefined, tone: metaDirty ? 'warn' : undefined },
   ];
 
@@ -478,8 +442,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   )}
                 </div>
                 <div className="actions">
-                  <button className="primary" onClick={compile} disabled={!compilerReady || compileState.kind === 'busy'}>コンパイルして版を保存</button>
-                  <button onClick={() => { editor.current?.focus(); editor.current?.getAction('editor.action.formatDocument')?.run(); }} disabled={!compilerReady}>整形</button>
+                  <button className="primary" onClick={compile} disabled={!compilerReady || compileState.kind === 'busy'}>コンパイル</button>
                   <button onClick={() => { editor.current?.focus(); editor.current?.trigger('button', 'editor.action.triggerSuggest', {}); }} disabled={!compilerReady}>補完</button>
                   <button onClick={() => { editor.current?.focus(); lookup.current(true); }} disabled={!compilerReady} title="カーソル位置の API をリファレンスで開きます">調べる <kbd>F1</kbd></button>
                   <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
@@ -490,7 +453,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
               </div>
 
               <Divider
-                orientation="horizontal" label="下の欄（診断・版・情報）の高さ" controls="studio-bottom" pane="after"
+                orientation="horizontal" label="下の欄（診断・情報）の高さ" controls="studio-bottom" pane="after"
                 size={bottomHeight} min={BOTTOM_MIN} max={bottomMax} defaultSize={DEFAULT_LAYOUT.bottom} fold={{ collapsed: layout.bottomCollapsed, below: COLLAPSE_AT, onCollapse: bottomCollapsed => patchLayout({ bottomCollapsed }) }}
                 sizeAt={y => (center.element.current?.getBoundingClientRect().bottom ?? 0) - y}
                 onResize={bottom => patchLayout({ bottom })}
@@ -524,26 +487,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                         ))}
                       </div>
                     )}
-
-                    {layout.tab === 'versions' && (!versions?.length ? <Empty>まだ版がありません。「コンパイルして版を保存」で v1 が作られます。</Empty> : (
-                      <table className="versions" aria-label="版の履歴">
-                        <thead><tr><th>版</th><th>作成</th><th>ソース</th><th>成果物</th><th /></tr></thead>
-                        <tbody>
-                          {[...versions].reverse().map(v => (
-                            <tr key={v.key}>
-                              <td>v{v.version}{settings.lineup.find(e => e.pluginId === v.pluginId)?.version === v.version ? <span className="tag">並び</span> : null}</td>
-                              <td>{formatTime(v.compiledAt)}</td>
-                              <td><code title={v.sourceHash}>{shortHash(v.sourceHash)}</code></td>
-                              <td><code title={v.artifactHash}>{shortHash(v.artifactHash)}</code>{artifactHashes && !artifactHashes.has(v.artifactHash) && <span className="tag warn">成果物なし</span>}</td>
-                              <td className="row-actions">
-                                <button onClick={() => restore(v)}>下書きに戻す</button>
-                                {artifactHashes && !artifactHashes.has(v.artifactHash) && <button onClick={() => verify(v)} disabled={!compilerReady}>再コンパイルして照合</button>}
-                              </td>
-                            </tr>
-                          ))}
-                        </tbody>
-                      </table>
-                    ))}
 
                     {layout.tab === 'info' && (
                       <div aria-label="プラグイン情報">
@@ -582,10 +525,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
       </div>
       {deleting && (
-        <ConfirmDialog title="プラグインを削除" confirmLabel="削除" danger onConfirm={() => remove(deleting.plugin.id)} onCancel={() => setDeleting(null)}>
-          <p><code>{deleting.plugin.id}</code>{deleting.plugin.title && deleting.plugin.title !== deleting.plugin.id.split('.').pop() ? `（${deleting.plugin.title}）` : ''} を削除しますか？</p>
+        <ConfirmDialog title="プラグインを削除" confirmLabel="削除" danger onConfirm={() => remove(deleting.id)} onCancel={() => setDeleting(null)}>
+          <p><code>{deleting.id}</code>{deleting.title && deleting.title !== deleting.id.split('.').pop() ? `（${deleting.title}）` : ''} を削除しますか？</p>
           <p className="muted">
-            下書き{deleting.versions ? `と保存した版（${deleting.versions} 個）` : ''}を削除します。元に戻せません。
+            ソース{deleting.build ? 'とコンパイル済みのコード' : ''}を削除します。元に戻せません。
             実行の設定（推論の並び・完成判定・選択戦略）からも外れます。実行記録は残ります。
           </p>
         </ConfirmDialog>

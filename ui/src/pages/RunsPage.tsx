@@ -62,7 +62,7 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
           {shown.map(r => (
             <button key={r.id} aria-current={selected?.id === r.id ? 'true' : undefined} onClick={() => setSelectedId(r.id)}>
               <strong>{r.puzzleTitle} <span className={`status status-${r.trace.status}`}>{statusLabels[r.trace.status]}</span></strong>
-              <small>{formatTime(r.createdAt)} · {r.trace.steps.length} 手 · {r.trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => `${p.pluginId} v${p.version}`).join('、') || 'プラグインなし'}</small>
+              <small>{formatTime(r.createdAt)} · {r.trace.steps.length} 手 · {r.trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => p.pluginId).join('、') || 'プラグインなし'}</small>
             </button>
           ))}
         </nav>
@@ -91,10 +91,10 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
                     {(['completion', 'strategy'] as const).map(role => {
                       const policy = trace.plugins.find(p => p.role === role);
                       return <div style={{ display: 'contents' }} key={role}><dt>{role === 'completion' ? '完成判定' : '選択戦略'}</dt><dd>
-                        {policy ? policy.pluginId + ' v' + policy.version : role === 'completion' ? 'BasicCompletion' : 'BasicStrategy'}
+                        {policy ? policy.pluginId : role === 'completion' ? 'BasicCompletion' : 'BasicStrategy'}
                       </dd></div>;
                     })}
-                    <dt>推論プラグイン</dt><dd>{trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => `${p.pluginId} v${p.version}`).join('、') || 'なし'}</dd>
+                    <dt>推論プラグイン</dt><dd>{trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => p.pluginId).join('、') || 'なし'}</dd>
                     <dt>制限</dt><dd>手数 {trace.limits.maxSteps ?? '無制限'} · 1 回 {trace.limits.maxDeductionsPerCall} 件 · {trace.limits.perCallMs ?? '—'} ms / 呼出し · {trace.limits.runMs ?? '—'} ms / 実行</dd>
                     {selected.computeMs !== null && <><dt>計算時間</dt><dd>{selected.computeMs.toFixed(1)} ms</dd></>}
                     <dt>開始盤面</dt><dd>{trace.initialBoard ? `${countKnown(trace.initialBoard)} マス確定済み` : '（入力異常のためなし）'}</dd>

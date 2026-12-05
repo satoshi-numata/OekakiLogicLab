@@ -147,10 +147,10 @@ function ExperimentView({ experiment, reload }: { experiment: ExperimentRecord; 
         <Progress done={live ? batch.done : experiment.runs.length} total={planned} />
         <dl className="summary">
           <dt>規模</dt><dd>{definition.conditions.length.toLocaleString()} 条件 × {definition.puzzles.length} 問 = {planned.toLocaleString()} 実行</dd>
-          <dt>候補</dt><dd>{definition.design.plugins.map(p => `${p.pluginId} v${p.version}`).join('、') || 'なし'}</dd>
+          <dt>候補</dt><dd>{definition.design.plugins.map(p => p.pluginId).join('、') || 'なし'}</dd>
           {definition.design.base && <><dt>基準集合 S</dt><dd>{definition.design.base.join('、') || '空集合'}</dd></>}
           {definition.design.sample && <><dt>順列の抽出</dt><dd>{definition.design.sample} 通り（種 {definition.design.seed}）</dd></>}
-          <dt>完成判定・戦略</dt><dd>{definition.completion ? `${definition.completion.pluginId} v${definition.completion.version}` : 'BasicCompletion'} · {definition.strategy ? `${definition.strategy.pluginId} v${definition.strategy.version}` : 'BasicStrategy'}</dd>
+          <dt>完成判定・戦略</dt><dd>{definition.completion?.pluginId ?? 'BasicCompletion'} · {definition.strategy?.pluginId ?? 'BasicStrategy'}</dd>
           <dt>制限</dt><dd>手数 {definition.limits.maxSteps ?? '無制限'} · {definition.limits.perCallMs ?? '—'} ms / 呼出し · {definition.limits.runMs ?? '—'} ms / 実行 · 監視 {definition.watchdogMs} ms</dd>
           <dt>履歴</dt><dd>{experiment.keepTraces ? `保存する（${withTraces} 件）` : '保存しない（要約と最終盤面のみ）'}</dd>
         </dl>
@@ -266,7 +266,7 @@ function SummaryTab({ experiment, summary, pluginOrder }: { experiment: Experime
               const d = summary.deltas.get(s.condition.id);
               return (
                 <tr key={s.condition.id} className={s.condition.baseline ? 'baseline' : ''}>
-                  <td title={s.condition.deductions.map(p => `${p.pluginId} v${p.version}`).join(' > ')}>{s.condition.label}{s.condition.baseline && <span className="tag">基準</span>}</td>
+                  <td title={s.condition.deductions.map(p => p.pluginId).join(' > ')}>{s.condition.label}{s.condition.baseline && <span className="tag">基準</span>}</td>
                   <td>{s.size}</td><td>{s.outcomes.solved}</td><td>{s.outcomes.stalled}</td><td>{s.outcomes.abnormal}</td><td>{s.outcomes.limit}</td>
                   <td>{pct(s.solvedRate)}</td><td>{d ? signed(d.solved) : '—'}</td>
                   <td>{pct(s.knownRate, 1)}</td><td>{d ? signedPct(d.knownRate) : '—'}</td>
@@ -384,7 +384,7 @@ function CombinationsTab({ experiment }: { experiment: ExperimentRecord }) {
       <p className="note">
         {exhaustive ? '候補のすべての部分集合を実行した結果です。' : 'この実験で実行した集合だけを比べています。実行していない集合は解けるとも解けないとも推定しません。'}
         包含最小は「解けた集合のうち、真部分集合で解けたものがない集合」、個数最小は要素数が最も少ない集合です。
-        いずれもこの版・実行方式・制限の下での観測であり、数学的な最小性を保証するものではありません。
+        いずれもこのコード・実行方式・制限の下での観測であり、数学的な最小性を保証するものではありません。
       </p>
       <dl className="summary">
         <dt>全問題での最多完答</dt><dd>{analysis.corpus.best} / {definition.puzzles.length} 問（{analysis.corpus.tested} 集合を比較）</dd>
@@ -565,7 +565,7 @@ function RunTab({ experiment, focus, onFocus, pluginOrder }: {
         <dt>履歴ハッシュ</dt><dd><code>{run.traceHash.slice(7, 23)}</code></dd>
       </dl> : <p className="muted">この組合せはまだ実行していません。</p>}
       <div className="toolbar">
-        <button onClick={rerun} disabled={busy || batchState.phase !== 'idle'} title="同じ版・条件で 1 回だけ実行し直します（結果は実験に書き込みません）">{busy ? '実行中…' : run?.trace ? '再実行して再現性を確認' : '再実行して履歴を表示'}</button>
+        <button onClick={rerun} disabled={busy || batchState.phase !== 'idle'} title="同じコード・条件で 1 回だけ実行し直します（結果は実験に書き込みません）">{busy ? '実行中…' : run?.trace ? '再実行して再現性を確認' : '再実行して履歴を表示'}</button>
         <button onClick={saveAsRun} disabled={!trace}>記録として保存</button>
         {savedId && <a href={`#/runs?id=${savedId}`}>記録を開く（再生・検証）</a>}
       </div>

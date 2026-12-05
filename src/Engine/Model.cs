@@ -46,7 +46,7 @@ public enum RunStatus
 
 /// <summary>実行に参加するプラグインと、その版の識別情報。</summary>
 /// <param name="PluginId">プラグイン ID（例: <c>human.my-rule</c>）。実行内で一意。</param>
-/// <param name="Version">プラグインの版（例: <c>0.1.0</c>）。</param>
+/// <param name="Version">プラグインのコードの識別子。ブラウザは成果物ハッシュの先頭 12 桁を入れる。</param>
 /// <param name="Algorithm">プラグインのインスタンス。</param>
 public sealed record PluginBinding(string PluginId, string Version, object Algorithm)
 {

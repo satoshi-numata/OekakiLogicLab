@@ -1,27 +1,32 @@
-// Experiment setup: the puzzle set (corpus), the candidate deductions with pinned versions, the design that turns
-// them into conditions, and the limits. The definition is frozen when the experiment is created.
+// Experiment setup: the puzzle set (corpus), the candidate deductions (their compiled code, pinned by artifact hash),
+// the design that turns them into conditions, and the limits. The definition is frozen when the experiment is created.
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, Field, useApp, useData } from '../app';
 import { canonicalJson } from '../experiment/analysis';
 import { MAX_RUNS, buildConditions, conditionCount, designLabels, designNotes, randomPictures } from '../experiment/design';
+import { refOf } from '../builds';
 import { cluesFromPicture, formatTime, newId, now, puzzleBody, sha256 } from '../model';
 import {
   COMPILER, type Condition, type DesignKind, type ExperimentDefinition, type ExperimentRecord, type Limits,
-  type PluginRecord, type PluginRef, type PluginVersionRecord, type PuzzleRecord,
+  type PluginBuild, type PluginRecord, type PluginRef, type PuzzleRecord,
 } from '../types';
 
-interface Candidate { pluginId: string; version: string; selected: boolean }
+interface Candidate { pluginId: string; selected: boolean }
 interface DraftCondition { key: string; label: string; ids: string[]; baseline: boolean }
 
-const latest = (versions: PluginVersionRecord[], id: string) =>
-  versions.filter(v => v.pluginId === id).sort((a, b) => Number(b.version) - Number(a.version))[0];
+type Compiled = PluginRecord & { build: PluginBuild };
+const compiled = (plugins: PluginRecord[]) => plugins.filter((p): p is Compiled => p.build !== undefined);
+/** How the definition names a plugin: its compiled code (the role is implied by where it appears). */
+const pinned = (plugin: Compiled): PluginRef => {
+  const { role: _, ...ref } = refOf(plugin);
+  return ref;
+};
 
 export function NewExperiment({ onCreated }: { onCreated: (id: string, start: boolean) => void }) {
   const { db, settings, notify, dataChanged } = useApp();
   const [catalog, reloadCatalog] = useData(async () => ({
     puzzles: (await db.all('puzzles')).sort((a, b) => a.title.localeCompare(b.title, 'ja')),
     plugins: await db.all('plugins'),
-    versions: await db.all('pluginVersions'),
   }), []);
   const [title, setTitle] = useState(() => '実験 ' + formatTime(now()));
   const [puzzleIds, setPuzzleIds] = useState<Set<string>>(new Set());
@@ -39,27 +44,27 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
   const [keepTraces, setKeepTraces] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const deductionVersions = (catalog?.versions ?? []).filter(v => (v.role ?? 'deduction') === 'deduction');
+  const deductions = compiled(catalog?.plugins ?? []).filter(p => p.build.role === 'deduction');
   const plugins = new Map((catalog?.plugins ?? []).map(p => [p.id, p] as [string, PluginRecord]));
 
   // Candidates start from the Solve page's lineup (enabled first), then every other compiled deduction.
   useEffect(() => {
     if (!catalog || candidates) return;
-    const ids = [...new Set(deductionVersions.map(v => v.pluginId))];
+    const ids = deductions.map(p => p.id);
     const lineup = settings.lineup.filter(e => ids.includes(e.pluginId));
     const ordered = [...lineup.filter(e => e.enabled), ...lineup.filter(e => !e.enabled)];
     const rest = ids.filter(id => !lineup.some(e => e.pluginId === id)).sort();
     setCandidates([
-      ...ordered.map(e => ({ pluginId: e.pluginId, version: e.version, selected: e.enabled })),
-      ...rest.map(id => ({ pluginId: id, version: latest(deductionVersions, id).version, selected: false })),
+      ...ordered.map(e => ({ pluginId: e.pluginId, selected: e.enabled })),
+      ...rest.map(id => ({ pluginId: id, selected: false })),
     ]);
     if (catalog.puzzles.length && puzzleIds.size === 0) setPuzzleIds(new Set(catalog.puzzles.map(p => p.id)));
   }, [catalog]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const chosen = (candidates ?? []).filter(c => c.selected);
-  const refs: PluginRef[] = chosen.map(c => {
-    const v = deductionVersions.find(x => x.pluginId === c.pluginId && x.version === c.version);
-    return { pluginId: c.pluginId, version: c.version, artifactHash: v?.artifactHash ?? null };
+  const refs: PluginRef[] = chosen.flatMap(c => {
+    const plugin = deductions.find(p => p.id === c.pluginId);
+    return plugin ? [pinned(plugin)] : [];
   });
 
   // Keep the hand-made conditions in step with the candidate list.
@@ -100,12 +105,11 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
   const runCount = conditions.length * puzzleIds.size;
   const traces = keepTraces ?? runCount <= 400;
   const tags = [...new Set(catalog.puzzles.flatMap(p => p.tags))].sort();
-  const missingArtifact = refs.find(r => !r.artifactHash);
-  const policyVersions = (role: 'completion' | 'strategy') => catalog.versions.filter(v => v.role === role);
+  const policies = (role: 'completion' | 'strategy') => compiled(catalog.plugins).filter(p => p.build.role === role);
   const error = 'error' in designed ? designed.error
     : !puzzleIds.size ? '問題を 1 問以上選んでください。'
       : runCount > MAX_RUNS ? `実行数 ${runCount.toLocaleString()} が上限 ${MAX_RUNS.toLocaleString()} を超えます。`
-        : missingArtifact ? `${missingArtifact.pluginId} の版が見つかりません。` : null;
+        : null;
 
   const move = (index: number, delta: number) => setCandidates(list => {
     const next = [...list!];
@@ -119,11 +123,11 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
     if (error) return;
     setBusy(true);
     try {
-      const policy = async (key: string) => {
-        if (!key) return null;
-        const v = await db.get('pluginVersions', key);
-        if (!v) throw new Error(`${key} が見つかりません。`);
-        return { pluginId: v.pluginId, version: v.version, artifactHash: v.artifactHash };
+      const policy = async (id: string) => {
+        if (!id) return null;
+        const plugin = await db.get('plugins', id);
+        if (!plugin?.build) throw new Error(`${id} はコンパイルされていません。`);
+        return pinned({ ...plugin, build: plugin.build });
       };
       const selectedPuzzles = catalog.puzzles.filter(p => puzzleIds.has(p.id));
       const definition: ExperimentDefinition = {
@@ -153,7 +157,7 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
       <section className="panel">
         <h2>新しい実験</h2>
         <Field label="実験名"><input value={title} onChange={e => setTitle(e.target.value)} /></Field>
-        <p className="note">作成時に問題・版（成果物ハッシュ）・条件・制限を固定します。後でプラグインを編集しても、この実験の結果は変わりません。</p>
+        <p className="note">作成時に問題・プラグインのコンパイル済みのコード（成果物ハッシュ）・条件・制限を固定します。後でプラグインを編集・コンパイルしても、この実験の結果は変わりません。</p>
       </section>
 
       <section className="panel" aria-label="問題集合">
@@ -189,8 +193,8 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
 
       <section className="panel" aria-label="候補のプラグイン">
         <h2>候補の推論プラグイン <small>{chosen.length} 個を選択</small></h2>
-        <p className="note">上からの順が各条件の優先順位になります（順序実験を除く）。版は作成時の版に固定されます。</p>
-        {candidates.length === 0 ? <Empty>コンパイル済みの Deduction がありません。<a href="#/studio">プラグイン</a>で版を作ってください。</Empty> : (
+        <p className="note">上からの順が各条件の優先順位になります（順序実験を除く）。</p>
+        {candidates.length === 0 ? <Empty>コンパイル済みの Deduction がありません。<a href="#/studio">プラグイン</a>でコンパイルしてください。</Empty> : (
           <ol className="lineup">
             {candidates.map((c, index) => {
               const record = plugins.get(c.pluginId);
@@ -201,10 +205,6 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
                     <span>{record?.title || c.pluginId}{record && <span className={'tag' + (record.origin === 'ai' ? ' warn' : '')}>{record.origin}</span>}</span>
                   </label>
                   <span className="link">{c.pluginId}</span>
-                  <select value={c.version} onChange={e => patch(index, { version: e.target.value })} aria-label={`${c.pluginId} の版`}>
-                    {deductionVersions.filter(v => v.pluginId === c.pluginId).sort((a, b) => Number(a.version) - Number(b.version))
-                      .map(v => <option key={v.version} value={v.version}>v{v.version}</option>)}
-                  </select>
                   <span className="order">
                     <button onClick={() => move(index, -1)} disabled={index === 0} aria-label={`${c.pluginId} を上へ`}>↑</button>
                     <button onClick={() => move(index, 1)} disabled={index === candidates.length - 1} aria-label={`${c.pluginId} を下へ`}>↓</button>
@@ -255,7 +255,7 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
             <Field key={role} label={role === 'completion' ? '完成判定' : '選択戦略'}>
               <select value={role === 'completion' ? completion : strategy} onChange={e => (role === 'completion' ? setCompletion : setStrategy)(e.target.value)}>
                 <option value="">{role === 'completion' ? 'BasicCompletion' : 'BasicStrategy'}（標準）</option>
-                {policyVersions(role).map(v => <option key={v.key} value={v.key}>{v.pluginId} v{v.version}</option>)}
+                {policies(role).map(p => <option key={p.id} value={p.id}>{p.id}</option>)}
               </select>
             </Field>
           ))}

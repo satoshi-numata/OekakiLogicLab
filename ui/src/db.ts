@@ -1,18 +1,20 @@
 // IndexedDB storage (design document 13.1). Sources and compiled artifacts are kept apart; artifacts are a cache
-// that can always be rebuilt from a stored version's source and checked against its recorded hash.
+// keyed by hash, rebuilt by compiling the plugin again.
 import {
-  defaultSettings, type ArtifactRecord, type ExperimentRecord, type PluginRecord, type PluginVersionRecord, type PuzzleRecord,
+  defaultSettings, type ArtifactRecord, type ExperimentRecord, type PluginRecord, type PuzzleRecord,
   type RunRecord, type Settings, type Trace, type ValidationReport,
 } from './types';
-import { BACKUP_FORMAT, importWrites, planBackupImport, type Backup, type ImportPlan } from './versions';
+import {
+  BACKUP_FORMAT, buildsFromVersions, importWrites, planBackupImport, upgradePlugin, upgradeSettings,
+  type Backup, type ImportPlan, type LegacyVersion,
+} from './builds';
 
 export const DB_NAME = 'oekaki-logic-lab';
-export const DB_VERSION = 4;
+export const DB_VERSION = 5;
 
 export interface Stores {
   puzzles: PuzzleRecord;
   plugins: PluginRecord;
-  pluginVersions: PluginVersionRecord;
   artifacts: ArtifactRecord;
   runs: RunRecord;
   settings: Settings;
@@ -21,10 +23,13 @@ export interface Stores {
 export type StoreName = keyof Stores;
 
 const keyPaths: Record<StoreName, string> = {
-  puzzles: 'id', plugins: 'id', pluginVersions: 'key', artifacts: 'hash', runs: 'id', settings: 'id', experiments: 'id',
+  puzzles: 'id', plugins: 'id', artifacts: 'hash', runs: 'id', settings: 'id', experiments: 'id',
 };
-/** Stores of schema v1. Later versions add stores in their own migration step. */
-const v1Stores: StoreName[] = ['puzzles', 'plugins', 'pluginVersions', 'artifacts', 'runs', 'settings'];
+/**
+ * Stores of a new database. Schemas v1–v4 also had `pluginVersions` (numbered versions, keyed
+ * `${pluginId}@${version}`); v5 no longer uses it and leaves it as it was in databases that have it.
+ */
+const newStores: StoreName[] = ['puzzles', 'plugins', 'artifacts', 'runs', 'settings', 'experiments'];
 
 const request = <T>(r: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -48,17 +53,29 @@ export class Database {
       open.onupgradeneeded = event => {
         const db = open.result;
         // Migrations run by old version and only add structure, so existing data is never dropped.
+        // v5: plugins keep one build (the last compile) instead of numbered versions. Each plugin gets its latest
+        // version as its build; settings that named versions are read as plugin IDs (Database.settings).
         // v4 adds the experiments store (batch runs, design 12/13.1).
         // v3: records with no role are deductions; missing policy selections use system defaults.
         // v2 adds optional run.validation. An absent map means no checks yet.
         if (event.oldVersion < 1) {
-          for (const store of v1Stores) {
+          for (const store of newStores) {
             const created = db.createObjectStore(store, { keyPath: keyPaths[store] });
-            if (store === 'pluginVersions') created.createIndex('pluginId', 'pluginId');
             if (store === 'runs') created.createIndex('puzzleId', 'puzzleId');
           }
+          return;
         }
         if (event.oldVersion < 4 && !db.objectStoreNames.contains('experiments')) db.createObjectStore('experiments', { keyPath: 'id' });
+        if (event.oldVersion < 5) {
+          const tx = open.transaction!;
+          const versions = tx.objectStore('pluginVersions').getAll();
+          versions.onsuccess = () => {
+            const builds = buildsFromVersions(versions.result as LegacyVersion[]);
+            const plugins = tx.objectStore('plugins');
+            const all = plugins.getAll();
+            all.onsuccess = () => { for (const plugin of all.result as PluginRecord[]) plugins.put(upgradePlugin(plugin, builds)); };
+          };
+        }
       };
       open.onsuccess = () => resolve(new Database(open.result));
       open.onerror = () => reject(open.error);
@@ -72,12 +89,6 @@ export class Database {
 
   async all<S extends StoreName>(store: S): Promise<Stores[S][]> {
     return request(this.db.transaction(store).objectStore(store).getAll()) as Promise<Stores[S][]>;
-  }
-
-  async versionsOf(pluginId: string): Promise<PluginVersionRecord[]> {
-    const index = this.db.transaction('pluginVersions').objectStore('pluginVersions').index('pluginId');
-    const list = (await request(index.getAll(pluginId))) as PluginVersionRecord[];
-    return list.sort((a, b) => Number(a.version) - Number(b.version));
   }
 
   async put<S extends StoreName>(store: S, value: Stores[S]): Promise<void> {
@@ -105,41 +116,27 @@ export class Database {
     await done(tx);
   }
 
-  /**
-   * Atomic multi-store write: either every put/delete/add lands or none does. `add` fails the whole batch when the
-   * key exists; it is used for plugin versions, which are immutable once stored.
-   */
+  /** Atomic multi-store write: either every put/delete lands or none does. */
   async batch(work: (
     put: <S extends StoreName>(store: S, value: Stores[S]) => void,
     remove: (store: StoreName, key: string) => void,
-    add: <S extends StoreName>(store: S, value: Stores[S]) => void,
   ) => void): Promise<void> {
     const tx = this.db.transaction(Object.keys(keyPaths), 'readwrite');
-    let addFailure: Error | undefined;
     try {
       work(
         (store, value) => tx.objectStore(store).put(value),
         (store, key) => tx.objectStore(store).delete(key),
-        (store, value) => {
-          // An add on an existing key aborts the transaction; report it as such rather than as a generic abort.
-          const request = tx.objectStore(store).add(value);
-          request.onerror = () => { addFailure ??= new Error(`${store} に同じ鍵の記録が既にあります（版は上書きできません）。`); };
-        },
       );
     } catch (error) {
       tx.abort();
       throw error;
     }
-    try {
-      await done(tx);
-    } catch (error) {
-      throw addFailure ?? error;
-    }
+    await done(tx);
   }
 
   async settings(): Promise<Settings> {
     const stored = await this.get('settings', 'settings');
-    return { ...defaultSettings, ...stored, limits: { ...defaultSettings.limits, ...stored?.limits } };
+    return upgradeSettings({ ...defaultSettings, ...stored, limits: { ...defaultSettings.limits, ...stored?.limits } });
   }
 
   async saveSettings(update: Partial<Settings>): Promise<Settings> {
@@ -148,15 +145,14 @@ export class Database {
     return next;
   }
 
+  /** Deletes a plugin and takes it out of the run settings. Its artifact stays in the cache (experiments may use it). */
   async deletePlugin(pluginId: string): Promise<void> {
-    const versions = await this.versionsOf(pluginId);
     const settings = await this.settings();
     await this.batch((put, remove) => {
       remove('plugins', pluginId);
-      for (const v of versions) remove('pluginVersions', v.key);
       put('settings', { ...settings,
-        completion: settings.completion?.startsWith(pluginId + '@') ? null : settings.completion,
-        strategy: settings.strategy?.startsWith(pluginId + '@') ? null : settings.strategy,
+        completion: settings.completion === pluginId ? null : settings.completion,
+        strategy: settings.strategy === pluginId ? null : settings.strategy,
         lineup: settings.lineup.filter(e => e.pluginId !== pluginId) });
     });
   }
@@ -168,17 +164,16 @@ export class Database {
 
 // ---- Backup (JSON export / import) ----------------------------------------------------------
 
-export { BACKUP_FORMAT, type Backup, type ImportPlan } from './versions';
+export { BACKUP_FORMAT, type Backup, type ImportPlan } from './builds';
 
 /** Sources, records and settings. Compiled artifacts are excluded: they are rebuilt and checked after import. */
 export async function exportBackup(db: Database): Promise<Backup> {
   return {
     format: BACKUP_FORMAT,
-    schemaVersion: 1,
+    schemaVersion: 2,
     exportedAt: new Date().toISOString(),
     puzzles: await db.all('puzzles'),
     plugins: await db.all('plugins'),
-    pluginVersions: await db.all('pluginVersions'),
     runs: await db.all('runs'),
     experiments: await db.all('experiments'),
     settings: await db.settings(),
@@ -189,15 +184,11 @@ export function planImport(db: Database, text: string): Promise<ImportPlan> {
   return planBackupImport(text, (store, key) => db.get(store, key));
 }
 
-/**
- * Imports atomically. Existing records are kept unless `overwrite`; a stored plugin version is never replaced.
- * Imported code is never compiled or run here.
- */
+/** Imports atomically. Existing records are kept unless `overwrite`. Imported code is never compiled or run here. */
 export async function applyImport(db: Database, plan: ImportPlan, overwrite: boolean): Promise<number> {
   const writes = importWrites(plan, overwrite);
-  await db.batch((put, _remove, add) => {
-    // `add` fails (and aborts the whole import) if a version appeared since the plan was made.
-    for (const { store, value } of writes) (store === 'pluginVersions' ? add : put)(store, value as never);
+  await db.batch(put => {
+    for (const { store, value } of writes) put(store, value as never);
   });
   return writes.length;
 }

@@ -52,8 +52,8 @@ try
             if (saved.Strategy != EngineInfo.StrategyFor(saved.Plugins) || !legacy && (saved.EngineVersion != EngineInfo.Version || saved.ApiVersion != Plugin.ApiVersion))
                 throw new InvalidDataException("実行方式、Engine または API の版が一致しません。");
             var bindings = saved.Plugins.Count == 0 ? [] : args.Length == 4
-                ? await TrustedVersions.Build(saved.Plugins, args[3])
-                : throw new ArgumentException("実行する版のソースを確認して --trusted-backup を指定してください。");
+                ? await TrustedBuilds.Build(saved.Plugins, args[3])
+                : throw new ArgumentException("実行するプラグインのソースを確認して --trusted-backup を指定してください。");
             Run(saved.InitialBoard is {} start ? new ReasoningSession(start, bindings, saved.Options)
                 : new ReasoningSession(saved.Puzzle, bindings, saved.Options), saved.ApiVersion, saved.EngineVersion);
             break;
@@ -61,7 +61,7 @@ try
             await Experiment.Run(json, args[3], Console.Out);
             break;
         case "experiment":
-            throw new ArgumentException("実行する版のソースを確認して --trusted-backup を指定してください。");
+            throw new ArgumentException("実行するプラグインのソースを確認して --trusted-backup を指定してください。");
         default: throw new ArgumentException(usage);
     }
     return 0;

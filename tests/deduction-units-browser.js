@@ -35,8 +35,8 @@ public sealed class Fixture : LineDeductionPlugin
     }
 }
 `);
-      await button('コンパイルして版を保存').click();
-      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'), null, { timeout: 60000 });
+      await button('コンパイル').click();
+      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
     // Fixed answers for the 2 × 2 sample: (1, 0) is black, offered from column 2; the other one names a cell of row 2
     // while being shown row 1.

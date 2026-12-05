@@ -184,15 +184,15 @@ async page => {
     const bottomAfter = await box('#studio-bottom');
     check('dragging the bottom divider up makes the bottom panel taller', Math.abs(bottomAfter.height - bottomBefore.height - 80) <= 4, { before: bottomBefore.height, after: bottomAfter.height });
     await drag(bottomDivider, 0, bottomAfter.height + 40);
-    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^版/ }).isVisible(), null);
-    await tab.getByRole('tab', { name: /^版/ }).click();
-    check('choosing a tab reopens the panel on that tab', (await tab.locator('#studio-bottom-panel').innerText()).includes('まだ版がありません'), null);
+    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^プラグイン情報/ }).isVisible(), null);
+    await tab.getByRole('tab', { name: /^プラグイン情報/ }).click();
+    check('choosing a tab reopens the panel on that tab', (await tab.locator('#studio-bottom-panel').innerText()).includes('情報を保存'), null);
 
     const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout.v2')));
     await tab.reload();
     await tab.locator('[data-plugin-id="test.reference"][aria-current=true]').waitFor({ timeout: 20000 });
     const reloaded = await width('#studio-side');
-    check('pane sizes survive a reload', Math.abs(reloaded - sideAfter) <= 2 && saved.tab === 'versions', { saved, reloaded });
+    check('pane sizes survive a reload', Math.abs(reloaded - sideAfter) <= 2 && saved.tab === 'info', { saved, reloaded });
 
     await tab.locator(sideDivider).dblclick();
     check('double-clicking a divider restores the default size', Math.abs(await width('#studio-side') - 400) <= 2, await width('#studio-side'));
@@ -308,7 +308,7 @@ async page => {
     check('the dialog offers board and line Deductions, and a line one starts from the LineDeductionPlugin template',
       kinds.join('|') === 'Deduction（ボード単位）|Deduction（ライン単位）|Completion（完成判定）|Strategy（選択戦略）'
         && linePreview.includes('LineSampleLineDeduction') && lineDraft.includes(': LineDeductionPlugin') && lineDraft.includes('InferLine(IReadOnlyLine line')
-        && (await lineRow.locator('.tree-role').innerText()) === '行推論',
+        && (await lineRow.getAttribute('title')).includes('Deduction（ライン単位）'),
       { kinds, linePreview });
     const lineGuide = await tab.locator('.ref-guide').innerText();
     check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('deduction.outside-line'), lineGuide.slice(0, 300));
@@ -319,17 +319,17 @@ async page => {
     const diagnosticsTab = tab.getByRole('tab', { name: /^コード診断/ });
     if ((await diagnosticsTab.getAttribute('aria-selected')) !== 'true') await diagnosticsTab.click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
-    await button('コンパイルして版を保存').click();
-    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'), null, { timeout: 60000 });
-    const lineVersion = await tab.evaluate(() => new Promise(ok => {
+    await button('コンパイル').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
+    const lineBuild = await tab.evaluate(() => new Promise(ok => {
       const open = indexedDB.open('oekaki-logic-lab');
       open.onsuccess = () => {
-        const get = open.result.transaction('pluginVersions').objectStore('pluginVersions').get('test.line-sample@1');
-        get.onsuccess = () => { ok({ unit: get.result.unit, role: get.result.role, apiVersion: get.result.apiVersion }); open.result.close(); };
+        const get = open.result.transaction('plugins').objectStore('plugins').get('test.line-sample');
+        get.onsuccess = () => { const b = get.result.build; ok({ unit: b.unit, role: b.role, apiVersion: b.apiVersion }); open.result.close(); };
       };
     }));
     check('a compiled line Deduction is recorded as role deduction, unit line, API v3',
-      lineVersion.unit === 'line' && lineVersion.role === 'deduction' && lineVersion.apiVersion === 3, lineVersion);
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 3, lineBuild);
 
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
@@ -340,14 +340,15 @@ async page => {
       oldStyle.includes('BoardDeductionPlugin') && oldStyle.includes('LineDeductionPlugin'), oldStyle);
     await tab.keyboard.press(`${mod}+z`);
 
-    // ---- Explorer badges and deleting from the list -------------------------------------------------
-    const boardBadge = await explorer.locator('[data-plugin-id="test.reference"] .tree-role').innerText();
+    // ---- Explorer rows and deleting from the list ----------------------------------------------------
+    const rowText = (await referenceRow.innerText()).trim();
     const explorerText = await explorer.innerText();
-    const iconBox = await explorer.locator('[data-plugin-id="test.reference"] .tree-file-icon svg').boundingBox();
-    const nameBox = await explorer.locator('[data-plugin-id="test.reference"] .tree-name').boundingBox();
-    check('rows show 盤推論 / 行推論 badges and a source-file icon left of the name, with no C# mark', boardBadge === '盤推論' && !explorerText.includes('C#') && await explorer.locator('.cs-icon').count() === 0
-      && iconBox && iconBox.x + iconBox.width <= nameBox.x,
-      { boardBadge, explorerText });
+    const iconBox = await referenceRow.locator('.tree-file-icon svg').boundingBox();
+    const nameBox = await referenceRow.locator('.tree-name').boundingBox();
+    check('a row shows a source-file icon and the file name only: no kind badge, no version, no C# mark',
+      rowText === 'reference.cs' && !/盤推論|行推論|C#|\bv\d/.test(explorerText) && await explorer.locator('.tree-role, .tree-version, .cs-icon').count() === 0
+        && iconBox && iconBox.x + iconBox.width <= nameBox.x && (await referenceRow.getAttribute('title')).includes('コンパイル'),
+      { rowText, explorerText });
     const trashOf = id => explorer.locator(`li:has(> [data-plugin-id="${id}"]) .tree-delete`);
     await tab.mouse.move(900, 300);
     const hiddenOpacity = await trashOf('test.reference').evaluate(b => getComputedStyle(b).opacity);
@@ -385,11 +386,16 @@ async page => {
     await confirmBox.getByRole('button', { name: '削除', exact: true }).click();
     await explorer.locator('[data-plugin-id="test.line-sample"]').waitFor({ state: 'detached', timeout: 10000 });
     await explorer.locator('.tree-row.is-file[aria-current=true]').waitFor({ timeout: 10000 });
-    const versionsLeft = await tab.evaluate(() => new Promise(ok => {
+    const left = await tab.evaluate(() => new Promise(ok => {
       const open = indexedDB.open('oekaki-logic-lab');
-      open.onsuccess = () => { const get = open.result.transaction('pluginVersions').objectStore('pluginVersions').get('test.line-sample@1'); get.onsuccess = () => { ok(get.result ?? null); open.result.close(); }; };
+      open.onsuccess = () => {
+        const tx = open.result.transaction(['plugins', 'settings']);
+        const plugin = tx.objectStore('plugins').get('test.line-sample');
+        const settings = tx.objectStore('settings').get('settings');
+        tx.oncomplete = () => { ok({ plugin: plugin.result ?? null, lineup: settings.result?.lineup.map(e => e.pluginId) ?? [] }); open.result.close(); };
+      };
     }));
-    check('deleting the open plugin removes its versions and opens another plugin', versionsLeft === null, versionsLeft);
+    check('deleting the open plugin removes it and its place in the lineup, and opens another plugin', left.plugin === null && !left.lineup.includes('test.line-sample'), left);
 
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks: checks.map(c => c.name) };

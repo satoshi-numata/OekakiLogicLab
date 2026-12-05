@@ -3,7 +3,7 @@ import { Empty, useApp, useData, useRun, useWorker } from '../app';
 import { BoardView, keySet } from '../components/BoardView';
 import { HistoryList, StatisticsTable, StepDetail, TerminationView, stepHighlights } from '../components/TraceView';
 import { boardAt, cellKey, countKnown, setCell, statusLabels } from '../model';
-import type { CellState, LineupEntry, PluginRecord, PluginVersionRecord } from '../types';
+import type { CellState, LineupEntry, PluginRecord } from '../types';
 
 const phaseLabels = { idle: '未開始', starting: '準備中', ready: '開始済み', running: '実行中', paused: '一時停止中', done: '終了' };
 
@@ -11,7 +11,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   const { db, run, settings, updateSettings, navigate, executionWorker } = useApp();
   const state = useRun();
   const [puzzles] = useData(() => db.all('puzzles'), []);
-  const [catalog] = useData(async () => ({ plugins: await db.all('plugins'), versions: await db.all('pluginVersions') }), []);
+  const [catalog] = useData(async () => ({ plugins: await db.all('plugins') }), []);
   const [viewRevision, setViewRevision] = useState<number | null>(null);
   const [editing, setEditing] = useState(false);
   const workerReady = useWorker(executionWorker).state === 'ready';
@@ -143,10 +143,10 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
                 <select value={settings[role] ?? ''} disabled={busy || active}
                   onChange={e => updateSettings({ [role]: e.target.value || null })}>
                   <option value="">{basic}（標準）</option>
-                  {catalog?.versions.filter(v => v.role === role).map(v =>
-                    <option key={v.key} value={v.key}>{v.pluginId} v{v.version}</option>)}
+                  {catalog?.plugins.filter(p => p.build?.role === role).map(p =>
+                    <option key={p.id} value={p.id}>{p.id}</option>)}
                 </select>
-                {trace && <small>この実行：{fixed ? fixed.pluginId + ' v' + fixed.version : basic}</small>}
+                {trace && <small>この実行：{fixed ? fixed.pluginId : basic}</small>}
               </label>;
             })}
           </section>
@@ -184,8 +184,8 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
 
 interface LineupProps {
   lineup: LineupEntry[];
-  pinned: { pluginId: string; version: string }[] | null;
-  catalog: { plugins: PluginRecord[]; versions: PluginVersionRecord[] } | undefined;
+  pinned: { pluginId: string }[] | null;
+  catalog: { plugins: PluginRecord[] } | undefined;
   disabled: boolean;
   canTry: boolean;
   onChange: (lineup: LineupEntry[]) => void;
@@ -195,7 +195,6 @@ interface LineupProps {
 
 function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTry, onOpen }: LineupProps) {
   const titles = new Map(catalog?.plugins.map(p => [p.id, p.title]) ?? []);
-  const versionsOf = (id: string) => (catalog?.versions ?? []).filter(v => v.pluginId === id && (v.role ?? 'deduction') === 'deduction').sort((a, b) => Number(a.version) - Number(b.version));
   const move = (index: number, delta: number) => {
     const next = [...lineup];
     const [item] = next.splice(index, 1);
@@ -209,9 +208,9 @@ function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTr
     <section className="panel" aria-label="推論の並び">
       <h2>推論の並び</h2>
       <p className="note">BasicStrategy は上から順に試し、最初に新しいマスを確定した一手を採用して先頭からやり直します（priority-restart-v1）。</p>
-      {pinned && <p className="note pinned">この実行では版が固定されています: {pinned.length ? pinned.map(p => `${p.pluginId} v${p.version}`).join('、') : 'プラグインなし'}。並びの変更はリセット後に反映されます。</p>}
+      {pinned && <p className="note pinned">この実行のプラグイン: {pinned.length ? pinned.map(p => p.pluginId).join('、') : 'なし'}（開始時にコンパイル済みだったコード）。並びの変更はリセット後に反映されます。</p>}
       {lineup.length === 0 ? (
-        <Empty>コンパイル済みのプラグインがありません。<a href="#/studio">プラグイン</a>で版を作ると、ここに追加されます。</Empty>
+        <Empty>コンパイル済みのプラグインがありません。<a href="#/studio">プラグイン</a>でコンパイルすると、ここに追加されます。</Empty>
       ) : (
         <ol className="lineup">
           {lineup.map((entry, index) => (
@@ -221,9 +220,6 @@ function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTr
                 <span>{titles.get(entry.pluginId) || entry.pluginId}</span>
               </label>
               <button className="link" onClick={() => onOpen(entry.pluginId)} title="プラグインを開く">{entry.pluginId}</button>
-              <select value={entry.version} disabled={disabled} onChange={e => update(index, { version: e.target.value })} aria-label={`${entry.pluginId} の版`}>
-                {versionsOf(entry.pluginId).map(v => <option key={v.version} value={v.version}>v{v.version}</option>)}
-              </select>
               <span className="order">
                 <button onClick={() => move(index, -1)} disabled={disabled || index === 0} aria-label={`${entry.pluginId} を上へ`}>↑</button>
                 <button onClick={() => move(index, 1)} disabled={disabled || index === lineup.length - 1} aria-label={`${entry.pluginId} を下へ`}>↓</button>

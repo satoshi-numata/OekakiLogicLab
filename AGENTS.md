@@ -20,9 +20,9 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 - 検証ソルバー（第3段階）は独立プロジェクトとし、Engine・Contracts・プラグインから参照しない。正解・配置候補・確定マスを推論側へ返さない。
 - 例外・矛盾・タイムアウト・制限・未検証を区別して記録する。
 - 未信頼コードを安全に実行できると主張しない。Worker は暴走を止めるための分離で、セキュリティ境界ではない。
-- 取り込んだ（第三者の）コードを自動でコンパイル・実行しない。版の成果物はソースからの再コンパイルでハッシュが一致したときだけ使う。
+- 取り込んだ（第三者の）コードを自動でコンパイル・実行しない。取り込んだプラグインは、人がスタジオでコンパイルするまで実行に使わない。
 - UI（`ui/src`）にマスの推論やヒント照合を書かない。問題の構造検査は Contracts（コンパイラ Worker 経由）に任せる。
-- 保存したプラグインの版（`pluginId@version`）は不変。新しい版は既存の全版より大きい番号で追加し（`ui/src/versions.ts` の `nextVersion`）、取り込みでも上書きしない。実行 Worker は成果物のハッシュを自分で計算して照合する。
+- プラグインに版はない。各プラグインは最後に成功したコンパイル（`PluginRecord.build`）だけを持ち、次のコンパイルで置き換わる。実行・実験は開始時・作成時のコードを成果物ハッシュで固定し、記録にはハッシュを残す（`ui/src/builds.ts`）。実行 Worker は成果物のハッシュを自分で計算して照合する。
 - 実験の集計（`ui/src/experiment`）は保存した履歴と実行結果を数えるだけにする。未実行の組合せを推定で埋めない（最小集合は「観測された」もの）。検証の判定で実行結果や集計の状態を書き換えない。
 
 ## 構成と依存方向
@@ -47,7 +47,7 @@ API v3（v2 も同じ）のプラグインのコンパイル参照は `OekakiLog
 dotnet test --project tests/Validator.Tests # 検証器・全列挙照合
 dotnet test --project tests/Engine.Tests          # ネイティブテスト
 npm run check                           # TypeScript の型検査
-node --test tests/experiment-analysis.test.mjs tests/audit-regression.test.mjs # 実験の計画・統計、版・取込・実行制御の単体テスト
+node --test tests/experiment-analysis.test.mjs tests/audit-regression.test.mjs # 実験の計画・統計、コンパイル記録・取込・実行制御の単体テスト
 npm run build                           # dist/ を再生成（NuGet はロックファイル固定）
 npm start                               # http://127.0.0.1:38471/
 ```

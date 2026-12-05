@@ -21,8 +21,8 @@ async page => {
       await editor.focus();
       await tab.keyboard.press('ControlOrMeta+a');
       await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n' + code);
-      await button('コンパイルして版を保存').click();
-      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'));
+      await button('コンパイル').click();
+      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'));
     };
     for (const [id, x] of [['test.first', 0], ['test.second', 1]]) {
       await create(id, 'board', `public sealed class Fixed : BoardDeductionPlugin {
@@ -45,15 +45,15 @@ async page => {
     const strategy = tab.getByRole('combobox', { name: '選択戦略', exact: true });
     assert(await judge.inputValue() === '' && await strategy.inputValue() === '', 'defaults were replaced implicitly');
     assert(await tab.locator('.lineup li').count() === 2, 'unexpected policy in deduction list');
-    await judge.selectOption('test.judge@1');
-    await strategy.selectOption('test.reverse@1');
+    await judge.selectOption('test.judge');
+    await strategy.selectOption('test.reverse');
     await button('実行').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=run-status]')?.textContent.includes('CONTRADICTION'));
     await tab.getByRole('link', { name: '記録を開く' }).click();
     const saved = await tab.evaluate(async () => (await window.__lab.db.all('runs'))[0].trace);
     assert(saved.steps.length === 1 && saved.steps[0].pluginId === 'test.second' && saved.termination.pluginId === 'test.judge', 'wrong execution sequence');
-    assert(saved.plugins.some(p => p.role === 'strategy' && p.pluginId === 'test.reverse' && p.version === '1')
-      && saved.plugins.some(p => p.role === 'completion' && p.pluginId === 'test.judge' && p.version === '1'), 'missing pinned policies');
+    assert(saved.plugins.some(p => p.role === 'strategy' && p.pluginId === 'test.reverse' && /^[0-9a-f]{12}$/.test(p.version) && p.artifactHash?.includes(p.version))
+      && saved.plugins.some(p => p.role === 'completion' && p.pluginId === 'test.judge' && p.artifactHash?.includes(p.version)), 'missing pinned policies');
     const download = async (label, file) => {
       const [d] = await Promise.all([tab.waitForEvent('download'), button(label).click()]);
       await d.saveAs('.playwright-cli/' + file);

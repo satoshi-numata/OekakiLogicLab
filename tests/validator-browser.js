@@ -32,8 +32,8 @@ public class Fixture : BoardDeductionPlugin
         yield return new Deduction([new CellAssignment(0, 0, CellState.Filled)], Evidence.FromLine(LineRef.Row(0), "fixed claim"));
     }
 }`);
-    await button('コンパイルして版を保存').click();
-    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'));
+    await button('コンパイル').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'));
     await go('solve');
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
     await button('実行').click();

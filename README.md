@@ -2,7 +2,7 @@
 
 プロジェクト名は `web_oekaki-logic-lab`。人間が紙とペンで行うお絵描きロジックの推論を C# プラグインとして書き、その組合せで何が解け、どこで手詰まりになるかを観察する実験環境です。
 
-第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いて版を保存し、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。第3段階で独立した正当性検証器を加え、第4段階で問題集合に対する一括実験・組合せ探索・統計・推論の可視化を加えました。
+第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いてコンパイルし、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。第3段階で独立した正当性検証器を加え、第4段階で問題集合に対する一括実験・組合せ探索・統計・推論の可視化を加えました。
 
 [第6段階報告書（スタジオの UI・UX）](docs/phase-6-report.html) · [第5段階報告書（全体監査）](docs/phase-5-report.html) · [第4段階報告書](docs/phase-4-report.html) · [第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
 
@@ -24,9 +24,9 @@ npm start
 
 ## 使い方
 
-1. **プラグイン**で、一覧（ファイルツリー）の上の「新しいプラグイン」アイコンを押し、ダイアログで種類と ID（例 `human.my-rule`。ドットの前がフォルダーになります）などを入れて作成し、C# のひな形を編集します。補完は Ctrl+Space、下書きは自動保存です。「コンパイルして版を保存」で v1、v2… の版を作れます。
+1. **プラグイン**で、一覧（ファイルツリー）の上の「新しいプラグイン」アイコンを押し、ダイアログで種類と ID（例 `human.my-rule`。ドットの前がフォルダーになります）などを入れて作成し、C# のひな形を編集します。補完は Ctrl+Space、整形は Shift+Alt+F、下書きは自動保存です。「コンパイル」に成功すると、そのコードが実行に使われます（次のコンパイルで置き換わります）。
 2. **問題**: ヒントを 1 行 1 本で入力するか、下絵を描いてヒントを作ります。構造の不備は Contracts の検査結果として表示されます。
-3. **推論**: 問題を選び、「1 手進める」「実行」「一時停止」「停止」で進めます。並びの順序・版・有効/無効の切替、「試す」（盤面を変えないプレビュー）、履歴の各手の根拠、「この盤面から分岐」、開始盤面の手動編集ができます。実行中は開始時の版に固定されます。
+3. **推論**: 問題を選び、「1 手進める」「実行」「一時停止」「停止」で進めます。並びの順序・有効/無効の切替、「試す」（盤面を変えないプレビュー）、履歴の各手の根拠、「この盤面から分岐」、開始盤面の手動編集ができます。実行中は開始時にコンパイル済みだったコードに固定されます。
 4. **記録**: 終了した実行は自動保存され、プラグインを動かさずに再生できます。
 5. **データ**: バックアップの書き出し・読み込み、実行の制限と Worker の監視時間の設定。
 6. **実験**: 問題の集合とプラグインの条件を決めて一括実行し、条件別の集計・組合せ・順序・手詰まりを比べます（次の節）。
@@ -37,10 +37,10 @@ npm start
 | --- | --- | --- |
 | Deduction（ボード単位） | `BoardDeductionPlugin.Infer(board, ct)` で盤面全体を読み、未確定マスへの割当と根拠を返す | 「推論の並び」で複数のプラグインを有効にできる |
 | Deduction（ライン単位） | `LineDeductionPlugin.InferLine(line, ct)` で行・列を 1 本ずつ読み、その行・列のマスへの割当と根拠を返す | 同上（ボード単位と同じ並びに入る） |
-| Completion | `CompletionPlugin.Check(board, ct)` で `Incomplete`、`Complete`、`Contradiction` のいずれかを返す | 「完成判定」で1つの版を選ぶ。既定は `BasicCompletion` |
-| Strategy | `StrategyPlugin.SelectNext(board, remaining, ct)` で次に試す Deduction の ID、または終了を表す `null` を返す | 「選択戦略」で1つの版を選ぶ。既定は `BasicStrategy` |
+| Completion | `CompletionPlugin.Check(board, ct)` で `Incomplete`、`Complete`、`Contradiction` のいずれかを返す | 「完成判定」で1つ選ぶ。既定は `BasicCompletion` |
+| Strategy | `StrategyPlugin.SelectNext(board, remaining, ct)` で次に試す Deduction の ID、または終了を表す `null` を返す | 「選択戦略」で1つ選ぶ。既定は `BasicStrategy` |
 
-基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各版は1種類の役割を持ちます。
+基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各プラグインは1種類の役割を持ちます。
 
 Deduction は 2 つの単位に分かれます（API v3）。ライン単位の `InferLine` は 1 本の行・列（ヒントとマス）だけを受け取り、盤面全体は見えません。エンジンは行を上から、次に列を左から順に呼び、渡した行・列の外のマスを含む推論は `INVALID_DEDUCTION`（`deduction.outside-line`）にします。両者の共通の基底 `DeductionPlugin` は直接継承できません。
 
@@ -68,7 +68,7 @@ dotnet run --project src/Cli -- verify trace.json
 
 `run` はプラグイン 0 個で推論します。`verify` は保存済み履歴の開始盤面と全手を後処理します。例として `verify trace.json 1 5000 2000000` は第 1 手だけを 5 秒・200 万回の上限で検証します。各手の予算は独立しています。
 
-ブラウザと同じ条件でプラグインを再実行するには、「記録」の実行記録 JSON と「データ」のバックアップを用意します。下のコマンドは実行記録にある版のソースをローカルでコンパイル・実行するため、自分が内容を確認した版を指定してください。`npm run build` が生成する参照 DLL を使ってソース・成果物のハッシュを照合します。ネイティブ CLI のプラグイン実行は同一プロセスです。応答を返さないプラグインは Ctrl+C でプロセスを停止できます。
+ブラウザと同じ条件でプラグインを再実行するには、「記録」の実行記録 JSON と「データ」のバックアップを用意します。下のコマンドはバックアップにあるプラグインのソースをローカルでコンパイル・実行するため、自分が内容を確認したバックアップを指定してください。`npm run build` が生成する参照 DLL を使ってソース・成果物のハッシュを照合します。実行記録のあとにプラグインをコンパイルし直していると、成果物ハッシュが合わないので再実行できません。ネイティブ CLI のプラグイン実行は同一プロセスです。応答を返さないプラグインは Ctrl+C でプロセスを停止できます。
 
 ```sh
 dotnet run --project src/Cli -- rerun trace.json --trusted-backup backup.json
@@ -76,7 +76,7 @@ dotnet run --project src/Cli -- rerun trace.json --trusted-backup backup.json
 
 ## 実験と統計分析
 
-「実験」で **新しい実験** を押し、問題（タグで選択、または種付きの無作為な絵から生成）、候補の Deduction とその版、計画、完成判定・選択戦略、制限を決めます。計画ごとの条件は次のとおりです。各計画には差を測る基準の条件が 1 つあります。
+「実験」で **新しい実験** を押し、問題（タグで選択、または種付きの無作為な絵から生成）、候補の Deduction（作成時のコンパイル済みのコードに固定）、計画、完成判定・選択戦略、制限を決めます。計画ごとの条件は次のとおりです。各計画には差を測る基準の条件が 1 つあります。
 
 | 計画 | 条件 | 基準 |
 | --- | --- | --- |
@@ -94,7 +94,7 @@ dotnet run --project src/Cli -- rerun trace.json --trusted-backup backup.json
 
 結果のタブは、条件別の集計（解答完了・手詰まり・制限・異常終了を区別し、基準との差・新たに解けた/解けなくなった問題を出す）、問題 × 条件、組合せ・最小集合（実際に実行した集合だけから求める「観測された」最小集合と、非単調な組）、順序の影響、手詰まり分析（未確定で残ったマスの頻度）、実行の詳細です。**結果 JSON**、**実行 CSV**（1 実行 1 行、プラグインごとの手数・確定数）、**条件 CSV**（1 条件 1 行、基準との差）で書き出せます。CSV は UTF-8（BOM 付き）です。実験はバックアップにも含まれます。
 
-同じ定義をネイティブ CLI で一括実行できます。入力は結果 JSON（または定義だけの JSON）とバックアップです。`rerun` と同じく、指定した版のソースをローカルでコンパイル・実行します。
+同じ定義をネイティブ CLI で一括実行できます。入力は結果 JSON（または定義だけの JSON）とバックアップです。`rerun` と同じく、バックアップにあるプラグインのソースをローカルでコンパイル・実行します。
 
 ```sh
 dotnet run --project src/Cli -- experiment results.json --trusted-backup backup.json > runs.json
@@ -107,7 +107,7 @@ dotnet test --project tests/Engine.Tests
 dotnet test --project tests/Validator.Tests
 ```
 
-xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04、第5段階の回帰テスト、API リファレンスと公開型の一致テストを含む 129 ケースと、検証器の 11 ケース（全列挙・生成テストを含む）を実行します。画面の型検査は `npm run check` です。実験の計画と統計（`ui/src/experiment/design.ts`、`analysis.ts`）、版の番号付け・取り込み・実行制御（`ui/src/versions.ts`、`trace.ts`、`run.ts`）の単体テストは次のとおりです。
+xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04、第5段階の回帰テスト、API リファレンスと公開型の一致テストを含む 129 ケースと、検証器の 11 ケース（全列挙・生成テストを含む）を実行します。画面の型検査は `npm run check` です。実験の計画と統計（`ui/src/experiment/design.ts`、`analysis.ts`）、コンパイル記録・取り込み・実行制御（`ui/src/builds.ts`、`trace.ts`、`run.ts`）の単体テストは次のとおりです。
 
 ```sh
 node --test tests/experiment-analysis.test.mjs tests/audit-regression.test.mjs
@@ -153,7 +153,7 @@ playwright-cli -s=oekaki-check run-code --filename=tests/measure.js
 playwright-cli -s=oekaki-check close
 ```
 
-操作試験（32 項目）と計測は、どちらも新しいブラウザコンテキスト（空の IndexedDB）を作って行うため、セッションに保存されたデータは変わりません。
+操作試験（34 項目）と計測は、どちらも新しいブラウザコンテキスト（空の IndexedDB）を作って行うため、セッションに保存されたデータは変わりません。
 
 第3段階の操作試験は、固定テストプラグインを使った記録・判定・バックアップを `.playwright-cli/phase3-*.json` に書き出します。CLI 一致試験はその 3 ファイルを入力にします。
 
@@ -161,4 +161,4 @@ playwright-cli -s=oekaki-check close
 
 第5段階の操作試験（`audit-browser.js`、6 項目）は、実行 Worker が成果物のハッシュを自分で照合すること、取り込みで既存の版を上書きしないこと、取り込み後のコンパイルが既存の版番号を再利用しないことを確かめます。
 
-第6段階の操作試験（`studio-browser.js`、52 項目）は、スタジオの API リファレンス（カーソル追従・ホバー・F1・検索・例の挿入）、ウィンドウいっぱいの配置とペインの境界線（ドラッグ・折りたたみ・キーボード操作・再読み込み後の復元）、ファイルツリー形式のプラグイン一覧と新規作成ダイアログ（入力の検査・作成・フォルダーの開閉）、<kbd>⌘S</kbd>／<kbd>Ctrl+S</kbd> での自動保存の知らせ、Deduction の 2 つの単位（ダイアログ・ひな形・リファレンス・版の記録・`DeductionPlugin` を直接継承したときの説明）、一覧のバッジとごみ箱からの削除（確認ダイアログ）を確かめます。`deduction-units-browser.js`（3 項目）は、ライン単位の Deduction が実行 Worker で行・列ごとに呼ばれること、行・列の外のマスを含む推論が `INVALID_DEDUCTION` になることを確かめます。
+第6段階の操作試験（`studio-browser.js`、52 項目）は、スタジオの API リファレンス（カーソル追従・ホバー・F1・検索・例の挿入）、ウィンドウいっぱいの配置とペインの境界線（ドラッグ・折りたたみ・キーボード操作・再読み込み後の復元）、ファイルツリー形式のプラグイン一覧と新規作成ダイアログ（入力の検査・作成・フォルダーの開閉）、<kbd>⌘S</kbd>／<kbd>Ctrl+S</kbd> での自動保存の知らせ、Deduction の 2 つの単位（ダイアログ・ひな形・リファレンス・コンパイルの記録・`DeductionPlugin` を直接継承したときの説明）、一覧の行（アイコンとファイル名だけ）とごみ箱からの削除（確認ダイアログ）を確かめます。`deduction-units-browser.js`（3 項目）は、ライン単位の Deduction が実行 Worker で行・列ごとに呼ばれること、行・列の外のマスを含む推論が `INVALID_DEDUCTION` になることを確かめます。

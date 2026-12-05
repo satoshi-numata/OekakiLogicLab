@@ -1,6 +1,6 @@
 // Batch execution of an experiment (design document 8.2 Batch, 12). Runs go one after another on a dedicated
 // execution Worker, so the interactive run on the Solve page keeps its own session. Each run uses the standard
-// engine with the versions pinned in the experiment definition. A plugin that does not return is stopped by the
+// engine with the compiled code pinned in the experiment definition (by artifact hash). A plugin that does not return is stopped by the
 // watchdog (Worker terminated and rebooted) and the run is recorded as TIMEOUT, like an interactive run.
 import type { Database } from '../db';
 import { DotnetWorker, ExecutionClient, WatchdogError, WorkerStoppedError } from '../dotnet';
@@ -27,7 +27,7 @@ export interface BatchState {
 
 export interface ExecutedRun { trace: Trace; statistics: PluginStatistics[]; computeMs: number | null }
 
-/** Every pinned version a condition runs with: its deductions, then the experiment's completion and strategy. */
+/** Every pinned plugin a condition runs with: its deductions, then the experiment's completion and strategy. */
 export function pinnedPlugins(definition: ExperimentDefinition, deductions: PluginRef[]): PluginRef[] {
   return [
     ...deductions.map(p => ({ ...p, role: 'deduction' as const })),
@@ -80,9 +80,9 @@ export class BatchRunner {
   private async load(refs: PluginRef[], watchdogMs: number) {
     const artifacts = [];
     for (const ref of refs) {
-      if (!ref.artifactHash) throw new Error(`${ref.pluginId} v${ref.version} の成果物ハッシュがありません。`);
+      if (!ref.artifactHash) throw new Error(`${ref.pluginId} の成果物ハッシュがありません。`);
       const artifact = await this.db.get('artifacts', ref.artifactHash);
-      if (!artifact) throw new Error(`${ref.pluginId} v${ref.version} の成果物がありません。プラグインで「再コンパイルして照合」してください。`);
+      if (!artifact) throw new Error(`${ref.pluginId} の、この実験を作ったときのコンパイル済みのコードがありません（成果物キャッシュの削除や取り込みで失われます）。`);
       artifacts.push({ hash: artifact.hash, image: artifact.image, entryType: artifact.entryType });
     }
     await this.exec!.ensureLoaded(artifacts, watchdogMs);

@@ -351,7 +351,7 @@ export function runsCsv(definition: ExperimentDefinition, runs: ExperimentRun[])
     const p = puzzles.get(r.puzzleId);
     const contribution = new Map(r.contributions.map(x => [x.pluginId, x]));
     return [
-      r.conditionId, c?.label, c?.baseline ? 1 : 0, c?.deductions.map(d => d.pluginId + '@' + d.version).join(' > '),
+      r.conditionId, c?.label, c?.baseline ? 1 : 0, c?.deductions.map(d => d.pluginId).join(' > '),
       r.puzzleId, p?.title, p?.hash, p?.body.width, p?.body.height,
       r.status, outcomeOf(r.status), r.code, r.steps, r.initialKnown, r.known, r.total, r.known / r.total, r.computeMs,
       r.verification?.status ?? 'NOT_CHECKED', r.conditionHash, r.traceHash,

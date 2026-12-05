@@ -60,7 +60,7 @@ async page => {
     await waitStatus('STALLED');
     check('A01 no plugins: STALLED with 0 steps and 0 known cells', (await meta()).startsWith('0 手 · 確定 0 / 25'), await meta());
 
-    // ---- Studio: plugins, completion, diagnostics, formatting, versions --------------------------
+    // ---- Studio: plugins, completion, diagnostics, formatting, compiling --------------------------
     const editor = () => tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     const diagnostics = () => tab.locator('[data-testid=diagnostics]');
     const compileState = () => tab.locator('[data-testid=compile-state]').innerText();
@@ -73,17 +73,13 @@ async page => {
       await tab.keyboard.press(mod + '+a');
       await tab.keyboard.insertText(text);
     };
-    // The studio shows diagnostics, versions and plugin info as tabs under the editor.
+    // The studio shows diagnostics and plugin info as tabs under the editor.
     const showTab = async (page, name) => {
       const handle = page.getByRole('tab', { name: new RegExp('^' + name) });
       if ((await handle.getAttribute('aria-selected')) !== 'true') await handle.click();
     };
-    const versionRows = async () => {
-      await showTab(tab, '版');
-      const count = await tab.locator('table.versions tbody tr').count();
-      await showTab(tab, 'コード診断');
-      return count;
-    };
+    /** The plugin's compiled code (its last successful compile), or undefined. */
+    const buildOf = id => tab.evaluate(async id => (await window.__lab.db.get('plugins', id)).build, id);
     const waitClean = async () => {
       await showTab(tab, 'コード診断');
       await tab.waitForFunction(() =>
@@ -100,7 +96,7 @@ async page => {
       if (source) await setSource(source);
       await waitClean();
       const start = Date.now();
-      await button('コンパイルして版を保存').click();
+      await button('コンパイル').click();
       await tab.waitForFunction(t => document.querySelector('[data-testid=compile-state]')?.textContent.includes(t), expected, { timeout: 60000 });
       return Date.now() - start;
     };
@@ -121,7 +117,7 @@ async page => {
     await completion('board', 'GetRow', 'Length');
     await completion('board.GetRow(0)', 'Clues', 'GetRow');
 
-    // A07: a type error is located, blocks the version, and formatting keeps the meaning.
+    // A07: a type error is located, blocks the compile, and formatting keeps the meaning.
     await setSource(plugin('Broken', 'int count = "text";\n        yield break;'));
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CS0029'), null, { timeout: 30000 });
     const diagText = await diagnostics().innerText();
@@ -132,15 +128,15 @@ async page => {
     const brokenLine = lines.findIndex(l => l.includes('"text"')) + 1;
     const brokenColumn = lines[brokenLine - 1].indexOf('"text"') + 1;
     check('A07 diagnostic position of the type error', diagText.includes(`${brokenLine} 行 ${brokenColumn} 列 · CS0029`), { diagText, brokenLine, brokenColumn });
-    await button('コンパイルして版を保存').click();
+    await button('コンパイル').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
-    await showTab(tab, '版');
-    check('A07 failed compile creates no version', await tab.getByText('まだ版がありません').isVisible(), await compileState());
-    await showTab(tab, 'コード診断');
+    check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('test.scratch')) === undefined && (await compileState()).includes('まだ実行には使えません'), await compileState());
     const messy = plugin('Messy', 'for(var i=0;i<board.Width;i++){ct.ThrowIfCancellationRequested();}\n  yield break;');
     await setSource(messy);
     await waitClean();
-    await button('整形').click();
+    check('there is no format button (Monaco formats with Shift+Alt+F)', await button('整形').count() === 0, null);
+    await editor().focus();
+    await tab.keyboard.press('Shift+Alt+KeyF');
     await tab.waitForFunction(() => [...document.querySelectorAll('.view-line')].some(l => l.textContent.replace(/ /g, ' ').includes('for (var i = 0; i < board.Width; i++)')), null, { timeout: 30000 });
     const squash = s => s.replace(/\s+/g, '');
     // Read the whole source from the autosaved draft: the editor only renders the lines in view.
@@ -150,23 +146,23 @@ async page => {
       formatted = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'test.scratch')).draft);
     }
     check('A07 formatting changes layout only', squash(formatted) === squash(messy), { formatted });
-    timings.compileV1Ms = await compile(null, 'v1 を保存');
-    check('formatted source compiles to v1', (await versionRows()) === 1, await compileState());
-    timings.compileSameMs = await compile(null, '新しい版は作りません');
-    check('unchanged source does not create a version', (await versionRows()) === 1, await compileState());
-    await showTab(tab, '版');
-    const rowButtons = await tab.locator('table.versions tbody tr').first().getByRole('button').allInnerTexts();
-    await showTab(tab, 'コード診断');
-    check('a version row has no download button (sources stay in the browser)', rowButtons.length > 0 && !rowButtons.some(b => b.includes('.cs')), rowButtons);
+    timings.compileMs = await compile(null, 'コンパイルしました');
+    const firstBuild = await buildOf('test.scratch');
+    check('formatted source compiles; the plugin keeps that compile as its code', firstBuild?.source === formatted && firstBuild.artifactHash.startsWith('sha256:'), await compileState());
+    timings.compileSameMs = await compile(null, 'ソースは変わっていません');
+    check('compiling unchanged source keeps the same compile', (await buildOf('test.scratch')).compiledAt === firstBuild.compiledAt, await compileState());
+    check('there are no versions: no version tab under the editor', await tab.getByRole('tab', { name: /^版/ }).count() === 0
+      && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('コード診断'), null);
 
     // Plugins used in the runs below.
     for (const [id, source] of [['test.fixed-cross', fixedCross], ['test.throws', throws], ['test.loops', loops], ['test.endless', endless]]) {
       await create(id);
-      await compile(source, 'v1 を保存');
+      await compile(source, 'コンパイルしました');
     }
-    check('test plugins compiled to v1', true, null);
+    const fixedHash = (await buildOf('test.fixed-cross')).artifactHash;
+    check('test plugins compiled', true, null);
 
-    // ---- Solve: lineup, steps, history, A08 pinned versions -----------------------------------
+    // ---- Solve: lineup, steps, history, A08 code pinned at start -------------------------------
     await go('solve');
     const only = async (...ids) => {
       for (const box of await tab.locator('.lineup input[type=checkbox]').all()) {
@@ -183,22 +179,23 @@ async page => {
     check('one step sets row 1 and highlights it with its evidence line', changed === 5 && (await tab.locator('.clue.row.active').count()) === 1, { changed });
     check('history lists the accepted step', (await tab.locator('.steps li').count()) === 2, await tab.locator('.steps').innerText());
 
-    // Edit and compile v2 (throws) while the run is paused at step 1.
+    // Edit and compile code that throws while the run is paused at step 1.
     await go('studio');
     await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="test.fixed-cross"]').click();
     await tab.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor();
-    await compile(throws.replace('Throws', 'FixedCross'), 'v2 を保存');
-    check('A08 compiling during a paused run reports that the run keeps its versions', (await compileState()).includes('開始時の版のまま'), await compileState());
+    await compile(throws.replace('Throws', 'FixedCross'), 'コンパイルしました');
+    check('A08 compiling during a paused run reports that the run keeps the code it started with', (await compileState()).includes('開始時のコードのまま'), await compileState());
     await go('solve');
-    check('A08 pinned version shown', (await tab.locator('.note.pinned').innerText()).includes('test.fixed-cross v1'), await tab.locator('.note.pinned').innerText());
+    check('A08 the run names the plugins it started with', (await tab.locator('.note.pinned').innerText()).includes('test.fixed-cross'), await tab.locator('.note.pinned').innerText());
     await button('実行').click();
     await waitStatus('SOLVED');
-    const stepsText = await tab.locator('.steps').innerText();
-    check('A08 run finishes with v1 only (SOLVED, 5 steps, 13 filled)', (await meta()).startsWith('5 手 · 確定 25 / 25') && (await tab.locator('.cell.filled').count()) === 13 && !stepsText.includes('v2'), { meta: await meta() });
+    const pinnedRun = await tab.evaluate(async () => (await window.__lab.db.all('runs')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1).trace.plugins);
+    check('A08 run finishes with the code it started with (SOLVED, 5 steps, 13 filled)', (await meta()).startsWith('5 手 · 確定 25 / 25') && (await tab.locator('.cell.filled').count()) === 13
+      && pinnedRun[0].artifactHash === fixedHash && fixedHash.includes(pinnedRun[0].version), { meta: await meta(), pinnedRun });
     await reset();
     await button('実行').click();
     await waitStatus('PLUGIN_ERROR');
-    check('A05 exception is classified as PLUGIN_ERROR (v2 after reset)', (await tab.locator('.termination').innerText()).includes('InvalidOperationException'), await tab.locator('.termination').innerText());
+    check('A05 exception is classified as PLUGIN_ERROR (the new compile after reset)', (await tab.locator('.termination').innerText()).includes('InvalidOperationException'), await tab.locator('.termination').innerText());
 
     // A05: infinite loop -> watchdog terminates the Worker (TIMEOUT), and the UI recovers.
     await go('data');
@@ -215,12 +212,18 @@ async page => {
     const restart = Date.now();
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 60000 });
     timings.executionRestartMs = Date.now() - restart;
+    // Put the working code back: the same source compiles to the same artifact.
+    await go('studio');
+    await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="test.fixed-cross"]').click();
+    await tab.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor();
+    await compile(fixedCross, 'コンパイルしました');
+    check('compiling the earlier source again gives the earlier artifact hash', (await buildOf('test.fixed-cross')).artifactHash === fixedHash, null);
+    await go('solve');
     await reset();
     await only('test.fixed-cross');
-    await tab.getByLabel('test.fixed-cross の版').selectOption('1');
     await button('実行').click();
     await waitStatus('SOLVED');
-    check('A05 UI recovers after the Worker restart (old version selectable)', true, await meta());
+    check('A05 UI recovers after the Worker restart', true, await meta());
 
     // Stop while a plugin does not return.
     await reset();
@@ -315,7 +318,7 @@ async page => {
     await o.getByRole('dialog').getByRole('button').first().click();
     await o.waitForFunction(() => !document.querySelector('[role=dialog]'), null, { timeout: 10000 });
     const imported = await o.evaluate(async () => ({
-      versions: (await window.__lab.db.all('pluginVersions')).length,
+      compiled: (await window.__lab.db.all('plugins')).filter(p => p.build).length,
       artifacts: (await window.__lab.db.all('artifacts')).length,
       runs: (await window.__lab.db.all('runs')).length,
       lineup: (await window.__lab.db.settings()).lineup,
@@ -323,16 +326,17 @@ async page => {
       puzzle: (await window.__lab.db.all('puzzles')).find(p => p.title === 'E2E 問題')?.source,
       generation: window.__lab.executionWorker.generation,
     }));
-    check('A15 import keeps versions, sources, runs, settings; nothing compiled, loaded or enabled',
-      imported.versions === 6 && imported.artifacts === 0 && imported.runs === runsBefore && imported.watchdogMs === 4000
+    check('A15 import keeps sources and their compile records, runs, settings; nothing compiled, loaded or enabled',
+      imported.compiled === 5 && imported.artifacts === 0 && imported.runs === runsBefore && imported.watchdogMs === 4000
         && imported.lineup.length === 5 && imported.lineup.every(e => !e.enabled) && imported.puzzle?.kind === 'original'
         && imported.generation === generation, imported);
     await o.evaluate(() => { location.hash = '#/studio?id=test.fixed-cross'; });
     await o.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor({ timeout: 10000 });
-    await showTab(o, '版');
-    await o.locator('table.versions tr', { hasText: 'v1' }).getByRole('button', { name: '再コンパイルして照合' }).click();
-    await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('ハッシュ一致'), null, { timeout: 60000 });
-    check('A15 imported version rebuilds to the recorded artifact hash', true, await o.locator('[data-testid=compile-state]').innerText());
+    await o.waitForFunction(() => document.documentElement.dataset.compiler === 'ready', null, { timeout: 90000 });
+    await o.getByRole('button', { name: 'コンパイル', exact: true }).click();
+    await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
+    const rebuilt = await o.evaluate(async () => ({ build: (await window.__lab.db.get('plugins', 'test.fixed-cross')).build, artifacts: (await window.__lab.db.all('artifacts')).length }));
+    check('A15 compiling an imported plugin rebuilds its recorded artifact hash', rebuilt.build.artifactHash === fixedHash && rebuilt.artifacts === 1, rebuilt);
     const origin = new URL(url).origin;
     const foreign = requests.filter(r => !(r.url.startsWith(origin + '/') || r.url.startsWith('blob:') || r.url.startsWith('data:')) || r.method !== 'GET');
     check('only same-origin GET requests', foreign.length === 0, { total: requests.length, foreign: foreign.slice(0, 5) });

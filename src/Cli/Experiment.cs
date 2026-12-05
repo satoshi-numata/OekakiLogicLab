@@ -5,7 +5,7 @@ using OekakiLogic.Engine;
 
 /// <summary>
 /// Native batch run of an experiment definition exported by the browser (design 6.1 Native CLI, 12).
-/// Same Engine, same pinned versions rebuilt from a trusted backup, fresh plugin instances per run.
+/// Same Engine, same pinned plugins rebuilt from a trusted backup, fresh plugin instances per run.
 /// Writes one trace per (condition, puzzle) in the definition's order; statistics are computed from them.
 /// </summary>
 internal static class Experiment
@@ -25,7 +25,7 @@ internal static class Experiment
             .Where(p => p.Item2 is not null).Select(p => Ref(p.Item2!, p.Item1)).ToArray();
         var distinct = conditions.SelectMany(c => c.Deductions).Concat(policies)
             .DistinctBy(p => (p.PluginId, p.Version, p.ArtifactHash, p.Role)).ToArray();
-        var types = distinct.Length == 0 ? [] : await TrustedVersions.Types(distinct, backup);
+        var types = distinct.Length == 0 ? [] : await TrustedBuilds.Types(distinct, backup);
         Type TypeOf(PluginRef p) => types.Single(t => t.Plugin == p).Type;
 
         // Same reader as the browser's execution Worker, so both apply identical limits.
@@ -43,7 +43,7 @@ internal static class Experiment
         {
             foreach (var (puzzleId, puzzle) in puzzles)
             {
-                var bindings = condition.Deductions.Concat(policies).Select(p => TrustedVersions.Bind(p, TypeOf(p)));
+                var bindings = condition.Deductions.Concat(policies).Select(p => TrustedBuilds.Bind(p, TypeOf(p)));
                 var session = new ReasoningSession(puzzle, bindings, options);
                 session.Run();
                 if (!first) output.Write(',');

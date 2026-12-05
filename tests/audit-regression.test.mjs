@@ -7,7 +7,9 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { finalRowsOf, summarizeTrace } from '../ui/src/experiment/analysis.ts';
 import { boardAt, countKnown, hostTermination, isTerminal } from '../ui/src/trace.ts';
-import { importWrites, nextVersion, planBackupImport, sameVersion } from '../ui/src/versions.ts';
+import {
+  assemblyName, buildsFromVersions, codeId, importWrites, planBackupImport, refOf, upgradePlugin, upgradeSettings,
+} from '../ui/src/builds.ts';
 
 // ---- One replay of the record ----------------------------------------------------------------
 
@@ -40,65 +42,72 @@ test('host terminations carry the plugin only when it is known', () => {
   assert.equal(isTerminal('STALLED'), true);
 });
 
-// ---- Pinned versions are immutable ---------------------------------------------------------------
+// ---- Compiled plugins and backups -------------------------------------------------------------------
 
 const version = (pluginId, n, source = 'class A {}') => ({
   key: `${pluginId}@${n}`, pluginId, version: String(n), source, sourceHash: 'sha256:' + source.length,
   artifactHash: 'sha256:a' + source.length, entryType: 'A', role: 'deduction', apiVersion: 2, compiler: 'c', compiledAt: 't',
 });
 
-test('the next version number is above every stored version, not only the plugin counter', () => {
-  assert.equal(nextVersion(0, []), '1');
-  assert.equal(nextVersion(3, [version('p', 1), version('p', 2), version('p', 3)]), '4');
-  // An import added v4 and v5 but kept the local plugin record (counter 3): v4 must not be reused.
-  assert.equal(nextVersion(3, [version('p', 1), version('p', 4), version('p', 5)]), '6');
-  // An overwritten plugin record lowered the counter.
-  assert.equal(nextVersion(1, [version('p', 7)]), '8');
-  assert.equal(nextVersion(undefined, []), '1');
+test('a run names a compiled plugin by its artifact hash; the assembly name follows the source', () => {
+  const build = { role: 'deduction', source: 's', sourceHash: 'sha256:' + '1'.repeat(64), artifactHash: 'sha256:' + 'ab'.repeat(32), entryType: 'A', apiVersion: 3, compiler: 'c', compiledAt: 't' };
+  assert.equal(codeId(build.artifactHash), 'abababababab');
+  assert.deepEqual(refOf({ id: 'human.x', build }), { role: 'deduction', pluginId: 'human.x', version: 'abababababab', artifactHash: build.artifactHash });
+  assert.equal(assemblyName('human.edge-fill', build.sourceHash), 'Plugin_human_edge_fill_111111111111');
+});
+
+test('numbered versions become one build per plugin: the latest', () => {
+  const builds = buildsFromVersions([version('p', 1), version('p', 10, 'class Ten {}'), version('p', 2), version('q', 1)]);
+  assert.equal(builds.get('p').source, 'class Ten {}');
+  assert.equal(builds.get('q').role, 'deduction');
+  const upgraded = upgradePlugin({ id: 'p', draft: '', latestVersion: 10 }, builds);
+  assert.equal('latestVersion' in upgraded, false);
+  assert.equal(upgraded.build.source, 'class Ten {}');
+  // A plugin that already has a build keeps it.
+  const own = { role: 'deduction', source: 'mine' };
+  assert.equal(upgradePlugin({ id: 'p', draft: '', build: own }, builds).build, own);
+  assert.deepEqual(upgradeSettings({ lineup: [{ pluginId: 'p', version: '3', enabled: true }, { pluginId: 'p', version: '4', enabled: false }], completion: 'c@2', strategy: null }),
+    { lineup: [{ pluginId: 'p', enabled: true }], completion: 'c', strategy: null });
 });
 
 const backup = (extra = {}) => ({
-  format: 'oekaki-logic-lab-backup', schemaVersion: 1, exportedAt: 't',
-  puzzles: [], plugins: [], pluginVersions: [], runs: [], settings: null, ...extra,
+  format: 'oekaki-logic-lab-backup', schemaVersion: 2, exportedAt: 't',
+  puzzles: [], plugins: [], runs: [], settings: null, ...extra,
 });
 
 const lookupFrom = stored => async (store, key) => stored[store]?.[key];
 
-test('an import never replaces a stored version, even when overwriting', async () => {
-  const local = version('p', 1, 'class A { /* local */ }');
-  const same = version('p', 2);
-  const stored = { pluginVersions: { 'p@1': local, 'p@2': same }, plugins: { p: { id: 'p', draft: '' } } };
-  const incoming = backup({
-    plugins: [{ id: 'p', draft: 'new draft' }],
-    pluginVersions: [version('p', 1, 'class A { /* other machine */ }'), version('p', 2), version('p', 3)],
-  });
+test('an import keeps existing records unless overwriting', async () => {
+  const stored = { plugins: { p: { id: 'p', draft: '' } } };
+  const incoming = backup({ plugins: [{ id: 'p', draft: 'new draft' }, { id: 'q', draft: 'q' }] });
   const plan = await planBackupImport(JSON.stringify(incoming), lookupFrom(stored));
-  assert.deepEqual(plan.divergentVersions, ['p@1']);
-  assert.deepEqual(plan.identicalVersions, ['p@2']);
-  assert.deepEqual(plan.conflicts, [{ store: 'plugins', key: 'p' }]); // only mutable records are offered for overwrite
-  for (const overwrite of [false, true]) {
-    const versions = importWrites(plan, overwrite).filter(w => w.store === 'pluginVersions').map(w => w.value.key);
-    assert.deepEqual(versions, ['p@3'], `overwrite=${overwrite}`);
-  }
-  assert.deepEqual(importWrites(plan, true).filter(w => w.store === 'plugins').map(w => w.value.draft), ['new draft']);
-  assert.equal(importWrites(plan, false).some(w => w.store === 'plugins'), false);
-  assert.equal(sameVersion(local, version('p', 1, 'class A { /* other machine */ }')), false);
+  assert.deepEqual(plan.conflicts, [{ store: 'plugins', key: 'p' }]);
+  assert.deepEqual(importWrites(plan, true).filter(w => w.store === 'plugins').map(w => w.value.draft), ['new draft', 'q']);
+  assert.deepEqual(importWrites(plan, false).filter(w => w.store === 'plugins').map(w => w.value.id), ['q']);
 });
 
-test('a version key must name its plugin and version, and keys are unique in a backup', async () => {
-  const misnamed = { ...version('p', 1), key: 'q@1' };
-  await assert.rejects(planBackupImport(JSON.stringify(backup({ pluginVersions: [misnamed] })), lookupFrom({})), /一致しません/);
-  const twice = backup({ pluginVersions: [version('p', 1), version('p', 1, 'class B {}')] });
-  await assert.rejects(planBackupImport(JSON.stringify(twice), lookupFrom({})), /複数あります/);
+test('a backup with numbered versions (schemaVersion 1) is read with each plugin\'s latest version as its build', async () => {
+  const old = { ...backup({ plugins: [{ id: 'p', draft: 'd', latestVersion: 2 }], settings: { lineup: [{ pluginId: 'p', version: '2', enabled: true }], completion: null, strategy: null } }),
+    schemaVersion: 1, pluginVersions: [version('p', 1), version('p', 2, 'class Two {}')] };
+  const plan = await planBackupImport(JSON.stringify(old), lookupFrom({}));
+  assert.equal(plan.backup.schemaVersion, 2);
+  assert.equal(plan.backup.plugins[0].build.source, 'class Two {}');
+  assert.equal('pluginVersions' in plan.backup, false);
+  assert.deepEqual(plan.backup.settings.lineup, [{ pluginId: 'p', enabled: true }]);
+});
+
+test('IDs are unique in a backup, and builds must name their code', async () => {
   const puzzles = backup({ puzzles: [{ id: 'x', width: 1, rowClues: [[]] }, { id: 'x', width: 1, rowClues: [[]] }] });
   await assert.rejects(planBackupImport(JSON.stringify(puzzles), lookupFrom({})), /複数あります/);
+  const broken = backup({ plugins: [{ id: 'p', draft: '', build: { source: 's' } }] });
+  await assert.rejects(planBackupImport(JSON.stringify(broken), lookupFrom({})), /形式が不正/);
 });
 
 test('a running experiment is imported as paused', async () => {
   const experiment = { id: 'e', state: 'running', runs: [], definition: { conditions: [] } };
   const plan = await planBackupImport(JSON.stringify(backup({ experiments: [experiment] })), lookupFrom({}));
   assert.equal(importWrites(plan, false).find(w => w.store === 'experiments').value.state, 'paused');
-  const old = await planBackupImport(JSON.stringify(backup()), lookupFrom({})); // phase 3 backups have no experiments
+  const old = await planBackupImport(JSON.stringify(backup()), lookupFrom({})); // older backups have no experiments
   assert.equal(old.counts.experiments, 0);
 });
 

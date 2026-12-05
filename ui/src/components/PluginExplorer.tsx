@@ -1,13 +1,11 @@
 // The studio's plugin list, shown as a file tree like the C/C++ Playground's explorer: each dot-separated part of a
 // plugin ID but the last is a folder (human.edge-fill → human/edge-fill.cs). Folders fold; the state is kept per viewer.
 import { useEffect, useMemo, useState } from 'react';
-import { kindLabels, kindOf, type Origin, type PluginKind, type PluginRecord } from '../types';
+import { kindLabels, kindOf, type Origin, type PluginRecord } from '../types';
 
 const FOLDED_KEY = 'oekaki-logic-lab.studio-explorer-folded';
 const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 const folderHints: Record<string, string> = { human: '人間', ai: 'AI', test: 'テスト用', joint: '共同' };
-/** Badges in the list: the two Deduction units, and the other two roles. */
-const kindBadges: Record<PluginKind, string> = { board: '盤推論', line: '行推論', completion: '完成判定', strategy: '戦略' };
 
 interface Folder { name: string; path: string; folders: Folder[]; files: PluginRecord[] }
 
@@ -125,13 +123,11 @@ export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, onDele
             <button
               type="button" className="tree-row is-file" style={indent(depth)} data-plugin-id={plugin.id}
               aria-current={plugin.id === selectedId ? 'true' : undefined} onClick={() => onSelect(plugin.id)}
-              title={`${plugin.title || plugin.id}\n${kindLabels[kind]} · ${plugin.id} · ${plugin.latestVersion ? `v${plugin.latestVersion}` : '未コンパイル'} · ${origins[plugin.origin]}`}
+              title={`${plugin.title || plugin.id}\n${kindLabels[kind]} · ${plugin.id} · ${plugin.build ? 'コンパイル済み' : '未コンパイル'} · ${origins[plugin.origin]}`}
             >
               <span className="tree-chevron" />
               <span className="tree-file-icon"><SourceFileIcon /></span>
               <span className="tree-name">{name}{titled && <small>{plugin.title}</small>}</span>
-              <span className={`tree-role ${kind}`} title={kindLabels[kind]}>{kindBadges[kind]}</span>
-              <span className={`tree-version${plugin.latestVersion ? '' : ' none'}`}>{plugin.latestVersion ? `v${plugin.latestVersion}` : '未'}</span>
             </button>
             {/* Shown while the row is hovered or has the keyboard focus. */}
             <button type="button" className="tree-delete" onClick={() => onDelete(plugin.id)}

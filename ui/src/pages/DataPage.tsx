@@ -12,7 +12,6 @@ export function DataPage() {
   const [counts, reload] = useData(async () => ({
     puzzles: (await db.all('puzzles')).length,
     plugins: (await db.all('plugins')).length,
-    versions: (await db.all('pluginVersions')).length,
     artifacts: (await db.all('artifacts')).length,
     runs: (await db.all('runs')).length,
     experiments: (await db.all('experiments')).length,
@@ -45,10 +44,8 @@ export function DataPage() {
     if (!plan) return;
     try {
       const written = await applyImport(db, plan, overwrite);
-      // Add imported plugins to the lineup (disabled): imported code is not compiled or run until the person chooses to.
-      // The backup's lineup order and versions are kept for plugins not already in the lineup. Stored versions are
-      // never replaced by an import, so the current lineup and policy selections stay valid as they are.
-      const versions = plan.backup.pluginVersions;
+      // Add imported Deductions to the lineup (disabled): imported code is not compiled or run until the person chooses
+      // to. The backup's lineup order is kept for plugins not already in the lineup.
       const lineup = [...settings.lineup];
       const backupLineup = plan.backup.settings?.lineup ?? [];
       const ordered = [...plan.backup.plugins].sort((a, b) => {
@@ -57,10 +54,7 @@ export function DataPage() {
       });
       for (const plugin of ordered) {
         if (lineup.some(e => e.pluginId === plugin.id)) continue;
-        const own = versions.filter(v => v.pluginId === plugin.id && (v.role ?? 'deduction') === 'deduction');
-        const chosen = backupLineup.find(e => e.pluginId === plugin.id)?.version;
-        const version = own.find(v => v.version === chosen) ?? own.sort((a, b) => Number(b.version) - Number(a.version))[0];
-        if (version) lineup.push({ pluginId: plugin.id, version: version.version, enabled: false });
+        if (plugin.build?.role === 'deduction') lineup.push({ pluginId: plugin.id, enabled: false });
       }
       const imported = withSettings && plan.backup.settings
         ? { limits: { ...settings.limits, ...plan.backup.settings.limits }, watchdogMs: plan.backup.settings.watchdogMs ?? settings.watchdogMs, cellSize: plan.backup.settings.cellSize ?? settings.cellSize }
@@ -72,7 +66,7 @@ export function DataPage() {
       setPlan(null);
       reload();
       dataChanged();
-      notify(`${written} 件を取り込みました。取り込んだ版は「推論」画面で選べます。成果物は「再コンパイルして照合」で再生成してください。`);
+      notify(`${written} 件を取り込みました。取り込んだプラグインは、スタジオでコンパイルすると実行に使えます。`);
     } catch (error) {
       notify('取り込みに失敗しました（何も変更していません）: ' + (error instanceof Error ? error.message : String(error)), 'error');
     }
@@ -84,7 +78,7 @@ export function DataPage() {
   };
 
   const clearArtifacts = async () => {
-    if (!confirm('コンパイル済み成果物のキャッシュを削除しますか？ 版のソースとハッシュは残り、再コンパイルで照合・再生成できます。')) return;
+    if (!confirm('コンパイル済み成果物のキャッシュを削除しますか？ プラグインのソースは残ります。実行するには、スタジオでコンパイルし直してください。')) return;
     const artifacts = await db.all('artifacts');
     await db.batch((_, remove) => artifacts.forEach(a => remove('artifacts', a.hash)));
     reload();
@@ -112,7 +106,7 @@ export function DataPage() {
           {counts && (
             <dl className="summary">
               <dt>問題</dt><dd>{counts.puzzles}</dd>
-              <dt>プラグイン</dt><dd>{counts.plugins}（版 {counts.versions}・成果物 {counts.artifacts}）</dd>
+              <dt>プラグイン</dt><dd>{counts.plugins}（成果物 {counts.artifacts}）</dd>
               <dt>実行記録</dt><dd>{counts.runs}</dd>
               <dt>実験</dt><dd>{counts.experiments}</dd>
               <dt>使用量</dt><dd>{mb(counts.estimate?.usage)} / 上限の目安 {mb(counts.estimate?.quota)}</dd>
@@ -124,14 +118,12 @@ export function DataPage() {
             <button onClick={chooseImport}>バックアップを読み込む</button>
             {!counts?.persisted && navigator.storage?.persist && <button onClick={async () => { await navigator.storage.persist(); reload(); }}>永続化を要求</button>}
           </div>
-          <p className="note">バックアップには問題・プラグインのソースと版・実行記録・設定が入ります。コンパイル済み成果物は含めず、読み込み後に自動でコンパイル・実行することもありません。</p>
+          <p className="note">バックアップには問題・プラグインのソース・実行記録・実験・設定が入ります。コンパイル済み成果物は含めず、読み込み後に自動でコンパイル・実行することもありません。</p>
           {plan && (
             <div className="import-plan" role="dialog" aria-label="取り込みの確認">
               <h3>取り込みの確認</h3>
-              <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・版 {plan.counts.pluginVersions}・実行記録 {plan.counts.runs}・実験 {plan.counts.experiments} 件（{plan.backup.exportedAt} に書き出し）</p>
+              <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・実行記録 {plan.counts.runs}・実験 {plan.counts.experiments} 件（{plan.backup.exportedAt} に書き出し）</p>
               {plan.conflicts.length > 0 ? <p className="warn">既存と ID が重なるものが {plan.conflicts.length} 件あります（例: {plan.conflicts.slice(0, 3).map(c => c.key).join('、')}）。</p> : <p>既存のデータとの重複はありません。</p>}
-              {plan.identicalVersions.length > 0 && <p>同じ内容の版 {plan.identicalVersions.length} 件は登録済みのため書き込みません。</p>}
-              {plan.divergentVersions.length > 0 && <p className="warn" data-testid="divergent-versions">同じ版番号で内容の異なる版が {plan.divergentVersions.length} 件あります（例: {plan.divergentVersions.slice(0, 3).join('、')}）。版は不変のため、上書きを選んでも既存の版を残します。</p>}
               {plan.backup.settings && <label className="check"><input type="checkbox" checked={withSettings} onChange={e => setWithSettings(e.target.checked)} /> 実行の制限・表示設定も取り込む</label>}
               <div className="toolbar">
                 <button className="primary" onClick={() => confirmImport(false)}>{plan.conflicts.length ? '重複は既存を残して取り込む' : '取り込む'}</button>

@@ -50,7 +50,7 @@ export function HistoryList({ trace, revision, onSelect }: HistoryProps) {
           <li key={step.stepIndex} aria-current={revision === step.stepIndex ? 'step' : undefined}>
             <button onClick={() => onSelect(step.stepIndex)}>
               <span className="num">{step.stepIndex}</span>
-              <span className="plugin">{step.pluginId} <small>v{step.pluginVersion}</small></span>
+              <span className="plugin">{step.pluginId}</span>
               <span className="what">{describeStep(step)}</span>
               <span className="why">{step.evidence.explanation}</span>
             </button>
@@ -64,7 +64,7 @@ export function HistoryList({ trace, revision, onSelect }: HistoryProps) {
 export function StepDetail({ step, title = '選択中の一手' }: { step: StepEvent; title?: string }) {
   return (
     <section className="detail" aria-label={title}>
-      <h3>{title}: #{step.stepIndex} · {step.pluginId} v{step.pluginVersion}</h3>
+      <h3>{title}: #{step.stepIndex} · {step.pluginId}</h3>
       <p className="explanation">{step.evidence.explanation || '（説明なし）'}</p>
       <dl>
         <dt>確定</dt>

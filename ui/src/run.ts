@@ -1,11 +1,12 @@
 // The page-side controller of one reasoning run. The execution Worker owns the authoritative session; this keeps a
 // display copy (trace header + accepted steps) so that a Worker terminated by the watchdog or by Stop still leaves a
-// complete record. Plugin versions are resolved once at start and pinned for the whole run.
+// complete record. The plugins' compiled code is resolved once at start and pinned for the whole run.
 import type { Database } from './db';
 import { ExecutionError, WatchdogError, WorkerStoppedError, type ExecutionClient, type TryResult } from './dotnet';
 import { initialRows, newId, now, puzzleBody } from './model';
 import { boardAt, hostTermination, isTerminal as terminal } from './trace';
-import type { PluginRef, PluginStatistics, PuzzleRecord, RunRecord, Settings, Trace } from './types';
+import { refOf } from './builds';
+import type { PluginRef, PluginRole, PluginStatistics, PuzzleRecord, RunRecord, Settings, Trace } from './types';
 
 export type Phase = 'idle' | 'starting' | 'ready' | 'running' | 'paused' | 'done';
 
@@ -84,18 +85,19 @@ export class RunController {
     const refs: PluginRef[] = [];
     const artifacts = [];
     const settings = this.settings();
-    const selected = settings.lineup.filter(e => e.enabled).map(e => ({ key: e.pluginId + '@' + e.version, role: 'deduction' }));
+    const selected: { id: string; role: PluginRole }[] = settings.lineup.filter(e => e.enabled).map(e => ({ id: e.pluginId, role: 'deduction' }));
     for (const role of ['completion', 'strategy'] as const) {
-      const key = settings[role];
-      if (key) selected.push({ key, role });
+      const id = settings[role];
+      if (id) selected.push({ id, role });
     }
-    for (const { key, role } of selected) {
-      const version = await this.db.get('pluginVersions', key);
-      if (!version) throw new Error(`${key} が見つかりません。`);
-      if ((version.role ?? 'deduction') !== role) throw new Error(`${key} の役割が実行設定と一致しません。`);
-      const artifact = await this.db.get('artifacts', version.artifactHash);
-      if (!artifact) throw new Error(`${key} の成果物がありません。スタジオで再コンパイル（ハッシュ照合）してください。`);
-      refs.push({ role: version.role, pluginId: version.pluginId, version: version.version, artifactHash: version.artifactHash });
+    for (const { id, role } of selected) {
+      const plugin = await this.db.get('plugins', id);
+      if (!plugin) throw new Error(`${id} が見つかりません。`);
+      if (!plugin.build) throw new Error(`${id} はまだコンパイルされていません。スタジオでコンパイルしてください。`);
+      if (plugin.build.role !== role) throw new Error(`${id} の役割が実行設定と一致しません。`);
+      const artifact = await this.db.get('artifacts', plugin.build.artifactHash);
+      if (!artifact) throw new Error(`${id} のコンパイル済みのコードがありません。スタジオでコンパイルし直してください。`);
+      refs.push(refOf({ ...plugin, build: plugin.build }));
       artifacts.push({ hash: artifact.hash, image: artifact.image, entryType: artifact.entryType });
     }
     return { refs, artifacts };

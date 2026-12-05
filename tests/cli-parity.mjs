@@ -28,10 +28,15 @@ assert.throws(() => cli('rerun', path('trace')), /--trusted-backup/);
 const temp = mkdtempSync(join(tmpdir(), 'phase3-parity-'));
 try {
   const backup = read('backup');
-  const version = backup.pluginVersions.find(v => v.pluginId === trace.plugins[0].pluginId);
-  version.source += ' // edited';
+  const plugin = backup.plugins.find(p => p.id === trace.plugins[0].pluginId);
+  const build = { ...plugin.build };
+  plugin.build.source += ' // edited';
   const altered = join(temp, 'edited.json');
   writeFileSync(altered, JSON.stringify(backup));
   assert.throws(() => cli('rerun', path('trace'), '--trusted-backup', altered), /一致しません/);
+  // The plugin was compiled again after the run: the backup no longer has the code the record names.
+  plugin.build = { ...build, artifactHash: 'sha256:' + '0'.repeat(64) };
+  writeFileSync(altered, JSON.stringify(backup));
+  assert.throws(() => cli('rerun', path('trace'), '--trusted-backup', altered), /コンパイルし直されています/);
 } finally { rmSync(temp, { recursive: true, force: true }); }
 console.log(roles ? 'All three plugin roles reproduce the browser trace in the native CLI.' : 'A13: native and browser traces, verdicts and counterexamples match.');

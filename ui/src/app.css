@@ -160,7 +160,7 @@ span.status { font-size: 12px; font-weight: 600; margin-left: 4px; }
 .explanation { font-size: 13.5px; margin: 4px 0; }
 .stats { width: 100%; border-collapse: collapse; font-size: 12.5px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; }
 .stats caption { text-align: left; font-weight: 600; padding: 0 0 6px; font-size: 13px; }
-.stats th, .stats td, .versions th, .versions td { padding: 5px 8px; border-bottom: 1px solid #e5ece9; text-align: left; }
+.stats th, .stats td { padding: 5px 8px; border-bottom: 1px solid #e5ece9; text-align: left; }
 .stats td:not(:first-child) { font-variant-numeric: tabular-nums; }
 
 /* studio */
@@ -177,7 +177,6 @@ span.status { font-size: 12px; font-weight: 600; margin-left: 4px; }
 .diagnostics { max-height: 220px; overflow: auto; }
 .diagnostic { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 5px 0; font-weight: normal; font-size: 13px; color: var(--danger); }
 .diagnostic.Warning { color: var(--warn); }
-.versions { width: 100%; border-collapse: collapse; font-size: 13px; }
 .row-actions { display: flex; gap: 4px; flex-wrap: wrap; }
 .row-actions button { padding: 3px 8px; font-size: 12px; }
 
@@ -212,13 +211,6 @@ main:has(.studio-workspace) { padding: 0; height: calc(100vh - 60px); min-height
 .tree-row.is-folder .tree-name { font-family: inherit; font-size: 13px; }
 .tree-name small { font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; color: var(--muted); font-size: 11.5px; margin-left: 8px; }
 .tree-hint { font-size: 11px; color: var(--muted); font-weight: normal; }
-.tree-role { flex: none; font-size: 10.5px; font-weight: 700; line-height: 1; padding: 3px 5px; border-radius: 4px; background: var(--soft); color: var(--muted); white-space: nowrap; }
-.tree-role.board { background: #e1f0ec; color: #1f6f5b; }
-.tree-role.line { background: #fdf0d8; color: #8a5a00; }
-.tree-role.completion { background: #e6ecf8; color: #3b5a9a; }
-.tree-role.strategy { background: #f5e9f8; color: #81449a; }
-.tree-version { flex: none; font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 22px; text-align: right; }
-.tree-version.none { color: #9aaba7; }
 /* The trash button sits over the right end of a file row, in room the row keeps free for it. */
 .tree-file { position: relative; }
 .tree-row.is-file { padding-right: 34px; }
