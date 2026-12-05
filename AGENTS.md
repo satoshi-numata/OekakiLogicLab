@@ -1,10 +1,15 @@
 # AGENTS.md — Oekaki Logic Lab 開発規則
 
-AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、実験と統計は [第4段階報告書](docs/phase-4-report.html)、検証基盤は [第3段階報告書](docs/phase-3-report.html)、アプリの設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
+AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、全体監査の結果は [第5段階報告書](docs/phase-5-report.html)、実験と統計は [第4段階報告書](docs/phase-4-report.html)、検証基盤は [第3段階報告書](docs/phase-3-report.html)、アプリの設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
 
 ## 目的
 
 人間が自ら実装するお絵描きロジック（Nonogram）の推論アルゴリズムを、独立して検証・組み合わせ・可視化できる実験装置を作る。高速な自動ソルバーを作ることではない。手詰まり（STALLED）は正当な観測結果である。
+
+## 優先する方針
+
+- **プラグインの開発ページ（スタジオ、`ui/src/pages/StudioPage.tsx`）がこのアプリの主画面である。** 人間が推論を発案・実装・試す場所なので、ここをもっと分かりやすく拡充することを最も重要な作業とする。
+- **プラグイン API のドキュメントを、スタジオから分かりやすく参照できるようにする。** プラグインが使える公開型（`OekakiLogic.Api`・`OekakiLogic.PluginContracts`）の説明と使用例を、エディタを離れずに引けるようにする。
 
 ## 守ること
 
@@ -17,6 +22,7 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 - 未信頼コードを安全に実行できると主張しない。Worker は暴走を止めるための分離で、セキュリティ境界ではない。
 - 取り込んだ（第三者の）コードを自動でコンパイル・実行しない。版の成果物はソースからの再コンパイルでハッシュが一致したときだけ使う。
 - UI（`ui/src`）にマスの推論やヒント照合を書かない。問題の構造検査は Contracts（コンパイラ Worker 経由）に任せる。
+- 保存したプラグインの版（`pluginId@version`）は不変。新しい版は既存の全版より大きい番号で追加し（`ui/src/versions.ts` の `nextVersion`）、取り込みでも上書きしない。実行 Worker は成果物のハッシュを自分で計算して照合する。
 - 実験の集計（`ui/src/experiment`）は保存した履歴と実行結果を数えるだけにする。未実行の組合せを推定で埋めない（最小集合は「観測された」もの）。検証の判定で実行結果や集計の状態を書き換えない。
 
 ## 構成と依存方向
@@ -41,7 +47,7 @@ API v2 のプラグインのコンパイル参照は `OekakiLogic.PluginContract
 dotnet test --project tests/Validator.Tests # 検証器・全列挙照合
 dotnet test --project tests/Engine.Tests          # ネイティブテスト
 npm run check                           # TypeScript の型検査
-node --test tests/experiment-analysis.test.mjs # 実験の計画・統計の単体テスト
+node --test tests/experiment-analysis.test.mjs tests/audit-regression.test.mjs # 実験の計画・統計、版・取込・実行制御の単体テスト
 npm run build                           # dist/ を再生成（NuGet はロックファイル固定）
 npm start                               # http://127.0.0.1:38471/
 ```

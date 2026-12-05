@@ -1,5 +1,4 @@
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
@@ -29,6 +28,8 @@ internal static class TrustedVersions
         string[] names = ["System.Collections", "System.Linq", "System.Runtime", "OekakiLogic.Api", "OekakiLogic.PluginContracts"];
         var dir = Path.Combine("dist", "wwwroot", "refs");
         // Metadata reference order contributes to the deterministic artifact. Match the published manifest.
+        if (!File.Exists(Path.Combine(dir, "list.txt")))
+            throw new InvalidDataException($"{dir} にプラグイン用参照 DLL がありません。プロジェクト直下で npm run build の後に実行してください。");
         var manifest = File.ReadAllLines(Path.Combine(dir, "list.txt"));
         if (!manifest.Order().SequenceEqual(names.Select(n => n + ".dll").Order()))
             throw new InvalidDataException("プラグイン用参照 DLL の一覧が一致しません。");
@@ -36,7 +37,12 @@ internal static class TrustedVersions
         List<(PluginRef Plugin, byte[] Image, string Entry)> checkedImages = [];
         foreach (var plugin in plugins)
         {
-            var v = versions.Single(v => v.PluginId == plugin.PluginId && v.Version == plugin.Version);
+            var matches = versions.Where(v => v.PluginId == plugin.PluginId && v.Version == plugin.Version).ToArray();
+            if (matches.Length != 1)
+                throw new InvalidDataException(matches.Length == 0
+                    ? $"バックアップに {plugin.PluginId} v{plugin.Version} の版がありません。"
+                    : $"バックアップに {plugin.PluginId} v{plugin.Version} の版が複数あります。");
+            var v = matches[0];
             if ((v.Role ?? "deduction") != plugin.Role)
                 throw new InvalidDataException($"{v.PluginId} の版と記録の役割が一致しません。");
             if (v.ApiVersion is not (PluginApi.Version or Plugin.ApiVersion) || Hash(Encoding.UTF8.GetBytes(v.Source)) != v.SourceHash || v.ArtifactHash != plugin.ArtifactHash)
@@ -63,5 +69,5 @@ internal static class TrustedVersions
         return types;
     }
 
-    private static string Hash(byte[] bytes) => "sha256:" + Convert.ToHexStringLower(SHA256.HashData(bytes));
+    private static string Hash(byte[] bytes) => ArtifactHash.Compute(bytes);
 }

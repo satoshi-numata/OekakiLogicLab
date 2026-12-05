@@ -70,6 +70,14 @@ public static class Replay
                 throw new ReplayException($"手番 {expected} の位置に手番 {step.Number} の記録があります。");
             if (step.Changes.Count == 0)
                 throw new ReplayException($"手番 {step.Number} に新しく確定したマスがありません。");
+            // The engine never records a cell twice in one step (DeductionChecker rejects duplicates),
+            // so a duplicate means the record was not produced by it.
+            var seen = new HashSet<Cell>();
+            foreach (var assignment in step.Changes.Concat(step.AlreadyKnown))
+            {
+                if (!seen.Add(assignment.Cell))
+                    throw new ReplayException($"手番 {step.Number} で {assignment.Cell} が重複しています。");
+            }
             foreach (var change in step.Changes)
             {
                 if (!board.Contains(change.Cell) || board[change.Cell] != CellState.Unknown)

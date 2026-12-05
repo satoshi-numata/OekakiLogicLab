@@ -4,6 +4,7 @@ import {
   defaultSettings, type ArtifactRecord, type ExperimentRecord, type PluginRecord, type PluginVersionRecord, type PuzzleRecord,
   type RunRecord, type Settings, type Trace, type ValidationReport,
 } from './types';
+import { BACKUP_FORMAT, importWrites, planBackupImport, type Backup, type ImportPlan } from './versions';
 
 export const DB_NAME = 'oekaki-logic-lab';
 export const DB_VERSION = 4;
@@ -104,16 +105,36 @@ export class Database {
     await done(tx);
   }
 
-  /** Atomic multi-store write: either every put/delete lands or none does. */
-  async batch(work: (put: <S extends StoreName>(store: S, value: Stores[S]) => void, remove: (store: StoreName, key: string) => void) => void): Promise<void> {
+  /**
+   * Atomic multi-store write: either every put/delete/add lands or none does. `add` fails the whole batch when the
+   * key exists; it is used for plugin versions, which are immutable once stored.
+   */
+  async batch(work: (
+    put: <S extends StoreName>(store: S, value: Stores[S]) => void,
+    remove: (store: StoreName, key: string) => void,
+    add: <S extends StoreName>(store: S, value: Stores[S]) => void,
+  ) => void): Promise<void> {
     const tx = this.db.transaction(Object.keys(keyPaths), 'readwrite');
+    let addFailure: Error | undefined;
     try {
-      work((store, value) => tx.objectStore(store).put(value), (store, key) => tx.objectStore(store).delete(key));
+      work(
+        (store, value) => tx.objectStore(store).put(value),
+        (store, key) => tx.objectStore(store).delete(key),
+        (store, value) => {
+          // An add on an existing key aborts the transaction; report it as such rather than as a generic abort.
+          const request = tx.objectStore(store).add(value);
+          request.onerror = () => { addFailure ??= new Error(`${store} に同じ鍵の記録が既にあります（版は上書きできません）。`); };
+        },
+      );
     } catch (error) {
       tx.abort();
       throw error;
     }
-    await done(tx);
+    try {
+      await done(tx);
+    } catch (error) {
+      throw addFailure ?? error;
+    }
   }
 
   async settings(): Promise<Settings> {
@@ -147,20 +168,7 @@ export class Database {
 
 // ---- Backup (JSON export / import) ----------------------------------------------------------
 
-export const BACKUP_FORMAT = 'oekaki-logic-lab-backup';
-
-export interface Backup {
-  format: typeof BACKUP_FORMAT;
-  schemaVersion: 1;
-  exportedAt: string;
-  puzzles: PuzzleRecord[];
-  plugins: PluginRecord[];
-  pluginVersions: PluginVersionRecord[];
-  runs: RunRecord[];
-  /** Added in phase 4; older backups have none. */
-  experiments?: ExperimentRecord[];
-  settings: Settings | null;
-}
+export { BACKUP_FORMAT, type Backup, type ImportPlan } from './versions';
 
 /** Sources, records and settings. Compiled artifacts are excluded: they are rebuilt and checked after import. */
 export async function exportBackup(db: Database): Promise<Backup> {
@@ -177,65 +185,19 @@ export async function exportBackup(db: Database): Promise<Backup> {
   };
 }
 
-export interface ImportPlan {
-  backup: Backup;
-  conflicts: { store: StoreName; key: string }[];
-  counts: Record<'puzzles' | 'plugins' | 'pluginVersions' | 'runs' | 'experiments', number>;
+export function planImport(db: Database, text: string): Promise<ImportPlan> {
+  return planBackupImport(text, (store, key) => db.get(store, key));
 }
 
-const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
-
-export async function planImport(db: Database, text: string): Promise<ImportPlan> {
-  if (text.length > MAX_IMPORT_BYTES) throw new Error('バックアップが大きすぎます（上限 50 MB）。');
-  const data = JSON.parse(text) as Backup;
-  if (data?.format !== BACKUP_FORMAT || data.schemaVersion !== 1) throw new Error('このアプリのバックアップ（schemaVersion 1）ではありません。');
-  for (const name of ['puzzles', 'plugins', 'pluginVersions', 'runs'] as const) {
-    if (!Array.isArray(data[name])) throw new Error(`${name} が配列ではありません。`);
-  }
-  const has = (v: unknown, key: string) => typeof (v as Record<string, unknown>)?.[key] === 'string';
-  if (!data.puzzles.every(p => has(p, 'id') && Number.isInteger(p.width) && Array.isArray(p.rowClues))) throw new Error('問題の形式が不正です。');
-  if (!data.plugins.every(p => has(p, 'id') && has(p, 'draft'))) throw new Error('プラグインの形式が不正です。');
-  if (!data.pluginVersions.every(v => has(v, 'key') && has(v, 'source') && has(v, 'artifactHash'))) throw new Error('プラグインの版の形式が不正です。');
-  if (!data.runs.every(r => has(r, 'id') && Array.isArray(r.trace?.steps))) throw new Error('実行記録の形式が不正です。');
-  if (data.experiments === undefined) data.experiments = [];
-  if (!Array.isArray(data.experiments) || !data.experiments.every(e => has(e, 'id') && Array.isArray(e.runs) && Array.isArray(e.definition?.conditions)))
-    throw new Error('実験の形式が不正です。');
-  const validRole = (role: unknown) => role === undefined || role === 'deduction' || role === 'completion' || role === 'strategy';
-  if (![...data.plugins, ...data.pluginVersions].every(p => validRole(p.role))) throw new Error('未知のプラグインの種類があります。');
-  const conflicts: ImportPlan['conflicts'] = [];
-  const check = async (store: StoreName, keys: string[]) => {
-    for (const key of keys) if (await db.get(store, key)) conflicts.push({ store, key });
-  };
-  await check('puzzles', data.puzzles.map(p => p.id));
-  await check('plugins', data.plugins.map(p => p.id));
-  await check('pluginVersions', data.pluginVersions.map(v => v.key));
-  await check('runs', data.runs.map(r => r.id));
-  await check('experiments', data.experiments.map(e => e.id));
-  return {
-    backup: data,
-    conflicts,
-    counts: { puzzles: data.puzzles.length, plugins: data.plugins.length, pluginVersions: data.pluginVersions.length, runs: data.runs.length, experiments: data.experiments.length },
-  };
-}
-
-/** Imports atomically. Existing records are kept unless `overwrite`. Imported code is never compiled or run here. */
+/**
+ * Imports atomically. Existing records are kept unless `overwrite`; a stored plugin version is never replaced.
+ * Imported code is never compiled or run here.
+ */
 export async function applyImport(db: Database, plan: ImportPlan, overwrite: boolean): Promise<number> {
-  const skip = new Set(overwrite ? [] : plan.conflicts.map(c => `${c.store}:${c.key}`));
-  let written = 0;
-  await db.batch(put => {
-    const each = <S extends 'puzzles' | 'plugins' | 'pluginVersions' | 'runs' | 'experiments'>(store: S, items: Stores[S][], key: (v: Stores[S]) => string) => {
-      for (const item of items) {
-        if (skip.has(`${store}:${key(item)}`)) continue;
-        put(store, item);
-        written++;
-      }
-    };
-    each('puzzles', plan.backup.puzzles, p => p.id);
-    each('plugins', plan.backup.plugins, p => p.id);
-    each('pluginVersions', plan.backup.pluginVersions, v => v.key);
-    each('runs', plan.backup.runs, r => r.id);
-    // An imported experiment is a record only: it is never resumed automatically.
-    each('experiments', (plan.backup.experiments ?? []).map(e => ({ ...e, state: e.state === 'running' ? 'paused' : e.state })), e => e.id);
+  const writes = importWrites(plan, overwrite);
+  await db.batch((put, _remove, add) => {
+    // `add` fails (and aborts the whole import) if a version appeared since the plan was made.
+    for (const { store, value } of writes) (store === 'pluginVersions' ? add : put)(store, value as never);
   });
-  return written;
+  return writes.length;
 }

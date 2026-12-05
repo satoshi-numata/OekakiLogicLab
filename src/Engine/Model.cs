@@ -10,6 +10,13 @@ public static class EngineInfo
 
     /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
     public const string Strategy = "priority-restart-v1";
+
+    /// <summary>Strategy プラグインが次の推論を選ぶ実行方式。</summary>
+    public const string PluginSelectedStrategy = "plugin-selected-v1";
+
+    /// <summary>記録されたプラグインの一覧から、その実行の実行方式名を決める（Strategy の役割があれば plugin-selected）。</summary>
+    public static string StrategyFor(IEnumerable<PluginRef> plugins) =>
+        plugins.Any(p => p.Role == "strategy") ? PluginSelectedStrategy : Strategy;
 }
 
 /// <summary>実行の状態。<see cref="Running"/> 以外は終了状態。</summary>

@@ -1,9 +1,12 @@
 // Statistics over finished experiment runs (design document 12.3). Everything here is computed from recorded
 // traces and run summaries only: it counts outcomes and cells, it never decides a cell.
-// No runtime imports, so Node can load it directly for tests (type stripping).
+// Its only runtime import is the pure trace.ts (with the .ts extension), so Node can load it directly for tests (type stripping).
+import { countKnown, finalRowsOf } from '../trace.ts';
 import type {
   Condition, ExperimentDefinition, ExperimentRun, PluginContribution, PluginStatistics, RunStatus, Trace,
 } from '../types';
+
+export { finalRowsOf } from '../trace.ts';
 
 export type Outcome = 'solved' | 'stalled' | 'abnormal' | 'limit' | 'cancelled';
 
@@ -30,16 +33,6 @@ export function indexRuns(runs: ExperimentRun[]): Map<string, ExperimentRun> {
 
 // ---- One run ------------------------------------------------------------------------------
 
-const knownIn = (rows: string[]) => rows.reduce((n, r) => n + [...r].filter(c => c !== '.').length, 0);
-
-/** Final rows of a trace: the recorded start with every recorded assignment applied. */
-export function finalRowsOf(trace: Trace): string[] | null {
-  if (!trace.initialBoard) return null;
-  const grid = trace.initialBoard.map(r => r.split(''));
-  for (const step of trace.steps) for (const a of step.assignments) grid[a.y][a.x] = a.state === 'filled' ? '#' : 'x';
-  return grid.map(r => r.join(''));
-}
-
 /** Per-plugin contribution counted from the accepted steps of a trace. */
 export function contributionsOf(trace: Trace): PluginContribution[] {
   const byId = new Map<string, PluginContribution>();
@@ -62,8 +55,8 @@ export function summarizeTrace(trace: Trace) {
     status: trace.status,
     code: trace.termination?.code ?? '',
     steps: trace.steps.length,
-    initialKnown: trace.initialBoard ? knownIn(trace.initialBoard) : 0,
-    known: finalRows ? knownIn(finalRows) : 0,
+    initialKnown: trace.initialBoard ? countKnown(trace.initialBoard) : 0,
+    known: finalRows ? countKnown(finalRows) : 0,
     total,
     contributions: contributionsOf(trace),
     finalRows,

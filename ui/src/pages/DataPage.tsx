@@ -46,13 +46,10 @@ export function DataPage() {
     try {
       const written = await applyImport(db, plan, overwrite);
       // Add imported plugins to the lineup (disabled): imported code is not compiled or run until the person chooses to.
-      // The backup's lineup order and versions are kept for plugins not already in the lineup.
+      // The backup's lineup order and versions are kept for plugins not already in the lineup. Stored versions are
+      // never replaced by an import, so the current lineup and policy selections stay valid as they are.
       const versions = plan.backup.pluginVersions;
-      const replaced = new Set(overwrite ? plan.conflicts.filter(c => c.store === 'pluginVersions').map(c => c.key) : []);
-      const lineup = settings.lineup.filter(e => {
-        const version = versions.find(v => v.key === e.pluginId + '@' + e.version);
-        return !version || !replaced.has(version.key) || (version.role ?? 'deduction') === 'deduction';
-      }).map(e => replaced.has(e.pluginId + '@' + e.version) ? { ...e, enabled: false } : e);
+      const lineup = [...settings.lineup];
       const backupLineup = plan.backup.settings?.lineup ?? [];
       const ordered = [...plan.backup.plugins].sort((a, b) => {
         const rank = (id: string) => { const i = backupLineup.findIndex(e => e.pluginId === id); return i < 0 ? Infinity : i; };
@@ -68,10 +65,7 @@ export function DataPage() {
       const imported = withSettings && plan.backup.settings
         ? { limits: { ...settings.limits, ...plan.backup.settings.limits }, watchdogMs: plan.backup.settings.watchdogMs ?? settings.watchdogMs, cellSize: plan.backup.settings.cellSize ?? settings.cellSize }
         : {};
-      const next = await updateSettings({ lineup, ...imported,
-        completion: settings.completion && replaced.has(settings.completion) ? null : settings.completion,
-        strategy: settings.strategy && replaced.has(settings.strategy) ? null : settings.strategy,
-      });
+      const next = await updateSettings({ lineup, ...imported });
       setLimits(next.limits);
       setWatchdogMs(next.watchdogMs);
       setCellSize(next.cellSize);
@@ -136,6 +130,8 @@ export function DataPage() {
               <h3>取り込みの確認</h3>
               <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・版 {plan.counts.pluginVersions}・実行記録 {plan.counts.runs}・実験 {plan.counts.experiments} 件（{plan.backup.exportedAt} に書き出し）</p>
               {plan.conflicts.length > 0 ? <p className="warn">既存と ID が重なるものが {plan.conflicts.length} 件あります（例: {plan.conflicts.slice(0, 3).map(c => c.key).join('、')}）。</p> : <p>既存のデータとの重複はありません。</p>}
+              {plan.identicalVersions.length > 0 && <p>同じ内容の版 {plan.identicalVersions.length} 件は登録済みのため書き込みません。</p>}
+              {plan.divergentVersions.length > 0 && <p className="warn" data-testid="divergent-versions">同じ版番号で内容の異なる版が {plan.divergentVersions.length} 件あります（例: {plan.divergentVersions.slice(0, 3).join('、')}）。版は不変のため、上書きを選んでも既存の版を残します。</p>}
               {plan.backup.settings && <label className="check"><input type="checkbox" checked={withSettings} onChange={e => setWithSettings(e.target.checked)} /> 実行の制限・表示設定も取り込む</label>}
               <div className="toolbar">
                 <button className="primary" onClick={() => confirmImport(false)}>{plan.conflicts.length ? '重複は既存を残して取り込む' : '取り込む'}</button>

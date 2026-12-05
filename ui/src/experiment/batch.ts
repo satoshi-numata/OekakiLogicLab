@@ -5,8 +5,9 @@
 import type { Database } from '../db';
 import { DotnetWorker, ExecutionClient, WatchdogError, WorkerStoppedError } from '../dotnet';
 import { now, sha256 } from '../model';
+import { hostTermination, isTerminal as terminal } from '../trace';
 import type {
-  ExperimentDefinition, ExperimentPuzzle, ExperimentRecord, ExperimentRun, PluginRef, PluginStatistics, RunStatus, Termination, Trace,
+  ExperimentDefinition, ExperimentPuzzle, ExperimentRecord, ExperimentRun, PluginRef, PluginStatistics, Trace,
 } from '../types';
 import { canonicalJson, runKey, summarizeTrace } from './analysis';
 
@@ -25,12 +26,6 @@ export interface BatchState {
 }
 
 export interface ExecutedRun { trace: Trace; statistics: PluginStatistics[]; computeMs: number | null }
-
-const terminal = (status: RunStatus) => status !== 'RUNNING';
-
-function localTermination(status: RunStatus, code: string, message: string): Termination {
-  return { status, code, message, pluginId: null, deductionIndex: null, exceptionType: null, cell: null, lines: [], puzzleIssues: [] };
-}
 
 /** Every pinned version a condition runs with: its deductions, then the experiment's completion and strategy. */
 export function pinnedPlugins(definition: ExperimentDefinition, deductions: PluginRef[]): PluginRef[] {
@@ -113,7 +108,7 @@ export class BatchRunner {
       }
     } catch (error) {
       if (error instanceof WatchdogError) {
-        trace = { ...trace, status: 'TIMEOUT', termination: localTermination('TIMEOUT', 'timeout.watchdog', error.message) };
+        trace = { ...trace, status: 'TIMEOUT', termination: hostTermination('TIMEOUT', 'timeout.watchdog', error.message) };
         computeMs = null;
       } else throw error;
     }

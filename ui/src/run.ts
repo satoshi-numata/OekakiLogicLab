@@ -3,8 +3,9 @@
 // complete record. Plugin versions are resolved once at start and pinned for the whole run.
 import type { Database } from './db';
 import { ExecutionError, WatchdogError, WorkerStoppedError, type ExecutionClient, type TryResult } from './dotnet';
-import { boardAt, initialRows, newId, now, puzzleBody } from './model';
-import type { PluginRef, PluginStatistics, PuzzleRecord, RunRecord, RunStatus, Settings, Termination, Trace } from './types';
+import { initialRows, newId, now, puzzleBody } from './model';
+import { boardAt, hostTermination, isTerminal as terminal } from './trace';
+import type { PluginRef, PluginStatistics, PuzzleRecord, RunRecord, Settings, Trace } from './types';
 
 export type Phase = 'idle' | 'starting' | 'ready' | 'running' | 'paused' | 'done';
 
@@ -26,12 +27,6 @@ const CHUNK_STEPS = 50;
 const CHUNK_BUDGET_MS = 100;
 const STOP_GRACE_MS = 600;
 
-const terminal = (status: RunStatus | undefined) => status !== undefined && status !== 'RUNNING';
-
-function localTermination(status: RunStatus, code: string, message: string): Termination {
-  return { status, code, message, pluginId: null, deductionIndex: null, exceptionType: null, cell: null, lines: [], puzzleIssues: [] };
-}
-
 export class RunController {
   state: RunState = {
     puzzle: null, startRows: null, phase: 'idle', busy: false, trace: null, statistics: [], computeMs: null,
@@ -40,6 +35,8 @@ export class RunController {
   private listeners = new Set<() => void>();
   private pauseRequested = false;
   private stopRequested = false;
+  /** Increments whenever a session is started, so a delayed action can tell that its run is gone. */
+  private session = 0;
 
   constructor(private readonly db: Database, private readonly exec: ExecutionClient, private readonly settings: () => Settings) {}
 
@@ -119,6 +116,7 @@ export class RunController {
         plugins: refs,
         limits: this.settings().limits,
       }, this.watchdog());
+      this.session++;
       this.set({ trace, phase: 'ready', busy: false, savedRunId: null, statistics: [], computeMs: 0 });
       return true;
     } catch (error) {
@@ -152,15 +150,19 @@ export class RunController {
     }
   }
 
-  private handleFailure(error: unknown) {
+  /** `tried` names the plugin of a Try preview: the run's own plugins were not running when the Worker was lost. */
+  private handleFailure(error: unknown, tried: string | null = null) {
     const trace = this.state.trace;
     if (trace && !terminal(trace.status)) {
       if (error instanceof WatchdogError) {
-        this.set({ trace: { ...trace, status: 'TIMEOUT', termination: localTermination('TIMEOUT', 'timeout.watchdog', error.message) } });
+        const termination = tried
+          ? hostTermination('TIMEOUT', 'timeout.watchdog.try', `${tried} の試行中に${error.message}`, tried)
+          : hostTermination('TIMEOUT', 'timeout.watchdog', error.message);
+        this.set({ trace: { ...trace, status: 'TIMEOUT', termination } });
         return;
       }
       if (error instanceof WorkerStoppedError) {
-        this.set({ trace: { ...trace, status: 'CANCELLED', termination: localTermination('CANCELLED', 'cancelled.terminated', '停止操作により実行 Worker を終了しました。') } });
+        this.set({ trace: { ...trace, status: 'CANCELLED', termination: hostTermination('CANCELLED', 'cancelled.terminated', '停止操作により実行 Worker を終了しました。', tried) } });
         return;
       }
     }
@@ -198,8 +200,10 @@ export class RunController {
       // period, it is terminated and the run is recorded as CANCELLED here.
       this.stopRequested = true;
       const generation = this.exec.worker.generation;
+      const session = this.session;
       setTimeout(() => {
-        if (this.active && this.exec.worker.busy && this.exec.worker.generation === generation) {
+        // Only the run that was stopped: a run started after it (same Worker generation) is left alone.
+        if (this.session === session && this.active && this.exec.worker.busy && this.exec.worker.generation === generation) {
           this.exec.worker.restart(new WorkerStoppedError());
         }
       }, STOP_GRACE_MS);
@@ -229,7 +233,7 @@ export class RunController {
       this.set({ preview: { ...result, pluginId } });
     } catch (error) {
       // A stuck Try terminates the Worker; the run itself did not advance, but its session is gone.
-      if (error instanceof WatchdogError || error instanceof WorkerStoppedError) this.handleFailure(error);
+      if (error instanceof WatchdogError || error instanceof WorkerStoppedError) this.handleFailure(error, pluginId);
       else this.set({ error: error instanceof Error ? error.message : String(error) });
     } finally {
       const status = this.state.trace?.status;

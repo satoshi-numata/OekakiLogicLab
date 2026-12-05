@@ -1,5 +1,9 @@
 // Pure helpers for the page. None of these deduce cells: they parse input, apply recorded steps and format text.
-import type { Assignment, Cell, CellState, LineRef, PuzzleBody, PuzzleRecord, RunStatus, StepEvent, Trace } from './types';
+import { applyAssignments, emptyRows, symbolOf } from './trace';
+import type { Assignment, Cell, CellState, LineRef, PuzzleBody, PuzzleRecord, RunStatus, StepEvent } from './types';
+
+// Replaying recorded steps lives in trace.ts (shared with the experiment modules and Node tests).
+export { applyAssignments, boardAt, countKnown, emptyRows, symbolOf } from './trace';
 
 export const statusLabels: Record<RunStatus, string> = {
   RUNNING: '実行中',
@@ -80,34 +84,15 @@ export function cluesFromPicture(rows: boolean[][]): { rowClues: number[][]; col
 
 // ---- Boards ---------------------------------------------------------------------------------
 
-export const symbolOf = (state: CellState) => (state === 'filled' ? '#' : state === 'empty' ? 'x' : '.');
 export const stateOf = (symbol: string): CellState => (symbol === '#' ? 'filled' : symbol === 'x' ? 'empty' : 'unknown');
-
-export function emptyRows(width: number, height: number): string[] {
-  return Array.from({ length: height }, () => '.'.repeat(width));
-}
 
 export function initialRows(puzzle: PuzzleBody): string[] {
   return applyAssignments(emptyRows(puzzle.width, puzzle.height), puzzle.initialCells);
 }
 
-export function applyAssignments(rows: string[], assignments: Assignment[]): string[] {
-  const grid = rows.map(r => r.split(''));
-  for (const a of assignments) grid[a.y][a.x] = symbolOf(a.state);
-  return grid.map(r => r.join(''));
-}
-
 export function setCell(rows: string[], cell: Cell, state: CellState): string[] {
   return rows.map((row, y) => (y === cell.y ? row.slice(0, cell.x) + symbolOf(state) + row.slice(cell.x + 1) : row));
 }
-
-/** Board after the first `revision` recorded steps. Replays the record only; no plugin runs. */
-export function boardAt(trace: Trace, revision: number): string[] {
-  const start = trace.initialBoard ?? emptyRows(trace.puzzle.width, trace.puzzle.height);
-  return applyAssignments(start, trace.steps.slice(0, revision).flatMap(s => s.assignments));
-}
-
-export const countKnown = (rows: string[]) => rows.reduce((n, r) => n + [...r].filter(c => c !== '.').length, 0);
 
 export const cellKey = (c: Cell) => `${c.x},${c.y}`;
 

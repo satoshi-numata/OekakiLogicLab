@@ -185,7 +185,7 @@ public sealed class ReasoningSession
         Options,
         Status,
         Termination,
-        steps.ToArray()) { Strategy = strategy.Algorithm is BasicStrategy ? EngineInfo.Strategy : "plugin-selected-v1" };
+        steps.ToArray()) { Strategy = strategy.Algorithm is BasicStrategy ? EngineInfo.Strategy : EngineInfo.PluginSelectedStrategy };
 
     private Attempt Evaluate(PluginBinding plugin, PluginStatistics stats, Board board, CancellationToken cancellationToken, bool countForRun)
     {
@@ -333,7 +333,8 @@ public sealed class ReasoningSession
         value = default!;
         if (user.IsCancellationRequested)
         {
-            Finish(Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", binding));
+            // The policy was never entered, so the stop is not attributed to it.
+            Finish(new Termination(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。"));
             return false;
         }
         var started = time.GetTimestamp();

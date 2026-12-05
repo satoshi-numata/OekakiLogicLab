@@ -151,15 +151,11 @@ public static class Interchange
         RequireSchema(root);
         var puzzle = ReadPuzzle(Property(root, "puzzle"));
         var plugins = Array(Property(root, "plugins"), "plugins").Select(p => new PluginRef(
-            RequiredString(p, "pluginId"), RequiredString(p, "version"), OptionalString(p, "artifactHash")) { Role = OptionalString(p, "role") ?? "deduction" }).ToArray();
-        var limits = Property(root, "limits");
-        var options = new EngineOptions
-        {
-            MaxSteps = OptionalInt(limits, "maxSteps"),
-            MaxDeductionsPerCall = RequiredInt(limits, "maxDeductionsPerCall"),
-            PerCallTimeLimit = OptionalDouble(limits, "perCallMs") is { } call ? TimeSpan.FromMilliseconds(call) : null,
-            RunTimeLimit = OptionalDouble(limits, "runMs") is { } run ? TimeSpan.FromMilliseconds(run) : null,
-        };
+            RequiredString(p, "pluginId"), RequiredString(p, "version"), OptionalString(p, "artifactHash")) { Role = ParseRole(OptionalString(p, "role")) }).ToArray();
+        var byId = new Dictionary<string, PluginRef>(StringComparer.Ordinal);
+        foreach (var plugin in plugins)
+            if (!byId.TryAdd(plugin.PluginId, plugin)) throw Error($"plugins に {plugin.PluginId} が複数回あります。");
+        var options = ReadLimits(Property(root, "limits"), strict: true);
         Board? initial = null;
         if (Property(root, "initialBoard") is { ValueKind: not JsonValueKind.Null } rows)
         {
@@ -172,7 +168,6 @@ public static class Interchange
                 throw Error("initialBoard を読めません: " + ex.Message, ex);
             }
         }
-        var byId = plugins.ToDictionary(p => p.PluginId, StringComparer.Ordinal);
         var steps = Array(Property(root, "steps"), "steps").Select(s => ReadStep(s, byId)).ToArray();
         var trace = new RunTrace(
             puzzle, initial, plugins, options,
@@ -227,6 +222,14 @@ public static class Interchange
         }
     }
 
+    /// <summary>
+    /// 実行の制限 JSON（実行記録の <c>limits</c> と同じ形）を読む。欄がなければ <see cref="EngineOptions.Default"/> の値。
+    /// 時間は有限で <see cref="TimeSpan"/> に収まるミリ秒でなければ <see cref="InterchangeFormatException"/>。
+    /// 値の範囲（負の上限など）は検査しない。実行開始時に <see cref="ReasoningSession"/> が入力異常として記録する。
+    /// </summary>
+    public static EngineOptions ParseLimits(string? json) =>
+        json is null || json.Trim() is "" or "null" ? EngineOptions.Default : Read(json, root => ReadLimits(root, strict: false));
+
     // ---- Names ----------------------------------------------------------------------------
 
     /// <summary>状態の JSON 名（例: <c>INVALID_DEDUCTION</c>）。</summary>
@@ -267,6 +270,13 @@ public static class Interchange
         "empty" => CellState.Empty,
         "unknown" => CellState.Unknown,
         _ => throw Error($"未知の state: {name}"),
+    };
+
+    private static string ParseRole(string? role) => role switch
+    {
+        null or "deduction" => "deduction",
+        "completion" or "strategy" => role,
+        _ => throw Error($"未知のプラグインの役割: {role}"),
     };
 
     private static string AxisName(Axis axis) => axis switch
@@ -457,7 +467,9 @@ public static class Interchange
     {
         var id = RequiredString(element, "pluginId");
         var version = RequiredString(element, "pluginVersion");
-        var plugin = plugins.TryGetValue(id, out var known) && known.Version == version ? known : new PluginRef(id, version);
+        // A step can only come from a deduction the run declared, in the declared version.
+        if (!plugins.TryGetValue(id, out var plugin) || plugin.Version != version || plugin.Role != "deduction")
+            throw Error($"手 {RequiredInt(element, "stepIndex")} の {id} v{version} は記録の Deduction にありません。");
         var number = RequiredInt(element, "stepIndex");
         if (RequiredInt(element, "beforeRevision") != number - 1 || RequiredInt(element, "afterRevision") != number)
             throw Error($"手番 {number} のリビジョンが手番と一致しません。");
@@ -471,6 +483,28 @@ public static class Interchange
                 Array(Property(evidence, "cells"), "cells").Select(ReadCell).ToArray(),
                 Array(Property(evidence, "lines"), "lines").Select(ReadLine).ToArray(),
                 RequiredString(evidence, "explanation")));
+    }
+
+    private static EngineOptions ReadLimits(JsonElement limits, bool strict)
+    {
+        if (limits.ValueKind != JsonValueKind.Object) throw Error("limits はオブジェクトです。");
+        return new EngineOptions
+        {
+            MaxSteps = OptionalInt(limits, "maxSteps"),
+            MaxDeductionsPerCall = strict || limits.TryGetProperty("maxDeductionsPerCall", out var max) && max.ValueKind != JsonValueKind.Null
+                ? RequiredInt(limits, "maxDeductionsPerCall")
+                : EngineOptions.Default.MaxDeductionsPerCall,
+            PerCallTimeLimit = Milliseconds(limits, "perCallMs"),
+            RunTimeLimit = Milliseconds(limits, "runMs"),
+        };
+    }
+
+    private static TimeSpan? Milliseconds(JsonElement element, string name)
+    {
+        if (OptionalDouble(element, name) is not { } ms) return null;
+        if (!double.IsFinite(ms) || Math.Abs(ms) >= TimeSpan.MaxValue.TotalMilliseconds)
+            throw Error($"{name} は TimeSpan で表せるミリ秒です: {ms}");
+        return TimeSpan.FromMilliseconds(ms);
     }
 
     private static Termination ReadTermination(JsonElement element) =>

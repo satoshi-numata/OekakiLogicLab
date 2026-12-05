@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>第5段階　全体監査とリファクタリング | Oekaki Logic Lab</title>
+<style>
+:root{font:16px/1.75 system-ui,sans-serif;color:#203434;background:#f3f6f5}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;background:white;padding:clamp(20px,5vw,60px)}header{border-top:6px solid #177662}h1,h2,h3{line-height:1.4}h1{font-size:clamp(1.6rem,4vw,2.5rem)}h2{margin-top:2.2rem;border-bottom:1px solid #b7d4ca}a{color:#12654d}code,pre{font-family:ui-monospace,monospace;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{padding:.6rem;vertical-align:top;text-align:left;border-bottom:1px solid #d8e5df}th{background:#f0f6f3}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}details{padding:.6rem 1rem;background:#f1f7f4}summary{cursor:pointer}small{color:#486058}@media print{main{max-width:none;padding:0}h2{break-after:avoid}}
+</style></head><body><main>
+<header><p>Oekaki Logic Lab · 2026年12月5日</p>
+<h1>第5段階　全体監査とリファクタリング</h1>
+<p>第0〜4段階のコード（Contracts・PluginContracts・Engine・Runtime・Validator・CLI・画面）を読み通し、設計上の問題を 11 件抽出して修正した。各修正には修正前のコードで失敗する回帰テストを付けた。重複していた処理（制限値の読み取り、履歴の再生、実行方式名、ハッシュ表記、ホスト側の終了理由）は 1 か所にまとめた。公開 API（<code>OekakiLogic.Api</code>・<code>OekakiLogic.PluginContracts</code>）、プラグインのコンパイル参照、Engine の版（0.2.0）、IndexedDB のスキーマ（v4）は変えていない。<code>plugins/human/</code> には触れていない。</p>
+</header>
+
+<h2>今後の方針（優先度）</h2>
+<ul>
+<li><b>プラグインの開発ページ（スタジオ）がこのアプリの主画面である。</b>人間が推論を発案・実装・試す場所なので、ここをもっと分かりやすく拡充することを最優先にする（書き始めの手引き、役割ごとの雛形、エラーと診断の説明、試行・実行への導線など）。</li>
+<li><b>プラグイン API のドキュメントを、スタジオから分かりやすく参照できるようにする。</b><code>IReadOnlyBoard</code>・<code>IReadOnlyLine</code>・<code>Deduction</code>・<code>Evidence</code>・3 つの役割の基底クラスなど、プラグインが使える公開型の説明と使用例を、エディタを離れずに引けるようにする。</li>
+</ul>
+<p>この方針は <a href="../AGENTS.md">AGENTS.md</a> にも記載した。</p>
+
+<h2>監査の範囲と方法</h2>
+<p>依存方向・公開 API・記録形式・再現性（版の固定とハッシュ）・異常の区別（例外・矛盾・時間切れ・制限・未検証）という、これまでの段階で約束した性質を基準に、各層の入口（JSON の読み込み、Worker の境界、IndexedDB への書き込み、取り込み）を重点的に読んだ。基準に反するもの、同じ規則が複数箇所に書かれて食い違いうるものを「設計上の問題」とした。</p>
+
+<h2>見つけた問題と修正</h2>
+<table><thead><tr><th>#</th><th>場所</th><th>問題</th><th>修正</th><th>回帰テスト</th></tr></thead><tbody>
+<tr><td>1</td><td>Engine <code>Interchange.ParseTrace</code></td><td><code>plugins</code> に同じ ID があると <code>ArgumentException</code>、時間制限が大きすぎると <code>OverflowException</code> が漏れ、形式エラーとして扱われなかった。</td><td>どちらも <code>InterchangeFormatException</code> にした。未知の役割名も拒否する。</td><td>Engine.Tests <code>AuditRegressionTests</code></td></tr>
+<tr><td>2</td><td>Engine <code>Interchange.ParseTrace</code></td><td>記録に宣言のないプラグイン・別の版・完成判定や戦略の手を、黙って新しい参照を作って受け入れていた。エンジンが作り得ない記録が検証や集計に入りうる。</td><td>各手は宣言された Deduction の同じ版からだけ来ることを確認する。</td><td>同上</td></tr>
+<tr><td>3</td><td>Engine <code>Replay</code></td><td>1 手の中の同じマスの重複、新規と既知の両方に同じマスがある記録を再生できてしまった（<code>DeductionChecker</code> は重複を拒否するので、エンジンの記録ではない）。</td><td>再生時に重複を <code>ReplayException</code> にする。</td><td>同上</td></tr>
+<tr><td>4</td><td>Runtime・CLI・Engine</td><td>実行の制限値の読み取りが 3 か所（実行 Worker、CLI の experiment、記録の読み込み）に別々に書かれ、検証が食い違っていた（非整数・巨大値で例外の種類や扱いが違う）。</td><td><code>Interchange.ParseLimits</code> に一本化。範囲（負の上限など）は従来どおりセッションが INVALID_INPUT として記録する。</td><td>同上</td></tr>
+<tr><td>5</td><td>Engine <code>ReasoningSession</code></td><td>独自の完成判定・戦略を呼ぶ前に停止した場合も、中断がそのプラグインの ID 付きで記録されていた。</td><td>呼び出す前の停止はプラグインに帰属させない。</td><td>同上</td></tr>
+<tr><td>6</td><td>Engine・CLI</td><td>実行方式名 <code>plugin-selected-v1</code> が Engine と CLI に文字列で重複していた。</td><td><code>EngineInfo.PluginSelectedStrategy</code> と <code>EngineInfo.StrategyFor</code> に集約。</td><td>同上</td></tr>
+<tr><td>7</td><td>Runtime <code>ExecutionService.Load</code></td><td>画面が渡すハッシュを確かめずに成果物をキャッシュしていた。記録の <code>artifactHash</code> が実際に動いたコードを指す保証が Worker 側になかった。キャッシュ済みのハッシュでは実装クラス名も確認していなかった。</td><td>Worker 内で SHA-256 を計算して照合し、不一致は <code>artifact.hash</code>。キャッシュ時もクラス名を照合。ハッシュ表記は <code>ArtifactHash.Compute</code> に集約（CLI も使用）。</td><td>Engine.Tests（表記）、<code>tests/audit-browser.js</code>（Worker）</td></tr>
+<tr><td>8</td><td>画面 スタジオ</td><td>新しい版の番号をプラグイン記録の <code>latestVersion</code> だけから決めていた。取り込みで版だけが増えた後にコンパイルすると、既存の版を同じ鍵で<b>上書き</b>しうる（実行・実験が指す版の中身が変わる）。</td><td>保存済みの全版の番号と比べて次の番号を決め、版は「既存なら失敗する追加」で書く。</td><td><code>tests/audit-regression.test.mjs</code>、<code>tests/audit-browser.js</code></td></tr>
+<tr><td>9</td><td>画面 データ（取り込み）</td><td>「重複を上書き」で、同じ版番号の内容が異なる版を置き換えていた。鍵（<code>pluginId@version</code>）と中身の不一致、バックアップ内の ID の重複も受け入れていた。</td><td>版は不変として扱い、同一内容は書かず、内容が異なる版はどちらを選んでも残す（画面で件数と例を示す）。鍵の不一致・重複は読み込み時に拒否。</td><td>同上</td></tr>
+<tr><td>10</td><td>画面 実行制御</td><td>停止の猶予タイマー（600 ms）が、その間に始めた次の実行の Worker を終了しうる競合があった。</td><td>実行ごとの番号で、止めた実行のときだけ Worker を終了する。</td><td><code>tests/audit-regression.test.mjs</code></td></tr>
+<tr><td>11</td><td>画面 実行制御</td><td>「試す」の応答がなく Worker を再起動したとき、実行の手の時間切れと同じコードで記録していた。</td><td><code>timeout.watchdog.try</code> と試したプラグイン ID で記録する。</td><td>同上</td></tr>
+</tbody></table>
+
+<h2>共通化したもの</h2>
+<ul>
+<li><code>ui/src/trace.ts</code>: 履歴の再生（<code>boardAt</code>・<code>finalRowsOf</code>・<code>countKnown</code>）と、画面が記録する終了理由（<code>hostTermination</code>・<code>isTerminal</code>）。推論画面・記録・実験の統計が同じ再生を使う。従来は統計側に独自の再生があった。</li>
+<li><code>ui/src/versions.ts</code>: 版の番号付けと取り込み計画（純粋関数）。<code>db.ts</code> は IndexedDB の読み書きだけを担う。</li>
+<li><code>Interchange.ParseLimits</code>、<code>EngineInfo.StrategyFor</code>、<code>ArtifactHash.Compute</code>（Engine）。</li>
+<li><code>tsconfig.json</code> に <code>allowImportingTsExtensions</code> を加え、Node が直接読むモジュール（<code>analysis.ts</code> → <code>trace.ts</code>）だけ拡張子付きで import する。</li>
+</ul>
+
+<h2>テスト結果</h2>
+<p>macOS のローカル環境で .NET SDK 10.0.300、Node.js 26.12.1、Google Chrome を使用した。追加した回帰テストのうち画面側の 2 件（停止の競合、試行の時間切れ）は、修正前の <code>run.ts</code> に戻すと失敗し、修正後に合格することを確かめた。</p>
+<table><thead><tr><th>試験</th><th>確認結果</th></tr></thead><tbody>
+<tr><td>Engine・Contracts（xUnit）</td><td>126 件に合格（既存 105 件＋回帰 21 件）。</td></tr>
+<tr><td>検証器（xUnit）</td><td>11 件に合格。</td></tr>
+<tr><td>Node 単体</td><td><code>experiment-analysis.test.mjs</code> 8 件、<code>audit-regression.test.mjs</code> 8 件に合格。実行制御は esbuild で束ねて読み込む（Node 26 の型除去は引数プロパティを扱えないため）。</td></tr>
+<tr><td>Chrome</td><td><code>audit-browser.js</code> 6 項目（ハッシュ照合、取り込みで版を残す、次の版番号）と、既存の <code>browser.js</code> 31 項目、<code>validator-browser.js</code>、<code>plugin-roles-browser.js</code>、<code>experiment-browser.js</code> に合格。</td></tr>
+<tr><td>CLI 一致</td><td><code>cli-parity.mjs</code>（通常・3 役割）、<code>experiment-parity.mjs</code> に合格。保存済みの履歴は修正後の読み込みでもそのまま再実行・一致した。</td></tr>
+<tr><td>その他</td><td><code>npm run check</code>（型検査）、<code>npm run build</code>（固定依存）、<code>git diff --check</code>。</td></tr>
+</tbody></table>
+
+<h2>仕様からの変更</h2>
+<ul>
+<li>取り込みの「重複を上書き」は、問題・プラグイン記録・実行記録・実験だけを上書きする。版は上書きしない（同じ鍵で中身の異なる版は既存を残す）。</li>
+<li>実行記録 JSON の読み込みが厳しくなった（宣言のない手・重複マス・ID の重複・表せない時間・未知の役割を拒否）。エンジンが書いた記録と既存の試験データはすべて読める。</li>
+<li>新しい終了コード <code>timeout.watchdog.try</code> と、成果物の読み込みエラー <code>artifact.hash</code> を追加した。呼び出し前の停止による CANCELLED は <code>pluginId</code> を持たない。</li>
+<li>Engine に公開の補助（<code>ParseLimits</code>・<code>StrategyFor</code>・<code>PluginSelectedStrategy</code>・<code>ArtifactHash</code>）を追加した。プラグインからは参照できない層で、公開 API は不変。</li>
+</ul>
+
+<h2>見送った点と未解決点</h2>
+<ul>
+<li>一括実験で、プラグインのコンストラクタが戻らないと（実行開始時の監視時間切れ）、その組は記録されず実験が一時停止する。再開すると同じ組で再び止まる。履歴の見出しは .NET 側でしか作れないため、画面で TIMEOUT の記録を作り出すことはせず、未実行のまま残す（推定で埋めない）。</li>
+<li>CSV のセルが <code>=</code> などで始まる場合の表計算ソフトの数式解釈は対策していない（R・pandas での利用を優先し、値を変えない）。</li>
+<li>プラグインを削除して同じ ID で作り直すと v1 から番号を振り直す。古い実行は成果物ハッシュで版を指すため、CLI の再実行はハッシュ不一致で安全に失敗する。</li>
+<li>CLI の参照 DLL はプロジェクト直下の <code>dist/wwwroot/refs</code> から読む（見つからないときの説明を追加した）。</li>
+<li>役割の判定ができない（入力異常の）プラグインは、記録上 Deduction として読み戻される。</li>
+</ul>
+
+<h2>次の作業</h2>
+<ol>
+<li><b>スタジオ（プラグインの開発ページ）の拡充</b>: 主画面として、初めての人でも推論を書いて試せる構成にする。</li>
+<li><b>プラグイン API ドキュメントの参照性</b>: 公開型の説明と使用例をスタジオから引けるようにする（エディタの補完・ホバーとの連携を含む）。</li>
+<li>AI 由来のルールを別集合として加え、Human-only・AI-only・Human＋AI を比べる寄与分析（A16）。人間のベースラインの固定後に行う。</li>
+</ol>
+
+<p><a href="../README.md">再現コマンド（README）</a> · <a href="phase-4-report.html">第4段階報告書</a> · <a href="nonogram_reasoning_lab_project_spec.html">企画・技術設計書</a></p>
+</main></body></html>

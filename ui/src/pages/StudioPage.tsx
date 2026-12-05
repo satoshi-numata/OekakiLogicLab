@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, Field, useApp, useData, useWorker } from '../app';
 import { decodeBase64, type Marker } from '../dotnet';
 import { download, fileSafe, formatTime, now, sha256, shortHash } from '../model';
+import { nextVersion } from '../versions';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
 import { COMPILER, PLUGIN_API_VERSION, masteryLevels, roleLabels, type PluginRole, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
@@ -166,7 +167,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       setCompileState({ kind: 'ok', message: `ソースは v${latest.version} と同じです。新しい版は作りません。` });
       return;
     }
-    const version = String((selected.latestVersion ?? 0) + 1);
+    // Number from what is stored now: an import may have added versions without raising the plugin's counter.
+    const version = nextVersion((await db.get('plugins', selected.id))?.latestVersion ?? selected.latestVersion, await db.versionsOf(selected.id));
     setCompileState({ kind: 'busy', message: `v${version} をコンパイル中…` });
     try {
       const result = await compiler.build(source, assemblyName(selected.id, version));
@@ -194,8 +196,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       const lineup = settings.lineup.some(e => e.pluginId === selected.id)
         ? settings.lineup.map(e => (e.pluginId === selected.id ? { ...e, version } : e))
         : [...settings.lineup, { pluginId: selected.id, version, enabled: true }];
-      await db.batch(put => {
-        put('pluginVersions', record);
+      await db.batch((put, _remove, add) => {
+        add('pluginVersions', record); // versions are immutable: never overwrite an existing key
         put('artifacts', { hash: artifactHash, image, entryType: result.entryType });
         put('plugins', { ...plugin, draft: source, draftUpdatedAt: now(), latestVersion: Number(version) });
       });

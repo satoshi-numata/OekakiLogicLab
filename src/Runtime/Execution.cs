@@ -19,19 +19,23 @@ public static partial class ExecutionService
     private static readonly Dictionary<string, Type> Artifacts = new(StringComparer.Ordinal);
     private static ReasoningSession? session;
 
-    /// <summary>Loads an artifact once per hash. Loading does not run plugin code; instantiation happens per run.</summary>
+    /// <summary>
+    /// Loads an artifact once per hash. The hash is recomputed from the image here, so a run's recorded
+    /// artifactHash always names the code that ran. Loading does not run plugin code; instantiation happens per run.
+    /// </summary>
     [JSExport]
     public static string Load(byte[] image, string artifactHash, string entryType)
     {
         try
         {
-            if (!Artifacts.ContainsKey(artifactHash))
-            {
-                var type = Assembly.Load(image).GetType(entryType, throwOnError: false);
-                if (type is null || PluginRoles.Of(type) is null || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
-                    return Error("artifact.contract", $"{entryType} は引数なしで生成できる 単一役割のプラグインではありません。");
-                Artifacts[artifactHash] = type;
-            }
+            if (ArtifactHash.Compute(image) != artifactHash)
+                return Error("artifact.hash", "成果物の内容が指定されたハッシュと一致しません。");
+            if (Artifacts.TryGetValue(artifactHash, out var loaded))
+                return loaded.FullName == entryType ? Ok(new JsonObject()) : Error("artifact.contract", $"{artifactHash} の実装クラスは {loaded.FullName} です。");
+            var type = Assembly.Load(image).GetType(entryType, throwOnError: false);
+            if (type is null || PluginRoles.Of(type) is null || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
+                return Error("artifact.contract", $"{entryType} は引数なしで生成できる 単一役割のプラグインではありません。");
+            Artifacts[artifactHash] = type;
             return Ok(new JsonObject());
         }
         catch (Exception ex) when (ex is BadImageFormatException or FileLoadException)
@@ -76,14 +80,7 @@ public static partial class ExecutionService
                 }
                 bindings.Add(new PluginBinding(id, (string)node["version"]!, algorithm) { ArtifactHash = hash });
             }
-            var limits = config["limits"]?.AsObject();
-            var options = new EngineOptions
-            {
-                MaxSteps = (int?)limits?["maxSteps"],
-                MaxDeductionsPerCall = (int?)limits?["maxDeductionsPerCall"] ?? EngineOptions.Default.MaxDeductionsPerCall,
-                PerCallTimeLimit = (double?)limits?["perCallMs"] is { } call ? TimeSpan.FromMilliseconds(call) : null,
-                RunTimeLimit = (double?)limits?["runMs"] is { } run ? TimeSpan.FromMilliseconds(run) : null,
-            };
+            var options = Interchange.ParseLimits(config["limits"]?.ToJsonString());
             var rows = config["startBoard"] is JsonArray array ? array.Select(r => (string)r!).ToArray() : null;
             session = rows is null || !puzzle.IsValid
                 ? new ReasoningSession(puzzle, bindings, options)

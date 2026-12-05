@@ -28,14 +28,8 @@ internal static class Experiment
         var types = distinct.Length == 0 ? [] : await TrustedVersions.Types(distinct, backup);
         Type TypeOf(PluginRef p) => types.Single(t => t.Plugin == p).Type;
 
-        var limits = definition["limits"]!.AsObject();
-        var options = new EngineOptions
-        {
-            MaxSteps = (int?)limits["maxSteps"],
-            MaxDeductionsPerCall = (int?)limits["maxDeductionsPerCall"] ?? EngineOptions.Default.MaxDeductionsPerCall,
-            PerCallTimeLimit = (double?)limits["perCallMs"] is { } call ? TimeSpan.FromMilliseconds(call) : null,
-            RunTimeLimit = (double?)limits["runMs"] is { } run ? TimeSpan.FromMilliseconds(run) : null,
-        };
+        // Same reader as the browser's execution Worker, so both apply identical limits.
+        var options = Interchange.ParseLimits(definition["limits"]?.ToJsonString());
         var puzzles = definition["puzzles"]!.AsArray().Select(p =>
         {
             var body = p!["body"]!.DeepClone().AsObject();
