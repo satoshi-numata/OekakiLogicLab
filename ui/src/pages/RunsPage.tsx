@@ -4,6 +4,7 @@ import { BoardView } from '../components/BoardView';
 import { HistoryList, StatisticsTable, StepDetail, TerminationView, stepHighlights } from '../components/TraceView';
 import { boardAt, countKnown, download, fileSafe, formatTime, statusLabels } from '../model';
 import { ValidationPanel } from '../components/ValidationPanel';
+import { ReasoningInsight } from '../components/ReasoningInsight';
 import type { RunRecord } from '../types';
 
 /** Saved runs. Replay applies the recorded steps to the recorded start board; no plugin is loaded or run. */
@@ -61,7 +62,7 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
           {shown.map(r => (
             <button key={r.id} aria-current={selected?.id === r.id ? 'true' : undefined} onClick={() => setSelectedId(r.id)}>
               <strong>{r.puzzleTitle} <span className={`status status-${r.trace.status}`}>{statusLabels[r.trace.status]}</span></strong>
-              <small>{formatTime(r.createdAt)} · {r.trace.steps.length} 手 · {r.trace.plugins.map(p => `${p.pluginId} v${p.version}`).join('、') || 'プラグインなし'}</small>
+              <small>{formatTime(r.createdAt)} · {r.trace.steps.length} 手 · {r.trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => `${p.pluginId} v${p.version}`).join('、') || 'プラグインなし'}</small>
             </button>
           ))}
         </nav>
@@ -76,6 +77,8 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
                   rows={rows} cellSize={settings.cellSize} highlights={highlights} label={`記録の盤面（${revision} 手目）`}
                 />
                 <p className="meta" data-testid="replay-meta">{revision} / {trace.steps.length} 手 · 確定 {countKnown(rows)} / {trace.puzzle.width * trace.puzzle.height} マス</p>
+                {trace.initialBoard && <ReasoningInsight key={selected.id} trace={trace} cellSize={settings.cellSize}
+                  pluginOrder={trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => p.pluginId)} />}
               </div>
               <div className="side">
                 <section className="panel">
@@ -85,7 +88,13 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
                     <dt>日時</dt><dd>{formatTime(selected.createdAt)}</dd>
                     <dt>結果</dt><dd><span className={`status status-${trace.status}`}>{statusLabels[trace.status]}（{trace.status}）</span></dd>
                     <dt>エンジン</dt><dd>{trace.engineVersion} · {trace.strategy} · API v{trace.apiVersion}</dd>
-                    <dt>プラグイン</dt><dd>{trace.plugins.map(p => `${p.pluginId} v${p.version}`).join('、') || 'なし'}</dd>
+                    {(['completion', 'strategy'] as const).map(role => {
+                      const policy = trace.plugins.find(p => p.role === role);
+                      return <div style={{ display: 'contents' }} key={role}><dt>{role === 'completion' ? '完成判定' : '選択戦略'}</dt><dd>
+                        {policy ? policy.pluginId + ' v' + policy.version : role === 'completion' ? 'BasicCompletion' : 'BasicStrategy'}
+                      </dd></div>;
+                    })}
+                    <dt>推論プラグイン</dt><dd>{trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => `${p.pluginId} v${p.version}`).join('、') || 'なし'}</dd>
                     <dt>制限</dt><dd>手数 {trace.limits.maxSteps ?? '無制限'} · 1 回 {trace.limits.maxDeductionsPerCall} 件 · {trace.limits.perCallMs ?? '—'} ms / 呼出し · {trace.limits.runMs ?? '—'} ms / 実行</dd>
                     {selected.computeMs !== null && <><dt>計算時間</dt><dd>{selected.computeMs.toFixed(1)} ms</dd></>}
                     <dt>開始盤面</dt><dd>{trace.initialBoard ? `${countKnown(trace.initialBoard)} マス確定済み` : '（入力異常のためなし）'}</dd>

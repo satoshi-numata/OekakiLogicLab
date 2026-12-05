@@ -47,7 +47,9 @@ export interface PuzzleBody {
   initialCells: Assignment[];
 }
 
-export interface PluginRef { pluginId: string; version: string; artifactHash: string | null }
+export type PluginRole = 'deduction' | 'completion' | 'strategy';
+export const roleLabels = { deduction: 'Deduction（推論）', completion: 'Completion（完成判定）', strategy: 'Strategy（選択戦略）' };
+export interface PluginRef { role?: PluginRole; pluginId: string; version: string; artifactHash: string | null }
 
 export interface Limits {
   maxSteps: number | null;
@@ -97,6 +99,7 @@ export type Origin = 'human' | 'ai' | 'joint' | 'fixture';
 export const masteryLevels = ['未記入', '未理解', '理解', '例題で再現', '未知問題で使用', '定着'] as const;
 
 export interface PluginRecord {
+  role?: PluginRole;
   id: string; // e.g. human.my-rule
   title: string;
   description: string;
@@ -113,6 +116,7 @@ export interface PluginRecord {
 }
 
 export interface PluginVersionRecord {
+  role?: PluginRole;
   key: string; // `${pluginId}@${version}`
   pluginId: string;
   version: string;
@@ -144,6 +148,8 @@ export interface LineupEntry { pluginId: string; version: string; enabled: boole
 export interface Settings {
   id: 'settings';
   lineup: LineupEntry[];
+  completion: string | null;
+  strategy: string | null;
   limits: Limits;
   watchdogMs: number;
   cellSize: number;
@@ -152,14 +158,14 @@ export interface Settings {
 
 export const defaultSettings: Settings = {
   id: 'settings',
-  lineup: [],
+  lineup: [], completion: null, strategy: null,
   limits: { maxSteps: null, maxDeductionsPerCall: 100_000, perCallMs: 2000, runMs: 30_000 },
   watchdogMs: 8000,
   cellSize: 26,
   lastPuzzleId: null,
 };
 
-export const PLUGIN_API_VERSION = 1;
+export const PLUGIN_API_VERSION = 2;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';
@@ -174,4 +180,75 @@ export interface ValidationReport {
   nodes: number;
   cells: (Assignment & { status: Verdict; witness: number | null })[];
   witnesses: string[][];
+}
+
+// ---- Experiments (design document 12) -------------------------------------------------------
+
+/** How the conditions were generated. Only combinatorics over the chosen deductions; no reasoning. */
+export type DesignKind = 'compare' | 'single' | 'addition' | 'ablation' | 'subsets' | 'orders';
+
+export interface ExperimentPuzzle { id: string; title: string; tags: string[]; hash: string; body: PuzzleBody }
+
+export interface Condition {
+  id: string;
+  label: string;
+  /** Deductions in priority order (pinned versions). */
+  deductions: PluginRef[];
+  /** The baseline the other conditions are compared with (at most one). */
+  baseline?: boolean;
+  added?: string;
+  removed?: string;
+}
+
+export interface ExperimentDefinition {
+  format: 'oekaki-logic-lab-experiment';
+  schemaVersion: 1;
+  title: string;
+  design: { kind: DesignKind; plugins: PluginRef[]; base?: string[]; seed?: number; sample?: number };
+  puzzles: ExperimentPuzzle[];
+  conditions: Condition[];
+  completion: PluginRef | null;
+  strategy: PluginRef | null;
+  limits: Limits;
+  watchdogMs: number;
+  compiler: string;
+}
+
+export type VerificationStatus = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';
+
+export interface PluginContribution { pluginId: string; steps: number; cells: number; filled: number }
+
+export interface ExperimentRun {
+  conditionId: string;
+  puzzleId: string;
+  status: RunStatus;
+  code: string;
+  steps: number;
+  /** Known cells at the start and at the end. */
+  initialKnown: number;
+  known: number;
+  total: number;
+  computeMs: number | null;
+  contributions: PluginContribution[];
+  statistics: PluginStatistics[];
+  finalRows: string[] | null;
+  /** sha256 of the canonical run condition (puzzle, start, pinned versions, strategy, limits, versions). */
+  conditionHash: string;
+  /** sha256 of the canonical trace (no timings). */
+  traceHash: string;
+  trace?: Trace;
+  verification?: { status: VerificationStatus; proven: number; refuted: number; unknown: number; unsat: number; oracle: string; timeMs: number };
+}
+
+export type ExperimentState = 'ready' | 'running' | 'paused' | 'done';
+
+export interface ExperimentRecord {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  definition: ExperimentDefinition;
+  keepTraces: boolean;
+  state: ExperimentState;
+  runs: ExperimentRun[];
+  note: string;
 }

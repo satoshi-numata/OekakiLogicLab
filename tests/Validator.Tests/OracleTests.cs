@@ -115,7 +115,7 @@ public class OracleTests
         while (dir != null && !File.Exists(Path.Combine(dir.FullName, "OekakiLogic.slnx"))) dir = dir.Parent;
         Assert.NotNull(dir);
         foreach (var (name, allowed) in new[] {
-            ("Contracts", Array.Empty<string>()), ("Engine", new[] { "Contracts" }), ("Runtime", new[] { "Contracts", "Engine" })
+            ("Contracts", Array.Empty<string>()), ("PluginContracts", new[] { "Contracts" }), ("Engine", new[] { "Contracts", "PluginContracts" }), ("Runtime", new[] { "Contracts", "Engine" })
         })
         {
             var doc = XDocument.Load(Path.Combine(dir.FullName, "src", name, name + ".csproj"));

@@ -115,6 +115,7 @@ public static class Interchange
                 writer.WriteString("pluginId", plugin.PluginId);
                 writer.WriteString("version", plugin.Version);
                 writer.WriteString("artifactHash", plugin.ArtifactHash);
+                if (plugin.Role != "deduction") writer.WriteString("role", plugin.Role);
                 writer.WriteEndObject();
             }
             writer.WriteEndArray();
@@ -150,7 +151,7 @@ public static class Interchange
         RequireSchema(root);
         var puzzle = ReadPuzzle(Property(root, "puzzle"));
         var plugins = Array(Property(root, "plugins"), "plugins").Select(p => new PluginRef(
-            RequiredString(p, "pluginId"), RequiredString(p, "version"), OptionalString(p, "artifactHash"))).ToArray();
+            RequiredString(p, "pluginId"), RequiredString(p, "version"), OptionalString(p, "artifactHash")) { Role = OptionalString(p, "role") ?? "deduction" }).ToArray();
         var limits = Property(root, "limits");
         var options = new EngineOptions
         {

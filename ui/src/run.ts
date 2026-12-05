@@ -86,12 +86,19 @@ export class RunController {
   private async resolveLineup(): Promise<{ refs: PluginRef[]; artifacts: { hash: string; image: Uint8Array; entryType: string }[] }> {
     const refs: PluginRef[] = [];
     const artifacts = [];
-    for (const entry of this.settings().lineup.filter(e => e.enabled)) {
-      const version = await this.db.get('pluginVersions', `${entry.pluginId}@${entry.version}`);
-      if (!version) throw new Error(`${entry.pluginId} の版 ${entry.version} が見つかりません。`);
+    const settings = this.settings();
+    const selected = settings.lineup.filter(e => e.enabled).map(e => ({ key: e.pluginId + '@' + e.version, role: 'deduction' }));
+    for (const role of ['completion', 'strategy'] as const) {
+      const key = settings[role];
+      if (key) selected.push({ key, role });
+    }
+    for (const { key, role } of selected) {
+      const version = await this.db.get('pluginVersions', key);
+      if (!version) throw new Error(`${key} が見つかりません。`);
+      if ((version.role ?? 'deduction') !== role) throw new Error(`${key} の役割が実行設定と一致しません。`);
       const artifact = await this.db.get('artifacts', version.artifactHash);
-      if (!artifact) throw new Error(`${entry.pluginId} 版 ${entry.version} の成果物がありません。スタジオで再コンパイル（ハッシュ照合）してください。`);
-      refs.push({ pluginId: entry.pluginId, version: entry.version, artifactHash: version.artifactHash });
+      if (!artifact) throw new Error(`${key} の成果物がありません。スタジオで再コンパイル（ハッシュ照合）してください。`);
+      refs.push({ role: version.role, pluginId: version.pluginId, version: version.version, artifactHash: version.artifactHash });
       artifacts.push({ hash: artifact.hash, image: artifact.image, entryType: artifact.entryType });
     }
     return { refs, artifacts };

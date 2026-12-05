@@ -16,7 +16,10 @@ namespace OekakiLogic.Runtime;
 [System.Runtime.Versioning.SupportedOSPlatform("browser")]
 public static partial class CompilerService
 {
-    private const string ContractName = "OekakiLogic.Api.IAlgorithm";
+    private static readonly (string Type, string Role)[] Contracts = [
+        ("OekakiLogic.Api.IAlgorithm", "deduction"), ("OekakiLogic.Api.ICompletionPlugin", "completion"),
+        ("OekakiLogic.Api.IStrategyPlugin", "strategy")
+    ];
     private static readonly List<MetadataReference> References = [];
     private static Document? document;
     private static string? previousSource;
@@ -87,36 +90,43 @@ public static partial class CompilerService
 
     /// <summary>
     /// Emits a deterministic DLL. The entry type is found from symbols (the assembly is not loaded here):
-    /// exactly one public, non-abstract class implementing IAlgorithm with a public parameterless constructor.
+    /// exactly one public, concrete class with one supported role and a public parameterless constructor.
     /// </summary>
     [JSExport]
-    public static async Task<string> Build(string source, string assemblyName)
+    public static Task<string> Build(string source, string assemblyName) => Emit(source, assemblyName, false);
+
+    [JSExport]
+    public static Task<string> BuildLegacy(string source, string assemblyName) => Emit(source, assemblyName, true);
+
+    private static async Task<string> Emit(string source, string assemblyName, bool legacy)
     {
         var compilation = (await Compile(source)).WithAssemblyName(assemblyName);
-        var contract = compilation.GetTypeByMetadataName(ContractName);
+        if (legacy)
+            compilation = compilation.RemoveReferences(compilation.References.Where(r =>
+                compilation.GetAssemblyOrModuleSymbol(r)?.Name == "OekakiLogic.PluginContracts"));
+        var contracts = Contracts.Select(c => (Type: compilation.GetTypeByMetadataName(c.Type), c.Role)).ToArray();
         using var image = new MemoryStream();
         var emit = compilation.Emit(image);
         if (!emit.Success)
             return JsonSerializer.Serialize(new { status = "compile", markers = Markers(emit.Diagnostics) });
-        INamedTypeSymbol[] entries = contract is null ? [] : AllTypes(compilation.Assembly.GlobalNamespace)
-            .Where(t => t.TypeKind == TypeKind.Class && !t.IsAbstract && !t.IsGenericType
-                && IsPublic(t)
-                && t.AllInterfaces.Contains(contract, SymbolEqualityComparer.Default)
+        var entries = AllTypes(compilation.Assembly.GlobalNamespace)
+            .Where(t => t.TypeKind == TypeKind.Class && !t.IsAbstract && !t.IsGenericType && IsPublic(t)
                 && t.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
-            .ToArray();
+            .SelectMany(t => contracts.Where(c => c.Type != null && t.AllInterfaces.Contains(c.Type, SymbolEqualityComparer.Default))
+                .Select(c => (Type: t, c.Role))).ToArray();
         if (entries.Length != 1)
             return JsonSerializer.Serialize(new
             {
                 status = "contract",
                 message = entries.Length == 0
-                    ? "引数なしで生成できる public な IAlgorithm 実装を1つ定義してください。"
-                    : $"IAlgorithm の実装が {entries.Length} 個あります（{string.Join("、", entries.Select(e => e.Name))}）。1 プラグインに 1 つにしてください。",
+                    ? "Deduction・Completion・Strategy のいずれかを実装した、引数なしで生成できる public クラスを1つ定義してください。"
+                    : "1 つの版に指定できる実装クラスと役割は各 1 つです。",
                 markers = Markers(emit.Diagnostics),
             });
         return JsonSerializer.Serialize(new
         {
             status = "ok",
-            entryType = MetadataName(entries[0]),
+            entryType = MetadataName(entries[0].Type), role = entries[0].Role,
             image = Convert.ToBase64String(image.ToArray()),
             markers = Markers(emit.Diagnostics),
         });

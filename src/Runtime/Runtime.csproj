@@ -20,7 +20,7 @@
   </ItemGroup>
   <Target Name="PublishPluginReferences" AfterTargets="Publish">
     <ItemGroup>
-      <PluginReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime' Or '%(Filename)' == 'OekakiLogic.Api' Or '%(Filename)' == 'System.Collections' Or '%(Filename)' == 'System.Linq'" />
+      <PluginReference Include="@(ReferencePath)" Condition="'%(Filename)' == 'System.Runtime' Or '%(Filename)' == 'OekakiLogic.Api' Or '%(Filename)' == 'System.Collections' Or '%(Filename)' == 'System.Linq' Or '%(Filename)' == 'OekakiLogic.PluginContracts'" />
     </ItemGroup>
     <Copy SourceFiles="@(PluginReference)" DestinationFolder="$(PublishDir)/wwwroot/refs" />
     <WriteLinesToFile File="$(PublishDir)/wwwroot/refs/list.txt" Lines="@(PluginReference->'%(Filename)%(Extension)')" Overwrite="true" />

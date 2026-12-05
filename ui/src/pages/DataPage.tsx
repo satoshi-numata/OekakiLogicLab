@@ -15,6 +15,7 @@ export function DataPage() {
     versions: (await db.all('pluginVersions')).length,
     artifacts: (await db.all('artifacts')).length,
     runs: (await db.all('runs')).length,
+    experiments: (await db.all('experiments')).length,
     estimate: await navigator.storage?.estimate?.().catch(() => null),
     persisted: await navigator.storage?.persisted?.().catch(() => false),
   }), []);
@@ -47,7 +48,11 @@ export function DataPage() {
       // Add imported plugins to the lineup (disabled): imported code is not compiled or run until the person chooses to.
       // The backup's lineup order and versions are kept for plugins not already in the lineup.
       const versions = plan.backup.pluginVersions;
-      const lineup = [...settings.lineup];
+      const replaced = new Set(overwrite ? plan.conflicts.filter(c => c.store === 'pluginVersions').map(c => c.key) : []);
+      const lineup = settings.lineup.filter(e => {
+        const version = versions.find(v => v.key === e.pluginId + '@' + e.version);
+        return !version || !replaced.has(version.key) || (version.role ?? 'deduction') === 'deduction';
+      }).map(e => replaced.has(e.pluginId + '@' + e.version) ? { ...e, enabled: false } : e);
       const backupLineup = plan.backup.settings?.lineup ?? [];
       const ordered = [...plan.backup.plugins].sort((a, b) => {
         const rank = (id: string) => { const i = backupLineup.findIndex(e => e.pluginId === id); return i < 0 ? Infinity : i; };
@@ -55,7 +60,7 @@ export function DataPage() {
       });
       for (const plugin of ordered) {
         if (lineup.some(e => e.pluginId === plugin.id)) continue;
-        const own = versions.filter(v => v.pluginId === plugin.id);
+        const own = versions.filter(v => v.pluginId === plugin.id && (v.role ?? 'deduction') === 'deduction');
         const chosen = backupLineup.find(e => e.pluginId === plugin.id)?.version;
         const version = own.find(v => v.version === chosen) ?? own.sort((a, b) => Number(b.version) - Number(a.version))[0];
         if (version) lineup.push({ pluginId: plugin.id, version: version.version, enabled: false });
@@ -63,14 +68,17 @@ export function DataPage() {
       const imported = withSettings && plan.backup.settings
         ? { limits: { ...settings.limits, ...plan.backup.settings.limits }, watchdogMs: plan.backup.settings.watchdogMs ?? settings.watchdogMs, cellSize: plan.backup.settings.cellSize ?? settings.cellSize }
         : {};
-      const next = await updateSettings({ lineup, ...imported });
+      const next = await updateSettings({ lineup, ...imported,
+        completion: settings.completion && replaced.has(settings.completion) ? null : settings.completion,
+        strategy: settings.strategy && replaced.has(settings.strategy) ? null : settings.strategy,
+      });
       setLimits(next.limits);
       setWatchdogMs(next.watchdogMs);
       setCellSize(next.cellSize);
       setPlan(null);
       reload();
       dataChanged();
-      notify(`${written} 件を取り込みました。プラグインは無効の状態で並びに追加されています。成果物は「再コンパイルして照合」で再生成してください。`);
+      notify(`${written} 件を取り込みました。取り込んだ版は「推論」画面で選べます。成果物は「再コンパイルして照合」で再生成してください。`);
     } catch (error) {
       notify('取り込みに失敗しました（何も変更していません）: ' + (error instanceof Error ? error.message : String(error)), 'error');
     }
@@ -112,6 +120,7 @@ export function DataPage() {
               <dt>問題</dt><dd>{counts.puzzles}</dd>
               <dt>プラグイン</dt><dd>{counts.plugins}（版 {counts.versions}・成果物 {counts.artifacts}）</dd>
               <dt>実行記録</dt><dd>{counts.runs}</dd>
+              <dt>実験</dt><dd>{counts.experiments}</dd>
               <dt>使用量</dt><dd>{mb(counts.estimate?.usage)} / 上限の目安 {mb(counts.estimate?.quota)}</dd>
               <dt>永続化</dt><dd>{counts.persisted ? '許可済み（自動削除されにくい）' : '未許可（ブラウザが容量不足時に削除する場合があります）'}</dd>
             </dl>
@@ -125,7 +134,7 @@ export function DataPage() {
           {plan && (
             <div className="import-plan" role="dialog" aria-label="取り込みの確認">
               <h3>取り込みの確認</h3>
-              <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・版 {plan.counts.pluginVersions}・実行記録 {plan.counts.runs} 件（{plan.backup.exportedAt} に書き出し）</p>
+              <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・版 {plan.counts.pluginVersions}・実行記録 {plan.counts.runs}・実験 {plan.counts.experiments} 件（{plan.backup.exportedAt} に書き出し）</p>
               {plan.conflicts.length > 0 ? <p className="warn">既存と ID が重なるものが {plan.conflicts.length} 件あります（例: {plan.conflicts.slice(0, 3).map(c => c.key).join('、')}）。</p> : <p>既存のデータとの重複はありません。</p>}
               {plan.backup.settings && <label className="check"><input type="checkbox" checked={withSettings} onChange={e => setWithSettings(e.target.checked)} /> 実行の制限・表示設定も取り込む</label>}
               <div className="toolbar">

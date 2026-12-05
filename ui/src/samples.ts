@@ -1,7 +1,7 @@
 // Sample puzzles added to an empty database, and the skeleton for a new plugin.
 // The skeleton deduces nothing: reasoning plugins are written by the person (see plugins/human/README.md).
 import { cluesFromPicture, now } from './model';
-import type { PuzzleRecord } from './types';
+import type { PluginRole, PuzzleRecord } from './types';
 
 const picture = (rows: string[]) => cluesFromPicture(rows.map(r => [...r].map(c => c === '#')));
 
@@ -20,14 +20,40 @@ export const samplePuzzles = (): PuzzleRecord[] => [
   sample('sample-ambiguous', '複数解の例', ['#.', '.#'], ['サンプル', '複数解']),
 ];
 
-export const pluginTemplate = (className = 'MyAlgorithm') => `using System.Collections.Generic;
+export function pluginTemplate(className = 'MyAlgorithm', role: PluginRole = 'deduction') {
+  if (role === 'completion') return `using System.Threading;
+using OekakiLogic.Api;
+
+public sealed class ${className} : CompletionPlugin
+{
+    public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken ct)
+    {
+        // ヒントと盤面を調べて Complete、Incomplete、Contradiction を返します。
+        return CompletionStatus.Incomplete;
+    }
+}
+`;
+  if (role === 'strategy') return `using System.Collections.Generic;
+using System.Threading;
+using OekakiLogic.Api;
+
+public sealed class ${className} : StrategyPlugin
+{
+    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken ct)
+    {
+        // remaining はこの盤面でまだ試していない推論の ID です。
+        return remaining.Count > 0 ? remaining[0] : null;
+    }
+}
+`;
+  return `using System.Collections.Generic;
 using System.Threading;
 using OekakiLogic.Api;
 
 // 推論プラグインのひな形。このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
-public sealed class ${className} : IAlgorithm
+public sealed class ${className} : DeductionPlugin
 {
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
+    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
     {
         foreach (var line in board.Lines)
         {
@@ -39,3 +65,4 @@ public sealed class ${className} : IAlgorithm
     }
 }
 `;
+}

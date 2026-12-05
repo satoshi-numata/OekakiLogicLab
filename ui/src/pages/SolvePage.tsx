@@ -57,7 +57,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   const total = puzzle.width * puzzle.height;
   const selectedStep = trace && revision > 0 ? trace.steps[revision - 1] : null;
   const lineup = settings.lineup;
-  const pinned = trace?.plugins ?? null;
+  const pinned = trace?.plugins.filter(p => (p.role ?? 'deduction') === 'deduction') ?? null;
 
   const choosePuzzle = (id: string) => {
     const next = puzzles.find(p => p.id === id);
@@ -133,6 +133,24 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
             {finished && trace?.termination && revision === last && <TerminationView termination={trace.termination} />}
           </section>
 
+          <section className="panel" aria-label="完成判定と戦略">
+            <h2>完成判定と戦略</h2>
+            {(['completion', 'strategy'] as const).map(role => {
+              const basic = role === 'completion' ? 'BasicCompletion' : 'BasicStrategy';
+              const label = role === 'completion' ? '完成判定' : '選択戦略';
+              const fixed = trace?.plugins.find(p => p.role === role);
+              return <label key={role} className="field">{label}
+                <select value={settings[role] ?? ''} disabled={busy || active}
+                  onChange={e => updateSettings({ [role]: e.target.value || null })}>
+                  <option value="">{basic}（標準）</option>
+                  {catalog?.versions.filter(v => v.role === role).map(v =>
+                    <option key={v.key} value={v.key}>{v.pluginId} v{v.version}</option>)}
+                </select>
+                {trace && <small>この実行：{fixed ? fixed.pluginId + ' v' + fixed.version : basic}</small>}
+              </label>;
+            })}
+          </section>
+
           <LineupPanel
             lineup={lineup} pinned={pinned} catalog={catalog} disabled={busy || active}
             onChange={next => updateSettings({ lineup: next })}
@@ -177,7 +195,7 @@ interface LineupProps {
 
 function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTry, onOpen }: LineupProps) {
   const titles = new Map(catalog?.plugins.map(p => [p.id, p.title]) ?? []);
-  const versionsOf = (id: string) => (catalog?.versions ?? []).filter(v => v.pluginId === id).sort((a, b) => Number(a.version) - Number(b.version));
+  const versionsOf = (id: string) => (catalog?.versions ?? []).filter(v => v.pluginId === id && (v.role ?? 'deduction') === 'deduction').sort((a, b) => Number(a.version) - Number(b.version));
   const move = (index: number, delta: number) => {
     const next = [...lineup];
     const [item] = next.splice(index, 1);
@@ -190,7 +208,7 @@ function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTr
   return (
     <section className="panel" aria-label="推論の並び">
       <h2>推論の並び</h2>
-      <p className="note">上から順に試し、最初に新しいマスを確定した一手を採用して先頭からやり直します（priority-restart-v1）。</p>
+      <p className="note">BasicStrategy は上から順に試し、最初に新しいマスを確定した一手を採用して先頭からやり直します（priority-restart-v1）。</p>
       {pinned && <p className="note pinned">この実行では版が固定されています: {pinned.length ? pinned.map(p => `${p.pluginId} v${p.version}`).join('、') : 'プラグインなし'}。並びの変更はリセット後に反映されます。</p>}
       {lineup.length === 0 ? (
         <Empty>コンパイル済みのプラグインがありません。<a href="#/studio">プラグイン</a>で版を作ると、ここに追加されます。</Empty>

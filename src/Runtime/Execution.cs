@@ -28,8 +28,8 @@ public static partial class ExecutionService
             if (!Artifacts.ContainsKey(artifactHash))
             {
                 var type = Assembly.Load(image).GetType(entryType, throwOnError: false);
-                if (type is null || !typeof(IAlgorithm).IsAssignableFrom(type) || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
-                    return Error("artifact.contract", $"{entryType} は引数なしで生成できる IAlgorithm 実装ではありません。");
+                if (type is null || PluginRoles.Of(type) is null || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
+                    return Error("artifact.contract", $"{entryType} は引数なしで生成できる 単一役割のプラグインではありません。");
                 Artifacts[artifactHash] = type;
             }
             return Ok(new JsonObject());
@@ -63,10 +63,12 @@ public static partial class ExecutionService
                 var hash = (string)node["artifactHash"]!;
                 if (!Artifacts.TryGetValue(hash, out var type))
                     return Error("artifact.missing", $"{id} の成果物が読み込まれていません。");
-                IAlgorithm algorithm;
+                if (PluginRoles.Of(type) != ((string?)node["role"] ?? "deduction"))
+                    return Error("artifact.role", $"{id} の役割が実行設定と一致しません。");
+                object algorithm;
                 try
                 {
-                    algorithm = (IAlgorithm)Activator.CreateInstance(type)!;
+                    algorithm = Activator.CreateInstance(type)!;
                 }
                 catch (TargetInvocationException ex)
                 {
@@ -128,9 +130,10 @@ public static partial class ExecutionService
     {
         if (session is null) return Error("session.none", "実行が開始されていません。");
         if (!Artifacts.TryGetValue(artifactHash, out var type)) return Error("artifact.missing", $"{pluginId} の成果物が読み込まれていません。");
+        if (PluginRoles.Of(type) != "deduction") return Error("artifact.role", "試行の対象は Deduction です。");
         try
         {
-            var algorithm = (IAlgorithm)Activator.CreateInstance(type)!;
+            var algorithm = Activator.CreateInstance(type)!;
             var trial = session.Try(new PluginBinding(pluginId, version, algorithm) { ArtifactHash = artifactHash });
             var result = new JsonObject
             {

@@ -4,6 +4,12 @@
     "net10.0": {
       "OekakiLogic.Api": {
         "type": "Project"
+      },
+      "OekakiLogic.PluginContracts": {
+        "type": "Project",
+        "dependencies": {
+          "OekakiLogic.Api": "[0.1.0, )"
+        }
       }
     }
   }

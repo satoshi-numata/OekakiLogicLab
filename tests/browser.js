@@ -241,12 +241,12 @@ async page => {
     await tab.locator('nav[aria-label=実行記録の一覧] button', { hasText: '解答完了' }).last().click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=replay-meta]')?.textContent.startsWith('5 / 5 手'), null, { timeout: 10000 });
     const replay = {
-      filled: await tab.locator('.cell.filled').count(),
+      filled: await tab.locator('.cell.filled:not(.insight .cell)').count(),
       steps: await tab.locator('.steps li').count(),
       calls: await tab.evaluate(() => window.__execCalls),
     };
     await tab.getByRole('button', { name: '最初へ' }).click();
-    replay.startFilled = await tab.locator('.cell.filled').count();
+    replay.startFilled = await tab.locator('.cell.filled:not(.insight .cell)').count();
     check('A12 saved run restored after reload; replay runs no plugin', runsBefore >= 7 && replay.filled === 13 && replay.steps === 6 && replay.calls === 0 && replay.startFilled === 0, { runsBefore, ...replay });
 
     // ---- Puzzle editor ----------------------------------------------------------------------

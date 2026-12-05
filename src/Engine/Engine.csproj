@@ -8,9 +8,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../PluginContracts/PluginContracts.csproj" />
     <ProjectReference Include="../Contracts/Contracts.csproj" />
   </ItemGroup>
 </Project>

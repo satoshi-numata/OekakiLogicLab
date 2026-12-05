@@ -29,7 +29,7 @@ public sealed record RunTrace(
     public string EngineVersion { get; init; } = EngineInfo.Version;
 
     /// <summary>プラグイン API の版。</summary>
-    public int ApiVersion { get; init; } = PluginApi.Version;
+    public int ApiVersion { get; init; } = Plugin.ApiVersion;
 
     /// <summary>リビジョン revision（0 = 開始時）の盤面を再生する。</summary>
     public Board BoardAt(int revision)

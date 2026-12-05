@@ -2,9 +2,9 @@
 
 プロジェクト名は `web_oekaki-logic-lab`。人間が紙とペンで行うお絵描きロジックの推論を C# プラグインとして書き、その組合せで何が解け、どこで手詰まりになるかを観察する実験環境です。
 
-第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いて版を保存し、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。
+第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いて版を保存し、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。第3段階で独立した正当性検証器を加え、第4段階で問題集合に対する一括実験・組合せ探索・統計・推論の可視化を加えました。
 
-[第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
+[第4段階報告書](docs/phase-4-report.html) · [第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
 
 ## 起動
 
@@ -24,13 +24,28 @@ npm start
 
 ## 使い方
 
-1. **プラグイン**: ID（例 `human.my-rule`）を入れて新規作成し、C# で `IAlgorithm` を書きます（補完 Ctrl+Space、整形、診断）。下書きは自動保存されます。「コンパイルして版を保存」で v1, v2… の版ができ、推論の並びに入ります。
+1. **プラグイン**で種類と ID（例 `human.my-rule`）を選んで新規作成し、C# のひな形を編集します。補完は Ctrl+Space、下書きは自動保存です。「コンパイルして版を保存」で v1、v2… の版を作れます。
 2. **問題**: ヒントを 1 行 1 本で入力するか、下絵を描いてヒントを作ります。構造の不備は Contracts の検査結果として表示されます。
 3. **推論**: 問題を選び、「1 手進める」「実行」「一時停止」「停止」で進めます。並びの順序・版・有効/無効の切替、「試す」（盤面を変えないプレビュー）、履歴の各手の根拠、「この盤面から分岐」、開始盤面の手動編集ができます。実行中は開始時の版に固定されます。
 4. **記録**: 終了した実行は自動保存され、プラグインを動かさずに再生できます。
 5. **データ**: バックアップの書き出し・読み込み、実行の制限と Worker の監視時間の設定。
+6. **実験**: 問題の集合とプラグインの条件を決めて一括実行し、条件別の集計・組合せ・順序・手詰まりを比べます（次の節）。
 
-新規プラグインのひな形は何も推論しないので、そのまま実行すると STALLED（手詰まり）になります。
+### プラグインの3つの役割
+
+| 種類 | 実装するメソッド | 実行時の選び方 |
+| --- | --- | --- |
+| Deduction | `DeductionPlugin.Infer(board, ct)` で未確定マスへの割当と根拠を返す | 「推論の並び」で複数のプラグインを有効にできる |
+| Completion | `CompletionPlugin.Check(board, ct)` で `Incomplete`、`Complete`、`Contradiction` のいずれかを返す | 「完成判定」で1つの版を選ぶ。既定は `BasicCompletion` |
+| Strategy | `StrategyPlugin.SelectNext(board, remaining, ct)` で次に試す Deduction の ID、または終了を表す `null` を返す | 「選択戦略」で1つの版を選ぶ。既定は `BasicStrategy` |
+
+3つの基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各版は1種類の役割を持ちます。
+
+`BasicCompletion` は確定済みの各行・各列をヒントと照合し、すべてのマスが確定してヒントと一致すれば完成とします。自作の Completion も開始盤面と各手の適用後に呼ばれます。誤って未完成・ヒント不一致の盤面を完成と宣言すると、実行は `PLUGIN_ERROR` になります。
+
+`BasicStrategy` は設定順に Deduction を試します。一手を受理すると、どの戦略でも新しい盤面に対して有効な全件が再び候補になります。同じ盤面で進捗がなかった ID は候補から外れます。候補を使い切るか、戦略が `null` を返すと `STALLED` です。
+
+旧 `IAlgorithm` はそのまま Deduction として使えます。既存設定では両方の標準実装が選ばれます。API v1 の保存版は当時と同じ参照 DLL 群で再コンパイルしてハッシュ照合します。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
 
 ## 正当性を検証する
 
@@ -56,6 +71,32 @@ dotnet run --project src/Cli -- verify trace.json
 dotnet run --project src/Cli -- rerun trace.json --trusted-backup backup.json
 ```
 
+## 実験と統計分析
+
+「実験」で **新しい実験** を押し、問題（タグで選択、または種付きの無作為な絵から生成）、候補の Deduction とその版、計画、完成判定・選択戦略、制限を決めます。計画ごとの条件は次のとおりです。各計画には差を測る基準の条件が 1 つあります。
+
+| 計画 | 条件 | 基準 |
+| --- | --- | --- |
+| 条件の比較 | 並びを手で組んだ条件 | 選んだ 1 条件 |
+| 単独実験 | 何も有効にしない対照と、各プラグイン単独 | 対照（空集合） |
+| 追加実験 | 基準集合 S と、S に候補を 1 つ加えた S＋a | S |
+| アブレーション | 全集合と、全集合から 1 つ除いた条件 | 全集合 |
+| 部分集合の全探索 | 2^n 通りすべて（候補 12 個まで） | 全集合 |
+| 順序実験 | 同じ集合の順列すべて（7 個まで）、または種付きの無作為抽出 | 候補の並び順 |
+
+実行回数は 1 実験 20,000 回までです。実行は推論画面とは別の実行 Worker で条件ごとに進み、途中で停止・再開できます。各実行には条件と履歴のハッシュ（正規化した JSON の SHA-256）が付きます。履歴を保存する設定（既定は 400 回以下のとき）では、後から次のことができます。
+
+- **未検証の履歴を検証**: 各手を検証器で調べ、検証済みの完成数を表に出します。検証の判定は実行や集計の結果を書き換えません。
+- **実行の詳細**: 履歴を読んで、各マスを確定したプラグインと手番を色と数字で盤面に重ね、確定マス数の推移を描きます。再実行して保存済みの履歴ハッシュと一致するかも確かめられます。
+
+結果のタブは、条件別の集計（解答完了・手詰まり・制限・異常終了を区別し、基準との差・新たに解けた/解けなくなった問題を出す）、問題 × 条件、組合せ・最小集合（実際に実行した集合だけから求める「観測された」最小集合と、非単調な組）、順序の影響、手詰まり分析（未確定で残ったマスの頻度）、実行の詳細です。**結果 JSON**、**実行 CSV**（1 実行 1 行、プラグインごとの手数・確定数）、**条件 CSV**（1 条件 1 行、基準との差）で書き出せます。CSV は UTF-8（BOM 付き）です。実験はバックアップにも含まれます。
+
+同じ定義をネイティブ CLI で一括実行できます。入力は結果 JSON（または定義だけの JSON）とバックアップです。`rerun` と同じく、指定した版のソースをローカルでコンパイル・実行します。
+
+```sh
+dotnet run --project src/Cli -- experiment results.json --trusted-backup backup.json > runs.json
+```
+
 ## ネイティブテスト
 
 ```sh
@@ -63,13 +104,14 @@ dotnet test --project tests/Engine.Tests
 dotnet test --project tests/Validator.Tests
 ```
 
-xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 98 ケースと、検証器の 11 ケース（全列挙・生成テストを含む）を実行します。画面の型検査は `npm run check` です。
+xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 105 ケースと、検証器の 11 ケース（全列挙・生成テストを含む）を実行します。画面の型検査は `npm run check` です。実験の計画と統計（`ui/src/experiment/design.ts`、`analysis.ts`）の単体テストは `node --test tests/experiment-analysis.test.mjs` です。
 
 ## 構成
 
 | 場所 | 役割 |
 | --- | --- |
 | src/Contracts | 公開 API `OekakiLogic.Api`（盤面・推論一手・`IAlgorithm`・問題）。BCL 以外に依存しない |
+| src/PluginContracts | 3種類の役割の公開契約。既存の OekakiLogic.Api を参照する |
 | src/Engine | 推論エンジン `OekakiLogic.Engine`（実行方式・構造検査・履歴と再生・JSON 入出力） |
 | src/Runtime | .NET WebAssembly。`CompilerService`（Roslyn の補完・診断・整形・コンパイル）と `ExecutionService`（成果物のロードと実行セッション） |
 | src/Runtime/wwwroot | `index.html` と、役割ごとに .NET を起動する `dotnet-worker.js`（コンパイラ用・実行用の 2 つ） |
@@ -77,6 +119,7 @@ xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 9
 | src/ValidatorBrowser | 検証専用の .NET WASM Worker。検証要求を受け取ってレポートを返す |
 | src/Cli | 問題検証、履歴検証、推論のネイティブ実行 |
 | ui/src | React ＋ TypeScript の画面、IndexedDB、Worker クライアント、Monaco の設定 |
+| ui/src/experiment | 実験の計画（条件の生成）、一括実行、履歴の一括検証、統計と CSV（画面と Node の両方から使う） |
 | ui/build.mjs | esbuild による配布用ビルド |
 | tests/Engine.Tests | ネイティブの単体・受入テスト（フィクスチャのみ使用） |
 | tests/*.js | Chrome 上の操作試験と計測 |
@@ -90,8 +133,12 @@ xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 9
 playwright-cli -s=oekaki-check open http://127.0.0.1:38471/ --browser=chrome
 playwright-cli -s=oekaki-check run-code --filename=tests/browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/validator-browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/plugin-roles-browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/experiment-browser.js
 dotnet build src/Cli
 node tests/cli-parity.mjs
+node tests/cli-parity.mjs --roles
+node tests/experiment-parity.mjs
 playwright-cli -s=oekaki-check run-code --filename=tests/measure.js
 playwright-cli -s=oekaki-check close
 ```
@@ -99,3 +146,5 @@ playwright-cli -s=oekaki-check close
 操作試験（31 項目）と計測は、どちらも新しいブラウザコンテキスト（空の IndexedDB）を作って行うため、セッションに保存されたデータは変わりません。
 
 第3段階の操作試験は、固定テストプラグインを使った記録・判定・バックアップを `.playwright-cli/phase3-*.json` に書き出します。CLI 一致試験はその 3 ファイルを入力にします。
+
+第4段階の操作試験（20 項目）は、固定の答えを返す・例外を投げるテストプラグインでアブレーション・部分集合・順序の実験を行い、結果とバックアップを `.playwright-cli/phase4-*.json` に書き出します。`experiment-parity.mjs` はそれをネイティブ CLI で再実行し、履歴・履歴ハッシュ・集計の一致を確かめます。

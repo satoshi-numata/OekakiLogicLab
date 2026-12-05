@@ -114,6 +114,13 @@
       "OekakiLogic.Engine": {
         "type": "Project",
         "dependencies": {
+          "OekakiLogic.Api": "[0.1.0, )",
+          "OekakiLogic.PluginContracts": "[1.0.0, )"
+        }
+      },
+      "OekakiLogic.PluginContracts": {
+        "type": "Project",
+        "dependencies": {
           "OekakiLogic.Api": "[0.1.0, )"
         }
       }

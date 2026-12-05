@@ -1,12 +1,12 @@
 // IndexedDB storage (design document 13.1). Sources and compiled artifacts are kept apart; artifacts are a cache
 // that can always be rebuilt from a stored version's source and checked against its recorded hash.
 import {
-  defaultSettings, type ArtifactRecord, type PluginRecord, type PluginVersionRecord, type PuzzleRecord,
+  defaultSettings, type ArtifactRecord, type ExperimentRecord, type PluginRecord, type PluginVersionRecord, type PuzzleRecord,
   type RunRecord, type Settings, type Trace, type ValidationReport,
 } from './types';
 
 export const DB_NAME = 'oekaki-logic-lab';
-export const DB_VERSION = 2;
+export const DB_VERSION = 4;
 
 export interface Stores {
   puzzles: PuzzleRecord;
@@ -15,12 +15,15 @@ export interface Stores {
   artifacts: ArtifactRecord;
   runs: RunRecord;
   settings: Settings;
+  experiments: ExperimentRecord;
 }
 export type StoreName = keyof Stores;
 
 const keyPaths: Record<StoreName, string> = {
-  puzzles: 'id', plugins: 'id', pluginVersions: 'key', artifacts: 'hash', runs: 'id', settings: 'id',
+  puzzles: 'id', plugins: 'id', pluginVersions: 'key', artifacts: 'hash', runs: 'id', settings: 'id', experiments: 'id',
 };
+/** Stores of schema v1. Later versions add stores in their own migration step. */
+const v1Stores: StoreName[] = ['puzzles', 'plugins', 'pluginVersions', 'artifacts', 'runs', 'settings'];
 
 const request = <T>(r: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -44,14 +47,17 @@ export class Database {
       open.onupgradeneeded = event => {
         const db = open.result;
         // Migrations run by old version and only add structure, so existing data is never dropped.
+        // v4 adds the experiments store (batch runs, design 12/13.1).
+        // v3: records with no role are deductions; missing policy selections use system defaults.
         // v2 adds optional run.validation. An absent map means no checks yet.
         if (event.oldVersion < 1) {
-          for (const [store, keyPath] of Object.entries(keyPaths)) {
-            const created = db.createObjectStore(store, { keyPath });
+          for (const store of v1Stores) {
+            const created = db.createObjectStore(store, { keyPath: keyPaths[store] });
             if (store === 'pluginVersions') created.createIndex('pluginId', 'pluginId');
             if (store === 'runs') created.createIndex('puzzleId', 'puzzleId');
           }
         }
+        if (event.oldVersion < 4 && !db.objectStoreNames.contains('experiments')) db.createObjectStore('experiments', { keyPath: 'id' });
       };
       open.onsuccess = () => resolve(new Database(open.result));
       open.onerror = () => reject(open.error);
@@ -127,7 +133,10 @@ export class Database {
     await this.batch((put, remove) => {
       remove('plugins', pluginId);
       for (const v of versions) remove('pluginVersions', v.key);
-      put('settings', { ...settings, lineup: settings.lineup.filter(e => e.pluginId !== pluginId) });
+      put('settings', { ...settings,
+        completion: settings.completion?.startsWith(pluginId + '@') ? null : settings.completion,
+        strategy: settings.strategy?.startsWith(pluginId + '@') ? null : settings.strategy,
+        lineup: settings.lineup.filter(e => e.pluginId !== pluginId) });
     });
   }
 
@@ -148,6 +157,8 @@ export interface Backup {
   plugins: PluginRecord[];
   pluginVersions: PluginVersionRecord[];
   runs: RunRecord[];
+  /** Added in phase 4; older backups have none. */
+  experiments?: ExperimentRecord[];
   settings: Settings | null;
 }
 
@@ -161,6 +172,7 @@ export async function exportBackup(db: Database): Promise<Backup> {
     plugins: await db.all('plugins'),
     pluginVersions: await db.all('pluginVersions'),
     runs: await db.all('runs'),
+    experiments: await db.all('experiments'),
     settings: await db.settings(),
   };
 }
@@ -168,7 +180,7 @@ export async function exportBackup(db: Database): Promise<Backup> {
 export interface ImportPlan {
   backup: Backup;
   conflicts: { store: StoreName; key: string }[];
-  counts: Record<'puzzles' | 'plugins' | 'pluginVersions' | 'runs', number>;
+  counts: Record<'puzzles' | 'plugins' | 'pluginVersions' | 'runs' | 'experiments', number>;
 }
 
 const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
@@ -185,6 +197,11 @@ export async function planImport(db: Database, text: string): Promise<ImportPlan
   if (!data.plugins.every(p => has(p, 'id') && has(p, 'draft'))) throw new Error('プラグインの形式が不正です。');
   if (!data.pluginVersions.every(v => has(v, 'key') && has(v, 'source') && has(v, 'artifactHash'))) throw new Error('プラグインの版の形式が不正です。');
   if (!data.runs.every(r => has(r, 'id') && Array.isArray(r.trace?.steps))) throw new Error('実行記録の形式が不正です。');
+  if (data.experiments === undefined) data.experiments = [];
+  if (!Array.isArray(data.experiments) || !data.experiments.every(e => has(e, 'id') && Array.isArray(e.runs) && Array.isArray(e.definition?.conditions)))
+    throw new Error('実験の形式が不正です。');
+  const validRole = (role: unknown) => role === undefined || role === 'deduction' || role === 'completion' || role === 'strategy';
+  if (![...data.plugins, ...data.pluginVersions].every(p => validRole(p.role))) throw new Error('未知のプラグインの種類があります。');
   const conflicts: ImportPlan['conflicts'] = [];
   const check = async (store: StoreName, keys: string[]) => {
     for (const key of keys) if (await db.get(store, key)) conflicts.push({ store, key });
@@ -193,10 +210,11 @@ export async function planImport(db: Database, text: string): Promise<ImportPlan
   await check('plugins', data.plugins.map(p => p.id));
   await check('pluginVersions', data.pluginVersions.map(v => v.key));
   await check('runs', data.runs.map(r => r.id));
+  await check('experiments', data.experiments.map(e => e.id));
   return {
     backup: data,
     conflicts,
-    counts: { puzzles: data.puzzles.length, plugins: data.plugins.length, pluginVersions: data.pluginVersions.length, runs: data.runs.length },
+    counts: { puzzles: data.puzzles.length, plugins: data.plugins.length, pluginVersions: data.pluginVersions.length, runs: data.runs.length, experiments: data.experiments.length },
   };
 }
 
@@ -205,7 +223,7 @@ export async function applyImport(db: Database, plan: ImportPlan, overwrite: boo
   const skip = new Set(overwrite ? [] : plan.conflicts.map(c => `${c.store}:${c.key}`));
   let written = 0;
   await db.batch(put => {
-    const each = <S extends 'puzzles' | 'plugins' | 'pluginVersions' | 'runs'>(store: S, items: Stores[S][], key: (v: Stores[S]) => string) => {
+    const each = <S extends 'puzzles' | 'plugins' | 'pluginVersions' | 'runs' | 'experiments'>(store: S, items: Stores[S][], key: (v: Stores[S]) => string) => {
       for (const item of items) {
         if (skip.has(`${store}:${key(item)}`)) continue;
         put(store, item);
@@ -216,6 +234,8 @@ export async function applyImport(db: Database, plan: ImportPlan, overwrite: boo
     each('plugins', plan.backup.plugins, p => p.id);
     each('pluginVersions', plan.backup.pluginVersions, v => v.key);
     each('runs', plan.backup.runs, r => r.id);
+    // An imported experiment is a record only: it is never resumed automatically.
+    each('experiments', (plan.backup.experiments ?? []).map(e => ({ ...e, state: e.state === 'running' ? 'paused' : e.state })), e => e.id);
   });
   return written;
 }

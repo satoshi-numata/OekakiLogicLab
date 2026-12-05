@@ -4,7 +4,9 @@ import { AppContext, useWorker, type Services } from './app';
 import { Database } from './db';
 import { CompilerClient, DotnetWorker, ExecutionClient } from './dotnet';
 import { setupMonaco } from './monaco';
+import { BatchRunner } from './experiment/batch';
 import { DataPage } from './pages/DataPage';
+import { ExperimentsPage } from './pages/ExperimentsPage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
 import { RunsPage } from './pages/RunsPage';
 import { SolvePage } from './pages/SolvePage';
@@ -19,6 +21,7 @@ const routes = [
   { path: 'puzzles', label: '問題' },
   { path: 'studio', label: 'プラグイン' },
   { path: 'runs', label: '記録' },
+  { path: 'experiments', label: '実験' },
   { path: 'data', label: 'データ' },
 ] as const;
 
@@ -74,6 +77,7 @@ function App({ services, initialSettings }: { services: Services; initialSetting
     puzzles: <PuzzlesPage params={route.params} />,
     studio: <StudioPage params={route.params} />,
     runs: <RunsPage params={route.params} />,
+    experiments: <ExperimentsPage params={route.params} />,
     data: <DataPage />,
   }[route.path];
 
@@ -126,7 +130,8 @@ async function boot() {
   const exec = new ExecutionClient(executionWorker);
   const run = new RunController(db, exec, () => getSettings());
   setupMonaco(() => (compilerWorker.state === 'ready' ? compiler : null));
-  const services: Services = { db, compilerWorker, executionWorker, compiler, exec, run };
+  const batch = new BatchRunner(db);
+  const services: Services = { db, compilerWorker, executionWorker, compiler, exec, run, batch };
   (window as unknown as { __lab: Services }).__lab = services; // for automated browser checks
   root.render(<StrictMode><App services={services} initialSettings={settings} /></StrictMode>);
 }

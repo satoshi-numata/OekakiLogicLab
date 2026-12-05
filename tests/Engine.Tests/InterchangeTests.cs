@@ -164,7 +164,7 @@ public sealed class ArchitectureTests
     public void The_engine_depends_only_on_contracts_and_the_base_class_library()
     {
         var references = typeof(ReasoningSession).Assembly.GetReferencedAssemblies().Select(a => a.Name!);
-        Assert.All(references, name => Assert.True(name.StartsWith("System.", StringComparison.Ordinal) || name == "OekakiLogic.Api", name));
+        Assert.All(references, name => Assert.True(name.StartsWith("System.", StringComparison.Ordinal) || name is "OekakiLogic.Api" or "OekakiLogic.PluginContracts", name));
     }
 
     [Fact]
@@ -178,6 +178,8 @@ public sealed class ArchitectureTests
         ];
         var actual = typeof(IAlgorithm).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal);
         Assert.Equal(expected, actual);
+        string[] roles = ["CompletionPlugin", "CompletionStatus", "DeductionPlugin", "ICompletionPlugin", "IDeductionPlugin", "IStrategyPlugin", "Plugin", "StrategyPlugin"];
+        Assert.Equal(roles, typeof(Plugin).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]

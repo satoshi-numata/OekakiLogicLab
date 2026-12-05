@@ -6,7 +6,7 @@ namespace OekakiLogic.Engine;
 public static class EngineInfo
 {
     /// <summary>エンジンの版。意味が変わる変更で上げる。</summary>
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
 
     /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
     public const string Strategy = "priority-restart-v1";
@@ -41,17 +41,21 @@ public enum RunStatus
 /// <param name="PluginId">プラグイン ID（例: <c>human.my-rule</c>）。実行内で一意。</param>
 /// <param name="Version">プラグインの版（例: <c>0.1.0</c>）。</param>
 /// <param name="Algorithm">プラグインのインスタンス。</param>
-public sealed record PluginBinding(string PluginId, string Version, IAlgorithm Algorithm)
+public sealed record PluginBinding(string PluginId, string Version, object Algorithm)
 {
     /// <summary>コンパイル成果物のハッシュ（例: <c>sha256:…</c>）。ネイティブのテスト用プラグインでは省略可。</summary>
     public string? ArtifactHash { get; init; }
 
     /// <summary>記録用の識別情報（インスタンスを含まない）。</summary>
-    public PluginRef ToRef() => new(PluginId, Version, ArtifactHash);
+    public PluginRef ToRef() => new(PluginId, Version, ArtifactHash) { Role = PluginRoles.Of(Algorithm.GetType())! };
 }
 
 /// <summary>記録・再生用のプラグイン識別情報。</summary>
-public sealed record PluginRef(string PluginId, string Version, string? ArtifactHash = null);
+public sealed record PluginRef(string PluginId, string Version, string? ArtifactHash = null)
+{
+    /// <summary>Role of this pinned version. Older traces contain deductions only.</summary>
+    public string Role { get; init; } = "deduction";
+}
 
 /// <summary>実行の制限。既定値はすべて「エンジン自身では打ち切らない」に近い安全側の値。</summary>
 public sealed record EngineOptions

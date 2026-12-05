@@ -1,6 +1,6 @@
 # AGENTS.md — Oekaki Logic Lab 開発規則
 
-AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、検証基盤は [第3段階報告書](docs/phase-3-report.html)、アプリの設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
+AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、実験と統計は [第4段階報告書](docs/phase-4-report.html)、検証基盤は [第3段階報告書](docs/phase-3-report.html)、アプリの設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
 
 ## 目的
 
@@ -17,13 +17,15 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 - 未信頼コードを安全に実行できると主張しない。Worker は暴走を止めるための分離で、セキュリティ境界ではない。
 - 取り込んだ（第三者の）コードを自動でコンパイル・実行しない。版の成果物はソースからの再コンパイルでハッシュが一致したときだけ使う。
 - UI（`ui/src`）にマスの推論やヒント照合を書かない。問題の構造検査は Contracts（コンパイラ Worker 経由）に任せる。
+- 実験の集計（`ui/src/experiment`）は保存した履歴と実行結果を数えるだけにする。未実行の組合せを推定で埋めない（最小集合は「観測された」もの）。検証の判定で実行結果や集計の状態を書き換えない。
 
 ## 構成と依存方向
 
 | 場所 | 役割 | 参照してよいもの |
 | --- | --- | --- |
 | `src/Contracts` | 公開 API（盤面・推論・プラグイン契約） | BCL のみ |
-| `src/Engine` | 実行方式・構造検査・履歴・JSON | Contracts |
+| `src/PluginContracts` | Deduction・Completion・Strategy の公開契約 | Contracts |
+| `src/Engine` | 実行方式・標準の完成判定と戦略・構造検査・履歴・JSON | Contracts、PluginContracts |
 | `src/Runtime` | .NET WebAssembly。コンパイラ Worker（Roslyn、プラグインは実行しない）と実行 Worker（ロード・セッション） | Contracts、Engine |
 | `src/Validator` | 独立検証。Engine の履歴を読み、独自の行列制約で検査 | Contracts、Engine |
 | `src/ValidatorBrowser`、`src/Cli` | 検証 Worker とネイティブ CLI | Validator、Contracts、Engine |
@@ -31,7 +33,7 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 | `tests/Engine.Tests` | xUnit v3（ネイティブ） | Contracts、Engine |
 | `tests/*.js` | Chrome 上の操作試験と計測 | — |
 
-プラグインのコンパイル参照は `OekakiLogic.Api`・`System.Runtime`・`System.Collections`・`System.Linq` だけ（`src/Runtime/Runtime.csproj` の `PublishPluginReferences`）。Engine はプラグインから参照できない。
+API v2 のプラグインのコンパイル参照は `OekakiLogic.PluginContracts`・`OekakiLogic.Api`・`System.Runtime`・`System.Collections`・`System.Linq` だけ（`src/Runtime/Runtime.csproj` の `PublishPluginReferences`）。API v1 の再コンパイルでは OekakiLogic.PluginContracts を除いた元の4参照を使う。Engine はプラグインから参照できない。
 
 ## コマンド
 
@@ -39,6 +41,7 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 dotnet test --project tests/Validator.Tests # 検証器・全列挙照合
 dotnet test --project tests/Engine.Tests          # ネイティブテスト
 npm run check                           # TypeScript の型検査
+node --test tests/experiment-analysis.test.mjs # 実験の計画・統計の単体テスト
 npm run build                           # dist/ を再生成（NuGet はロックファイル固定）
 npm start                               # http://127.0.0.1:38471/
 ```

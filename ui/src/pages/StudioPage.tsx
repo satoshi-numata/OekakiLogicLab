@@ -4,17 +4,18 @@ import { decodeBase64, type Marker } from '../dotnet';
 import { download, fileSafe, formatTime, now, sha256, shortHash } from '../model';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
-import { COMPILER, PLUGIN_API_VERSION, masteryLevels, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
+import { COMPILER, PLUGIN_API_VERSION, masteryLevels, roleLabels, type PluginRole, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
 
 const ID_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 
 export const assemblyName = (pluginId: string, version: string | number) => `Plugin_${pluginId.replace(/[^A-Za-z0-9_]/g, '_')}_v${version}`;
 
-const className = (id: string) => {
+const className = (id: string, role: PluginRole) => {
   const last = id.split('.').pop() ?? 'My';
   const name = last.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('').replace(/[^A-Za-z0-9_]/g, '');
-  return (/^[A-Za-z_]/.test(name) ? name : 'P' + name) + 'Algorithm';
+  const suffix = { deduction: 'Deduction', completion: 'Completion', strategy: 'Strategy' }[role];
+  return (/^[A-Za-z_]/.test(name) ? name : 'P' + name) + suffix;
 };
 
 type CompileState =
@@ -34,6 +35,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [metaDirty, setMetaDirty] = useState(false);
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
+  const [newRole, setNewRole] = useState<PluginRole>('deduction');
   const [newId, setNewId] = useState('human.');
   const [draftSaved, setDraftSaved] = useState(true);
 
@@ -144,8 +146,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const time = now();
     const origin: Origin = id.startsWith('ai.') ? 'ai' : id.startsWith('test.') ? 'fixture' : 'human';
     await db.put('plugins', {
-      id, title: id.split('.').pop() ?? id, description: '', rationale: '', origin, author: '', methodCategory: '', mastery: masteryLevels[0],
-      notes: '', draft: pluginTemplate(className(id)), draftUpdatedAt: time, createdAt: time, latestVersion: 0,
+      id, title: id.split('.').pop() ?? id, description: '', rationale: '', origin, author: '', methodCategory: '', role: newRole, mastery: masteryLevels[0],
+      notes: '', draft: pluginTemplate(className(id, newRole), newRole), draftUpdatedAt: time, createdAt: time, latestVersion: 0,
     });
     creating.current = true;
     setSelectedId(id);
@@ -178,11 +180,15 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         setCompileState({ kind: 'error', message: result.message });
         return;
       }
+      if (result.role !== (selected.role ?? 'deduction')) {
+        setCompileState({ kind: 'error', message: `このプラグインの種類は ${roleLabels[selected.role ?? 'deduction']} です。ソースの役割を確認してください。` });
+        return;
+      }
       const image = decodeBase64(result.image);
       const artifactHash = await sha256(image);
       const record: PluginVersionRecord = {
         key: `${selected.id}@${version}`, pluginId: selected.id, version, source, sourceHash, artifactHash,
-        entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(),
+        role: result.role, entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(),
       };
       const plugin = (await db.get('plugins', selected.id)) ?? selected;
       const lineup = settings.lineup.some(e => e.pluginId === selected.id)
@@ -193,13 +199,14 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         put('artifacts', { hash: artifactHash, image, entryType: result.entryType });
         put('plugins', { ...plugin, draft: source, draftUpdatedAt: now(), latestVersion: Number(version) });
       });
-      await updateSettings({ lineup });
+      if (result.role === 'deduction') await updateSettings({ lineup });
+      else if (settings[result.role]?.startsWith(selected.id + '@')) await updateSettings({ [result.role]: record.key });
       reloadPlugins();
       reloadVersions();
       reloadArtifacts();
       dataChanged();
       const pinned = run.active ? '（実行中の推論は開始時の版のまま続きます）' : '';
-      setCompileState({ kind: 'ok', message: `v${version} を保存し、推論の並びをこの版にしました。${pinned}` });
+      setCompileState({ kind: 'ok', message: `v${version} を保存しました。${pinned}` });
     } catch (error) {
       setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
     }
@@ -209,10 +216,12 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const verify = async (v: PluginVersionRecord) => {
     setCompileState({ kind: 'busy', message: `v${v.version} を再コンパイルして照合中…` });
     try {
+      if (v.apiVersion !== 1 && v.apiVersion !== PLUGIN_API_VERSION) throw new Error(`API v${v.apiVersion} はこの環境で再コンパイルできません。`);
       if ((await sha256(v.source)) !== v.sourceHash) throw new Error('ソースのハッシュが記録と一致しません。');
-      const result = await compiler.build(v.source, assemblyName(v.pluginId, v.version));
+      const result = await compiler.build(v.source, assemblyName(v.pluginId, v.version), v.apiVersion);
       if (result.status !== 'ok') throw new Error(result.status === 'contract' ? result.message : 'コンパイルエラーになりました。');
       const image = decodeBase64(result.image);
+      if (result.role !== (v.role ?? 'deduction') || result.entryType !== v.entryType) throw new Error('版に記録された役割またはクラス名が一致しません。');
       const hash = await sha256(image);
       if (hash !== v.artifactHash) throw new Error(`成果物のハッシュが一致しません（記録 ${shortHash(v.artifactHash)}、今回 ${shortHash(hash)}）。コンパイラの版が異なる可能性があります。`);
       await db.put('artifacts', { hash, image, entryType: result.entryType });
@@ -245,7 +254,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const remove = async () => {
     if (!selected || !confirm(`${selected.id} と全ての版を削除しますか？ 実行記録は残ります。`)) return;
     await db.deletePlugin(selected.id);
-    await updateSettings({ lineup: settings.lineup.filter(e => e.pluginId !== selected.id) });
+    await updateSettings(await db.settings());
     models.current.get(selected.id)?.dispose();
     models.current.delete(selected.id);
     setSelectedId(null);
@@ -268,6 +277,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       <div className="page-head">
         <h1>プラグイン</h1>
         <form className="inline" onSubmit={e => { e.preventDefault(); create(); }}>
+          <select aria-label="新しいプラグインの種類" value={newRole} onChange={e => setNewRole(e.target.value as PluginRole)}>
+            {Object.entries(roleLabels).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
+          </select>
           <input value={newId} onChange={e => setNewId(e.target.value)} aria-label="新しいプラグインの ID" placeholder="human.my-rule" spellCheck={false} />
           <button type="submit">新規作成</button>
         </form>
@@ -278,7 +290,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
           {sorted.map(p => (
             <button key={p.id} aria-current={selected?.id === p.id ? 'true' : undefined} onClick={() => setSelectedId(p.id)}>
               <strong>{p.title || p.id}</strong>
-              <small>{p.id} · {p.latestVersion ? `v${p.latestVersion}` : '未コンパイル'} · {origins[p.origin]}</small>
+              <small>{roleLabels[p.role ?? 'deduction']} · {p.id} · {p.latestVersion ? `v${p.latestVersion}` : '未コンパイル'} · {origins[p.origin]}</small>
             </button>
           ))}
         </nav>

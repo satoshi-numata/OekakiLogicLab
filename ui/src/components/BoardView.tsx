@@ -13,6 +13,8 @@ export interface Highlights {
   /** Cells or lines named by a failure (contradiction, invalid deduction, puzzle issue). */
   problemCells?: Set<string>;
   problemLines?: LineRef[];
+  /** Visualization layer: a color (and optional short text) per cell, drawn inside the cell. */
+  overlay?: Map<string, { color: string; text?: string; title?: string }>;
 }
 
 interface Props {
@@ -69,6 +71,7 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
       if (highlights.problemCells?.has(key) || lineHit(highlights.problemLines, 'row', y) || lineHit(highlights.problemLines, 'column', x)) classes.push('problem');
       if (preview) classes.push('preview', `preview-${preview}`);
       const stateText = state === 'filled' ? '黒' : state === 'empty' ? '白' : '未確定';
+      const mark = highlights.overlay?.get(key);
       cells.push(
         <div
           key={key}
@@ -76,9 +79,12 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
           data-x={x}
           data-y={y}
           role="gridcell"
-          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'filled' ? '黒' : '白'}）` : ''}`}
+          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'filled' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}`}
+          title={mark?.title}
           style={{ gridColumn: x + 2, gridRow: y + 2 }}
-        />,
+        >
+          {mark && <span className="overlay" style={{ background: mark.color }}>{cellSize >= 20 && mark.text}</span>}
+        </div>,
       );
     }
   }

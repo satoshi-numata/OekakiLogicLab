@@ -22,7 +22,12 @@ public sealed class ReasoningSession
     private readonly List<Step> steps = [];
     private readonly PluginStatistics[] statistics;
     private readonly TimeProvider time;
+    private readonly Dictionary<string, int> deductionIndices = new(StringComparer.Ordinal);
     private long computeTicks;
+    private bool checkStartOnFirstStep;
+    private readonly IReadOnlyList<PluginBinding> bindings;
+    private PluginBinding completion = new("BasicCompletion", "1", new BasicCompletion());
+    private PluginBinding strategy = new("BasicStrategy", "1", new BasicStrategy());
 
     /// <summary>問題の初期盤面から実行を始める。問題に不備があれば <see cref="RunStatus.InvalidInput"/> で始まる。</summary>
     public ReasoningSession(Puzzle puzzle, IEnumerable<PluginBinding> plugins, EngineOptions? options = null, TimeProvider? timeProvider = null)
@@ -42,7 +47,8 @@ public sealed class ReasoningSession
         Puzzle = puzzle;
         Options = options ?? EngineOptions.Default;
         time = timeProvider ?? TimeProvider.System;
-        Plugins = Array.AsReadOnly(plugins.ToArray());
+        bindings = Array.AsReadOnly(plugins.ToArray());
+        Plugins = Array.AsReadOnly(bindings.Where(p => p?.Algorithm is IAlgorithm).ToArray());
         statistics = Plugins.Select(p => new PluginStatistics(p?.PluginId ?? "")).ToArray();
         Statistics = Array.AsReadOnly(statistics);
         Steps = steps.AsReadOnly();
@@ -64,13 +70,16 @@ public sealed class ReasoningSession
             return;
         }
         InitialBoard = Board = start ?? Board.Create(puzzle);
-        CheckBoard(InitialBoard.Lines.Select(l => l.Id));
+        // Hand the host the initial trace before entering authored completion code.
+        // A hard Worker timeout on this first check can then be recorded against the run.
+        checkStartOnFirstStep = completion.Algorithm is not BasicCompletion;
+        if (!checkStartOnFirstStep) CheckBoard(default);
     }
 
     /// <summary>問題。</summary>
     public Puzzle Puzzle { get; }
 
-    /// <summary>有効なプラグイン（優先順）。</summary>
+    /// <summary>有効な Deduction（設定順）。</summary>
     public IReadOnlyList<PluginBinding> Plugins { get; }
 
     /// <summary>実行の制限。</summary>
@@ -104,17 +113,31 @@ public sealed class ReasoningSession
     public StepOutcome Step(CancellationToken cancellationToken = default)
     {
         if (Status != RunStatus.Running) return new(Status, null, Termination);
+        if (checkStartOnFirstStep)
+        {
+            checkStartOnFirstStep = false;
+            CheckBoard(cancellationToken);
+            if (Status != RunStatus.Running) return new(Status, null, Termination);
+        }
         var board = Board!;
         if (Options.MaxSteps is { } maxSteps && steps.Count >= maxSteps)
             return Stop(new Termination(RunStatus.LimitReached, "limit.steps", $"手数の上限 {maxSteps} に達しました。"));
 
-        for (var i = 0; i < Plugins.Count; i++)
+        var remaining = Plugins.Select(p => p.PluginId).ToList();
+        while (remaining.Count > 0)
         {
             if (cancellationToken.IsCancellationRequested)
                 return Stop(new Termination(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。"));
             if (RunTimeExceeded(0))
                 return Stop(RunTimeout());
 
+            if (!InvokePolicy(strategy, token => ((IStrategyPlugin)strategy.Algorithm).SelectNext(
+                board, remaining.AsReadOnly(), token), cancellationToken, out var selected))
+                return new(Status, null, Termination);
+            if (selected is null) return Stop(new(RunStatus.Stalled, "stalled.strategy", "戦略がこの盤面での推論を終了しました。") { PluginId = strategy.PluginId });
+            if (!remaining.Remove(selected)) return Stop(new(RunStatus.PluginError, "strategy.selection",
+                "戦略が未試行の一覧にない推論を指定しました。") { PluginId = strategy.PluginId });
+            int i = deductionIndices[selected];
             var plugin = Plugins[i];
             var stats = statistics[i];
             var attempt = Evaluate(plugin, stats, board, cancellationToken, countForRun: true);
@@ -128,11 +151,7 @@ public sealed class ReasoningSession
             stats.NewCells += check.Changes.Count;
             stats.NewFilled += check.Changes.Count(a => a.State == CellState.Filled);
 
-            var touched = check.Changes
-                .SelectMany(a => new[] { LineRef.Row(a.Cell.Y), LineRef.Column(a.Cell.X) })
-                .Distinct()
-                .OrderBy(l => l.Axis).ThenBy(l => l.Index);
-            CheckBoard(touched);
+            CheckBoard(cancellationToken);
             return new(Status, step, Termination);
         }
         return Stop(new Termination(RunStatus.Stalled, "stalled", "有効なプラグインをすべて試しましたが、新しく確定するマスはありませんでした。"));
@@ -153,6 +172,7 @@ public sealed class ReasoningSession
     {
         ArgumentNullException.ThrowIfNull(plugin);
         if (Board is null) throw new InvalidOperationException("入力異常の実行ではプラグインを試せません。");
+        if (plugin.Algorithm is not IAlgorithm) throw new ArgumentException("試行の対象は Deduction です。", nameof(plugin));
         var attempt = Evaluate(plugin, new PluginStatistics(plugin.PluginId), Board, cancellationToken, countForRun: false);
         return new TrialResult(plugin.ToRef(), attempt.Check is { IsProgress: true } ? attempt.Check : null, attempt.Failure);
     }
@@ -161,11 +181,11 @@ public sealed class ReasoningSession
     public RunTrace ToTrace() => new(
         Puzzle,
         InitialBoard,
-        Plugins.Select(p => p.ToRef()).ToArray(),
+        bindings.Where(p => p?.Algorithm != null).Select(p => p.ToRef()).ToArray(),
         Options,
         Status,
         Termination,
-        steps.ToArray());
+        steps.ToArray()) { Strategy = strategy.Algorithm is BasicStrategy ? EngineInfo.Strategy : "plugin-selected-v1" };
 
     private Attempt Evaluate(PluginBinding plugin, PluginStatistics stats, Board board, CancellationToken cancellationToken, bool countForRun)
     {
@@ -215,7 +235,7 @@ public sealed class ReasoningSession
     private Attempt Enumerate(Call call)
     {
         var plugin = call.Plugin;
-        var sequence = plugin.Algorithm.Infer(call.Board, call.Token);
+        var sequence = ((IAlgorithm)plugin.Algorithm).Infer(call.Board, call.Token);
         if (sequence is null)
             return new(null, Fail(RunStatus.InvalidDeduction, "plugin.null-sequence", "Infer が null を返しました。何もなければ空の列挙を返してください。", plugin));
         call.Enumerator = sequence.GetEnumerator();
@@ -256,7 +276,8 @@ public sealed class ReasoningSession
     private Termination? CheckBindings()
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var plugin in Plugins)
+        var roles = new HashSet<string>();
+        foreach (var plugin in bindings)
         {
             if (plugin is null)
                 return new(RunStatus.InvalidInput, "plugin.null", "プラグインの一覧に null が含まれています。");
@@ -266,6 +287,12 @@ public sealed class ReasoningSession
                 return new(RunStatus.InvalidInput, "plugin.instance", $"{plugin.PluginId} のインスタンスがありません。") { PluginId = plugin.PluginId };
             if (!ids.Add(plugin.PluginId))
                 return new(RunStatus.InvalidInput, "plugin.duplicate", $"{plugin.PluginId} が複数回指定されています。") { PluginId = plugin.PluginId };
+            var role = PluginRoles.Of(plugin.Algorithm.GetType());
+            if (role == null || (role != "deduction" && !roles.Add(role)))
+                return new(RunStatus.InvalidInput, "plugin.role", "完成判定と戦略は各1件、各プラグインの役割は1種類です。") { PluginId = plugin.PluginId };
+            if (role == "completion") completion = plugin;
+            else if (role == "strategy") strategy = plugin;
+            else deductionIndices.Add(plugin.PluginId, deductionIndices.Count);
         }
         return null;
     }
@@ -281,22 +308,47 @@ public sealed class ReasoningSession
         return null;
     }
 
-    private void CheckBoard(IEnumerable<LineRef> lines)
+    private void CheckBoard(CancellationToken cancellationToken)
     {
-        var violations = ClueCheck.FindViolations(Board!, lines);
-        if (violations.Count > 0)
+        var board = Board!;
+        if (!InvokePolicy(completion, token => ((ICompletionPlugin)completion.Algorithm).Check(board, token),
+            cancellationToken, out var verdict)) return;
+        if (verdict == CompletionStatus.Incomplete) return;
+        if (verdict == CompletionStatus.Contradiction)
         {
-            Finish(new Termination(RunStatus.Contradiction, "contradiction.line",
-                $"確定した {string.Join("、", violations.Select(Describe))} がヒントと一致しません。") { Lines = violations });
+            var violations = ClueCheck.FindViolations(board);
+            var message = violations.Count > 0 ? $"確定した {string.Join("、", violations.Select(Describe))} がヒントと一致しません。"
+                : "完成判定プラグインが矛盾を報告しました。";
+            Finish(new Termination(RunStatus.Contradiction, violations.Count > 0 ? "contradiction.line" : "contradiction.completion", message)
+                { Lines = violations, PluginId = completion.Algorithm is BasicCompletion ? null : completion.PluginId });
         }
-        else if (Board!.IsComplete)
+        else if (verdict == CompletionStatus.Complete && board.IsComplete && ClueCheck.FindViolations(board).Count == 0)
+            Finish(new(RunStatus.Solved, "solved", "全マスが確定し、すべてのヒントと一致しました。"));
+        else
+            Finish(new(RunStatus.PluginError, "completion.invalid", "完成判定の結果が無効、または完成宣言が盤面と一致しません。") { PluginId = completion.PluginId });
+    }
+
+    private bool InvokePolicy<T>(PluginBinding binding, Func<CancellationToken, T> call, CancellationToken user, out T value)
+    {
+        value = default!;
+        if (user.IsCancellationRequested)
         {
-            // Every line is complete here; re-check all of them so SOLVED never depends on incremental bookkeeping.
-            var all = ClueCheck.FindViolations(Board);
-            Finish(all.Count == 0
-                ? new Termination(RunStatus.Solved, "solved", "全マスが確定し、すべてのヒントと一致しました。")
-                : new Termination(RunStatus.Contradiction, "contradiction.line", "完成した盤面がヒントと一致しません。") { Lines = all });
+            Finish(Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", binding));
+            return false;
         }
+        var started = time.GetTimestamp();
+        using var timeout = Options.PerCallTimeLimit is {} limit ? new CancellationTokenSource(limit, time) : null;
+        using var linked = timeout == null ? null : CancellationTokenSource.CreateLinkedTokenSource(user, timeout.Token);
+        try { value = call(linked?.Token ?? user); }
+        catch (OperationCanceledException) when (user.IsCancellationRequested || timeout?.IsCancellationRequested == true) { }
+        catch (Exception ex) { Finish(PluginError("plugin.exception", ex, binding, -1)); }
+        finally { computeTicks += time.GetTimestamp() - started; }
+        if (Status != RunStatus.Running) return false;
+        if (user.IsCancellationRequested) Finish(Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", binding));
+        else if (timeout?.IsCancellationRequested == true || Options.PerCallTimeLimit is {} budget && time.GetElapsedTime(started) > budget)
+            Finish(Fail(RunStatus.Timeout, "timeout.call", "プラグイン呼出しの時間制限を超えました。", binding));
+        else if (RunTimeExceeded(0)) Finish(RunTimeout());
+        return Status == RunStatus.Running;
     }
 
     private bool RunTimeExceeded(long pending) =>

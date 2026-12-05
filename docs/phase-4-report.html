@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>第4段階　一括実験・組合せ探索・推論の可視化 | Oekaki Logic Lab</title>
+<style>
+:root{font:16px/1.75 system-ui,sans-serif;color:#203434;background:#f3f6f5}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;background:white;padding:clamp(20px,5vw,60px)}header{border-top:6px solid #177662}h1,h2,h3{line-height:1.4}h1{font-size:clamp(1.6rem,4vw,2.5rem)}h2{margin-top:2.2rem;border-bottom:1px solid #b7d4ca}a{color:#12654d}code,pre{font-family:ui-monospace,monospace;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{padding:.6rem;vertical-align:top;text-align:left;border-bottom:1px solid #d8e5df}th{background:#f0f6f3}td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}details{padding:.6rem 1rem;background:#f1f7f4}summary{cursor:pointer}small{color:#486058}@media print{main{max-width:none;padding:0}h2{break-after:avoid}}
+</style></head><body><main>
+<header><p>Oekaki Logic Lab · 2026年12月5日</p>
+<h1>第4段階　一括実験・組合せ探索・推論の可視化</h1>
+<p>問題の集合に対して、プラグインの集合・版・順序だけを変えた条件を一括で実行し、条件別の集計と基準との差、組合せと順序の影響、手詰まりの位置を比べられるようにした。保存した履歴から各マスを確定したプラグインと手番を盤面に描く。受入条件 A14（同一問題集合に2設定を実行し、条件別集計・除外と追加の差・異常数・CSV / JSON を得る）に合格した。</p>
+</header>
+
+<h2>使い方</h2>
+<ul>
+<li><b>実験</b>で「新しい実験」を押し、問題（タグで選ぶ、または種付きの無作為な絵から生成）、候補の Deduction とその版、計画、完成判定・選択戦略、制限を決めて「作成して実行」を押す。実行回数は作成前に表示する。</li>
+<li>実行は推論画面と別の実行 Worker で条件ごとに進む。停止すると途中まで保存され、「再開」で未実行の組から続ける。停止で打ち切った 1 回は記録せず、集計に入れない。</li>
+<li>結果は「条件別の集計」「問題 × 条件」「組合せ・最小集合」「順序の影響」（順序実験のみ）「手詰まり分析」「実行の詳細」のタブで見る。結果 JSON・実行 CSV・条件 CSV で書き出せる。</li>
+<li>履歴を保存した実験では「未検証の履歴を検証」で全実行の各手を検証器にかけ、「実行の詳細」で推論の可視化と再実行による再現確認ができる。</li>
+</ul>
+
+<h2>実験の計画</h2>
+<p>設計書 12.2 の表の実験のうち、人間の入力を要しない 6 種類を計画として選べる。どの計画にも基準の条件が 1 つあり、他の条件は基準との差で表す。条件は候補の並び順を保ったまま組み立てる。</p>
+<table><thead><tr><th>計画</th><th>条件（候補 n 個）</th><th>基準</th><th>上限</th></tr></thead><tbody>
+<tr><td>条件の比較</td><td>並びを手で組んだ任意個</td><td>選んだ条件</td><td>—</td></tr>
+<tr><td>単独実験</td><td>空集合（対照）と各プラグイン単独、n＋1</td><td>空集合</td><td>—</td></tr>
+<tr><td>追加実験</td><td>基準集合 S と S＋a</td><td>S</td><td>—</td></tr>
+<tr><td>アブレーション</td><td>全集合と 1 つ除いた条件、n＋1</td><td>全集合</td><td>—</td></tr>
+<tr><td>部分集合の全探索</td><td>2<sup>n</sup></td><td>全集合</td><td>n ≤ 12</td></tr>
+<tr><td>順序実験</td><td>n! の全順列、または種付き無作為抽出</td><td>候補の並び順</td><td>全順列は n ≤ 7</td></tr>
+</tbody></table>
+<p>1 実験は条件数 × 問題数で 20,000 回まで。生成問題は種・サイズ・密度から再現でき、ID とタグに種を残す（CC0）。生成した絵は一意解とは限らない。</p>
+
+<h2>集計と指標</h2>
+<p>集計は保存した実行結果と履歴を数えるだけで行い、マスの推論もヒントの照合もしない。結果は解答完了・手詰まり・制限（手数・時間・監視時間）・異常終了（誤推論・矛盾・プラグイン例外・入力異常）の 4 区分に分け、終了コードは別に保持する。</p>
+<table><thead><tr><th>指標</th><th>定義</th></tr></thead><tbody>
+<tr><td>完答率・確定率</td><td>SOLVED 数 / 問題数。確定マス / 総マス。初期マスがある問題では新規確定率も出す。</td></tr>
+<tr><td>検証済み完答</td><td>SOLVED かつ全手が PROVEN の実行数。未検証数を併記する。手が 0 の実行は検証対象の手がなく PROVEN とみなす。</td></tr>
+<tr><td>基準との差</td><td>両条件で実行済みの問題だけで比べた完答数・確定率・異常数の差と、新たに解けた・解けなくなった問題。</td></tr>
+<tr><td>プラグイン別寄与</td><td>手数、確定マス数、黒の数、呼出し回数。一手あたり確定数。単独の因果寄与とは区別して表示する。</td></tr>
+<tr><td>時間</td><td>推論の実測時間の中央値。コンパイルと初回ロードは含めない。監視時間で止めた実行は時間を欠測にする。</td></tr>
+<tr><td>組合せ</td><td>問題ごとに、解いた集合のうち包含最小の族、最小の個数、全最小集合に共通するプラグイン。問題集合全体で最多完答の集合の族。</td></tr>
+<tr><td>順序</td><td>問題ごとの最終盤面の種類数、状態・手数の範囲、先頭のプラグイン別の完答数。</td></tr>
+<tr><td>手詰まり</td><td>問題ごとに、各マスが未確定で残った実行の数を盤面の濃淡で示す。</td></tr>
+</tbody></table>
+<p>最小集合は実行した集合だけから求め、「観測された」最小集合と表示する。部分集合で解けて上位集合で解けない非単調な組は枝刈りせずに一覧にする。順序実験の抽出は数学的な全探索ではないことを画面に明記した。</p>
+
+<h2>再現性・検証・保存</h2>
+<p>各実行に 2 つのハッシュ（正規化 JSON の SHA-256）を付ける。条件ハッシュは問題、開始盤面、プラグイン成果物（ID・版・成果物ハッシュ・役割）、制限、実行方式、Engine・API の版、コンパイラとランタイムの版から作り、時刻と実測時間は含めない。履歴ハッシュは履歴全体から作る。「実行の詳細」の再実行は同じ版をロードし直して履歴ハッシュの一致を確かめる。</p>
+<p>一括検証は持続する検証 Worker を 1 つ使い、同じ問題・同じ直前盤面・同じ割当の手は 1 回だけ検査する。各手は直前盤面を開始盤面とする 1 手の履歴として検証器に渡す。判定は実行ごとに REFUTED ＞ UNSAT_PRESTATE ＞ UNKNOWN ＞ PROVEN の順で合成して保存する。判定は実行の状態や集計の区分を書き換えない。</p>
+<p>IndexedDB を v4 に上げ、実験ストアを追加した。既存のストアとデータは変えない。バックアップは実験を任意の欄として含み、読み込み時に ID の衝突を確認する。実行中のまま書き出された実験は「一時停止」として読み込む。検証用 Worker は 1 Worker あたり 1 回だけ .NET を起動するようにした。</p>
+<p>CLI に <code>experiment</code> を追加した。結果 JSON（または定義だけの JSON）と信頼したバックアップを受け取り、版ごとに 1 回だけ再コンパイルとハッシュ照合を行い、実行ごとに新しいインスタンスを作って同じ Engine で全組を実行する。<code>--trusted-backup</code> の指定がなければ実行しない。</p>
+
+<h2>推論の可視化</h2>
+<p>「実行の詳細」と「記録」で、履歴だけを読んで盤面に重ねて描く。プラグインは動かさない。</p>
+<ul>
+<li><b>プラグイン別</b>: マスを確定したプラグインの色と手番の数字。色は候補の並び順で固定の 8 色を割り当て、9 個目以降は「その他」の灰色にする。条件で一部を除いても残ったプラグインの色は変わらない。</li>
+<li><b>確定した順</b>: 早い手ほど淡い単色の濃淡。</li>
+<li>スライダーで任意の手まで戻せる。確定マス数の推移は階段状の線で、各点の色が手を指したプラグインを示す。点を選ぶとその手まで戻る。</li>
+</ul>
+<p>図には凡例・ホバー時の説明・表を付け、色だけで区別しない（黒は濃い縁、白は ×、数字は手番）。条件別集計の帯グラフは結果の 4 区分に固定の状態色を使う。</p>
+
+<h2>テスト結果</h2>
+<p>macOS のローカル環境で .NET SDK 10.0.300、Node.js 26.12.1、Google Chrome を使用した。テスト用プラグインは固定の答え（5×5 の十字の行）をそのまま返すか、例外を投げるだけで、推論は含まない。</p>
+<table><thead><tr><th>試験</th><th>確認結果</th></tr></thead><tbody>
+<tr><td>単体（Node）</td><td><code>tests/experiment-analysis.test.mjs</code> の 8 件に合格。各計画の条件数・基準・順序、上限と誤り、種の再現性、4 区分、基準との差、包含最小・共通・非単調の組、未実行の集合を推定しないこと、順序の結果数、履歴の要約、正規化 JSON、CSV の引用と空欄を確認した。</td></tr>
+<tr><td>A14（Chrome）</td><td><code>tests/experiment-browser.js</code> の 20 項目に合格。3 プラグイン × 2 問題のアブレーションで、表の基準との差・失った問題・異常数、条件 CSV と実行 CSV、全実行のハッシュを確認した。一括検証で十字の 5 手が PROVEN、可視化で 25 マスすべての色付け、再実行で履歴ハッシュの一致を確認した。</td></tr>
+<tr><td>A01（一括）</td><td>部分集合の全探索で空集合の条件が両問題とも 0 手・確定 0 の STALLED。十字の観測された最小集合が {test.top, test.bottom} の 1 つ。順序実験で 2 通りの順序が同じ最終盤面になった。</td></tr>
+<tr><td>A13（一括）</td><td><code>tests/experiment-parity.mjs</code> で、ブラウザのアブレーション 8 実行を CLI で再実行し、履歴・履歴ハッシュ・要約・条件別集計がすべて一致した。バックアップの指定がない実行が拒否されることも確認した。</td></tr>
+<tr><td>回帰</td><td>Engine・Contracts 105 件、検証器 11 件、TypeScript 型検査、固定依存での配布ビルド、既存の Chrome 操作試験（<code>browser.js</code>、<code>validator-browser.js</code>、<code>plugin-roles-browser.js</code>）、CLI 一致試験（通常・3 役割）に合格した。</td></tr>
+</tbody></table>
+<details><summary>A14 試験のアブレーション結果を開く</summary>
+<p>問題は十字（5×5、一意解）と複数解の例（2×2）。test.throws は常に例外を投げる。全実行の各手は PROVEN だった。</p>
+<table><thead><tr><th>条件</th><th>十字</th><th>複数解の例</th></tr></thead><tbody>
+<tr><td>全集合（基準）</td><td>SOLVED、5 手、25 / 25</td><td>PLUGIN_ERROR、0 手</td></tr>
+<tr><td>全集合 − test.top</td><td>PLUGIN_ERROR、3 手、15 / 25</td><td>PLUGIN_ERROR、0 手</td></tr>
+<tr><td>全集合 − test.bottom</td><td>PLUGIN_ERROR、3 手、15 / 25</td><td>PLUGIN_ERROR、0 手</td></tr>
+<tr><td>全集合 − test.throws</td><td>SOLVED、5 手、25 / 25</td><td>STALLED、0 手</td></tr>
+</tbody></table>
+<p>test.top を除くと完答が 1 減り（十字を失う）、test.throws を除くと異常終了が 1 減って手詰まりに変わる。これは表・条件 CSV の差の欄と一致した。</p></details>
+<p>試験中、記録画面に可視化を加えたことで同名の「最初へ」ボタンが 2 つになり、既存の操作試験が失敗した。可視化側のボタンを「可視化を最初の手へ」「可視化を最後の手へ」に改名した。既存試験の再生盤面の黒マス数は、可視化の盤面を除いて数えるよう絞り込んだ。判定の内容は変えていない。</p>
+
+<h2>仕様からの変更と残る範囲</h2>
+<ul>
+<li>Contracts・PluginContracts・Engine の公開型と動作は変更していない。プラグインのコンパイル参照も同じ。<code>plugins/human/</code> には触れていない。</li>
+<li>統計は 1 つの TypeScript モジュールで計算し、画面と Node（型注釈の除去による直接読込）の両方から使う。CLI は履歴だけを出力し、集計は同じモジュールで行う。</li>
+<li>大きな候補集合の予算付き探索・貪欲法（設計書 12.2）は未実装。部分集合は 12 個、全順列は 7 個までで、それを超える順序は無作為抽出で扱う。</li>
+<li>学習用・評価用（ホールドアウト）の問題集合の区別は、タグによる選択で代用している。問題ごとの一意性の確認状況は実験に保存していない（生成問題は一意解とは限らない）。</li>
+<li>一括実行は 1 つの実行 Worker で逐次に行う。ページを閉じると実行は止まり、次に開いて「再開」すると未実行の組から続く。並列実行はしていない。</li>
+<li>履歴を保存すると実験の容量が大きくなる。既定は 400 回以下のときだけ保存する。保存しない実験では検証・可視化・再現確認ができない（集計と CSV は可能）。</li>
+<li>大規模な問題集合での所要時間と容量は計測していない。Windows・他ブラウザ・公開配信は確認範囲外。</li>
+<li>AI 寄与分析（A16）、認知的負荷・習得状態の記録、紙とペンでの学習評価は第5段階の範囲とした。</li>
+</ul>
+<p>次の第5段階は、人間のベースラインを固定したうえで AI 由来のルールを別集合として加え、今回の追加実験・アブレーションで Human-only・AI-only・Human＋AI を比べ、寄与を分けて記録すること（A16）。</p>
+<p><a href="../README.md">再現コマンド（README）</a> · <a href="phase-3-report.html">第3段階報告書</a> · <a href="nonogram_reasoning_lab_project_spec.html#chapter-12">設計書 第12章</a></p>
+</main></body></html>
