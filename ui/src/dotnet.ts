@@ -114,7 +114,9 @@ export class DotnetWorker {
 // ---- Compiler -------------------------------------------------------------------------------
 
 export interface Marker { id: string; message: string; severity: 'Error' | 'Warning'; line: number; column: number; endLine: number; endColumn: number }
-export interface Completion { start: number; end: number; items: { label: string; kind: string; insertText: string }[] }
+/** A public API type (`member` absent) or member; `variable` names the person's local typed by it. */
+export interface ApiSymbol { type: string; member?: string; variable?: string }
+export interface Completion { start: number; end: number; items: { label: string; kind: string; insertText: string; detail?: string; api?: ApiSymbol }[] }
 export type BuildResult =
   | { status: 'compile'; markers: Marker[] }
   | { status: 'contract'; message: string; markers: Marker[] }
@@ -132,6 +134,10 @@ export class CompilerClient {
   }
   async complete(source: string, offset: number): Promise<Completion> {
     return JSON.parse(await this.worker.call<string>('Complete', [source, offset], COMPILER_TIMEOUT));
+  }
+  /** The public API symbol at the caret (or just after an identifier), resolved by Roslyn; null elsewhere. */
+  async symbolAt(source: string, offset: number): Promise<ApiSymbol | null> {
+    return JSON.parse(await this.worker.call<string>('SymbolAt', [source, offset], COMPILER_TIMEOUT));
   }
   async build(source: string, assemblyName: string, apiVersion = 2): Promise<BuildResult> {
     return JSON.parse(await this.worker.call<string>(apiVersion === 1 ? 'BuildLegacy' : 'Build', [source, assemblyName], COMPILER_TIMEOUT));

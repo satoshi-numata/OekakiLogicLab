@@ -2,6 +2,8 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
 using Microsoft.CodeAnalysis.Recommendations;
 using Microsoft.CodeAnalysis.Text;
@@ -83,9 +85,101 @@ public static partial class CompilerService
             .DistinctBy(s => (s.Name, s.Kind))
             .Select(s => new {
                 label = s.Name, kind = s is INamedTypeSymbol type ? type.TypeKind.ToString() : s.Kind.ToString(),
-                insertText = SyntaxFacts.GetKeywordKind(s.Name) == SyntaxKind.None ? s.Name : "@" + s.Name
+                insertText = SyntaxFacts.GetKeywordKind(s.Name) == SyntaxKind.None ? s.Name : "@" + s.Name,
+                detail = s.ToDisplayString(SymbolDisplayFormat.CSharpShortErrorMessageFormat),
+                api = ApiMember(s)
             });
-        return JsonSerializer.Serialize(new { start, end, items });
+        return JsonSerializer.Serialize(new { start, end, items }, Json);
+    }
+
+    // ---- API reference lookup ------------------------------------------------------------------
+    // The studio shows the reference entry for the API symbol under the caret. This only names symbols; it never
+    // inspects what the plugin deduces.
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    /// <summary>A public API type (<see cref="Member"/> null) or member; <see cref="Variable"/> names a local typed by it.</summary>
+    private sealed record ApiSymbol(string Type, string? Member, string? Variable = null);
+
+    /// <summary>
+    /// The public API type or member at <paramref name="offset"/> (also just after an identifier), or null.
+    /// Overrides resolve to the base member, and the person's locals, parameters, fields and properties to their API type.
+    /// </summary>
+    [JSExport]
+    public static async Task<string> SymbolAt(string source, int offset)
+    {
+        var doc = GetDocument(source);
+        var position = Math.Clamp(offset, 0, source.Length);
+        if (position > 0 && SyntaxFacts.IsIdentifierPartCharacter(source[position - 1])
+            && (position == source.Length || !SyntaxFacts.IsIdentifierPartCharacter(source[position])))
+            position--;
+        var symbol = await SymbolFinder.FindSymbolAtPositionAsync(doc, position);
+        if (symbol is null) return "null";
+        var found = ApiMember(symbol) ?? Declared(symbol) ?? await Receiver(doc, position, symbol);
+        return found is null ? "null" : JsonSerializer.Serialize(found, Json);
+    }
+
+    private static bool IsApi(INamedTypeSymbol type) =>
+        type.ContainingAssembly?.Name is "OekakiLogic.Api" or "OekakiLogic.PluginContracts"
+        && type.DeclaredAccessibility == Accessibility.Public;
+
+    private static string MemberName(ISymbol symbol) => symbol switch
+    {
+        IPropertySymbol { IsIndexer: true } => "Item",
+        IMethodSymbol { MethodKind: MethodKind.Constructor } => ".ctor",
+        _ => symbol.Name,
+    };
+
+    /// <summary>An API type, an API type's member, or the API member that the person's member overrides.</summary>
+    private static ApiSymbol? ApiMember(ISymbol symbol)
+    {
+        symbol = symbol.OriginalDefinition;
+        if (symbol is INamedTypeSymbol type) return IsApi(type) ? new(type.Name, null) : null;
+        if (symbol.ContainingType is { } container && IsApi(container)) return new(container.Name, MemberName(symbol));
+        if (symbol is IMethodSymbol { OverriddenMethod: { } overridden }) return ApiMember(overridden);
+        if (symbol is IMethodSymbol method && method.ContainingType is { } owner)
+            foreach (var api in owner.AllInterfaces.Where(IsApi))
+                foreach (var candidate in api.GetMembers().OfType<IMethodSymbol>())
+                    if (SymbolEqualityComparer.Default.Equals(owner.FindImplementationForInterfaceMember(candidate), method))
+                        return new(api.Name, candidate.Name);
+        return null;
+    }
+
+    /// <summary>The person's variable, parameter, field or property whose type is (or contains) an API type.</summary>
+    private static ApiSymbol? Declared(ISymbol symbol)
+    {
+        var type = symbol switch
+        {
+            ILocalSymbol local => local.Type,
+            IParameterSymbol parameter => parameter.Type,
+            IFieldSymbol field => field.Type,
+            IPropertySymbol property => property.Type,
+            _ => null,
+        };
+        return type is not null && ApiTypeIn(type) is { } api ? new(api.Name, null, symbol.Name) : null;
+    }
+
+    private static INamedTypeSymbol? ApiTypeIn(ITypeSymbol type) => type switch
+    {
+        INamedTypeSymbol named when IsApi(named) => named,
+        INamedTypeSymbol { IsGenericType: true } generic => generic.TypeArguments.Select(ApiTypeIn).FirstOrDefault(t => t is not null),
+        IArrayTypeSymbol array => ApiTypeIn(array.ElementType),
+        _ => null,
+    };
+
+    /// <summary>A collection member read through an API type, such as <c>line.Count</c> on an IReadOnlyLine.</summary>
+    private static async Task<ApiSymbol?> Receiver(Document doc, int position, ISymbol symbol)
+    {
+        var root = await doc.GetSyntaxRootAsync();
+        var model = await doc.GetSemanticModelAsync();
+        if (root is null || model is null) return null;
+        if (root.FindToken(position).Parent is not SimpleNameSyntax name
+            || name.Parent is not MemberAccessExpressionSyntax access || access.Name != name) return null;
+        return model.GetTypeInfo(access.Expression).Type is INamedTypeSymbol receiver && IsApi(receiver)
+            ? new(receiver.Name, MemberName(symbol)) : null;
     }
 
     /// <summary>

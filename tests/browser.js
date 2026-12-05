@@ -64,15 +64,31 @@ async page => {
     const editor = () => tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     const diagnostics = () => tab.locator('[data-testid=diagnostics]');
     const compileState = () => tab.locator('[data-testid=compile-state]').innerText();
-    const editorLines = () => tab.locator('.view-line').allInnerTexts();
+    // Monaco reuses line nodes, so order them by position rather than by DOM order.
+    const editorLines = () => tab.locator('.view-line').evaluateAll(lines =>
+      lines.sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map(l => l.innerText));
     const setSource = async text => {
       await editor().focus();
       await tab.keyboard.press('Escape');
       await tab.keyboard.press(mod + '+a');
       await tab.keyboard.insertText(text);
     };
-    const waitClean = () => tab.waitForFunction(() =>
-      document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
+    // The studio shows diagnostics, versions and plugin info as tabs under the editor.
+    const showTab = async (page, name) => {
+      const handle = page.getByRole('tab', { name: new RegExp('^' + name) });
+      if ((await handle.getAttribute('aria-selected')) !== 'true') await handle.click();
+    };
+    const versionRows = async () => {
+      await showTab(tab, '版');
+      const count = await tab.locator('table.versions tbody tr').count();
+      await showTab(tab, 'コード診断');
+      return count;
+    };
+    const waitClean = async () => {
+      await showTab(tab, 'コード診断');
+      await tab.waitForFunction(() =>
+        document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
+    };
     const create = async id => {
       await go('studio');
       await tab.getByLabel('新しいプラグインの ID').fill(id);
@@ -108,25 +124,35 @@ async page => {
     await setSource(plugin('Broken', 'int count = "text";\n        yield break;'));
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CS0029'), null, { timeout: 30000 });
     const diagText = await diagnostics().innerText();
+    // Show the top of the source so the rendered lines start at line 1.
+    await tab.keyboard.press(mod === 'Meta' ? 'Meta+ArrowUp' : 'Control+Home');
+    await tab.waitForTimeout(100);
     const lines = (await editorLines()).map(l => l.replace(/ /g, ' '));
     const brokenLine = lines.findIndex(l => l.includes('"text"')) + 1;
     const brokenColumn = lines[brokenLine - 1].indexOf('"text"') + 1;
     check('A07 diagnostic position of the type error', diagText.includes(`${brokenLine} 行 ${brokenColumn} 列 · CS0029`), { diagText, brokenLine, brokenColumn });
     await button('コンパイルして版を保存').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
+    await showTab(tab, '版');
     check('A07 failed compile creates no version', await tab.getByText('まだ版がありません').isVisible(), await compileState());
+    await showTab(tab, 'コード診断');
     const messy = plugin('Messy', 'for(var i=0;i<board.Width;i++){ct.ThrowIfCancellationRequested();}\n  yield break;');
     await setSource(messy);
     await waitClean();
     await button('整形').click();
     await tab.waitForFunction(() => [...document.querySelectorAll('.view-line')].some(l => l.textContent.replace(/ /g, ' ').includes('for (var i = 0; i < board.Width; i++)')), null, { timeout: 30000 });
     const squash = s => s.replace(/\s+/g, '');
-    const formatted = (await editorLines()).join('\n');
+    // Read the whole source from the autosaved draft: the editor only renders the lines in view.
+    let formatted = '';
+    for (let i = 0; i < 50 && !formatted.includes('for (var i = 0; i < board.Width; i++)'); i++) {
+      await tab.waitForTimeout(100);
+      formatted = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'test.scratch')).draft);
+    }
     check('A07 formatting changes layout only', squash(formatted) === squash(messy), { formatted });
     timings.compileV1Ms = await compile(null, 'v1 を保存');
-    check('formatted source compiles to v1', (await tab.locator('table.versions tbody tr').count()) === 1, await compileState());
+    check('formatted source compiles to v1', (await versionRows()) === 1, await compileState());
     timings.compileSameMs = await compile(null, '新しい版は作りません');
-    check('unchanged source does not create a version', (await tab.locator('table.versions tbody tr').count()) === 1, await compileState());
+    check('unchanged source does not create a version', (await versionRows()) === 1, await compileState());
 
     // Plugins used in the runs below.
     for (const [id, source] of [['test.fixed-cross', fixedCross], ['test.throws', throws], ['test.loops', loops], ['test.endless', endless]]) {
@@ -298,6 +324,7 @@ async page => {
         && imported.generation === generation, imported);
     await o.evaluate(() => { location.hash = '#/studio?id=test.fixed-cross'; });
     await o.getByRole('heading', { name: 'test.fixed-cross.cs' }).waitFor({ timeout: 10000 });
+    await showTab(o, '版');
     await o.locator('table.versions tr', { hasText: 'v1' }).getByRole('button', { name: '再コンパイルして照合' }).click();
     await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('ハッシュ一致'), null, { timeout: 60000 });
     check('A15 imported version rebuilds to the recorded artifact hash', true, await o.locator('[data-testid=compile-state]').innerText());

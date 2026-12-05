@@ -1,0 +1,381 @@
+{
+  "$comment": "スタジオの API リファレンス。OekakiLogic.Api と OekakiLogic.PluginContracts の公開型と一致することを tests/Engine.Tests/ApiReferenceTests.cs が確認する。例は API の使い方だけを示し、推論そのものは書かない。",
+  "roles": {
+    "deduction": {
+      "base": "DeductionPlugin",
+      "method": "Infer",
+      "summary": "盤面を読み、論理的に導ける確定を Deduction として列挙する。",
+      "rules": [
+        "盤面は読み取り専用。結果は yield return する Deduction だけで伝える。",
+        "エンジンは列挙の中から「新しいマスを含む最初の一手」だけを受理し、盤面を更新してから改めて Infer を呼ぶ。一度の呼出しで連鎖的に進める必要はない。",
+        "既に同じ値のマスだけの Deduction は進捗に数えず、次の列挙に進む。",
+        "既知の値と衝突するマス・盤面外・同じ一手内の重複・0 件の Assignments・null の Evidence は INVALID_DEDUCTION で止まる。",
+        "時刻・乱数・ファイル・ネットワーク・他プラグインの状態に依存しない。同じ盤面には同じ列挙を返す。",
+        "長いループでは ct.ThrowIfCancellationRequested() を呼ぶ。何も導けなければ yield break（空の列挙）で手詰まり（STALLED）になる。"
+      ]
+    },
+    "completion": {
+      "base": "CompletionPlugin",
+      "method": "Check",
+      "summary": "盤面が完成・未完成・矛盾のどれかを判定する。実行開始時と一手ごとに呼ばれる。",
+      "rules": [
+        "Complete を返しても、エンジンが全マス確定とヒントとの一致を確かめてから SOLVED にする。一致しなければ PLUGIN_ERROR。",
+        "Contradiction を返すと CONTRADICTION で実行が終わる。",
+        "Incomplete なら推論を続ける。",
+        "完成判定は実行に 1 つだけ。指定しなければ標準の完成判定が使われる。"
+      ]
+    },
+    "strategy": {
+      "base": "StrategyPlugin",
+      "method": "SelectNext",
+      "summary": "この盤面で次に試す Deduction プラグインを、未試行の ID の一覧から選ぶ。",
+      "rules": [
+        "remaining は、この盤面でまだ試していない推論の ID（並びの設定順）。",
+        "選んだ推論が新しいマスを確定すると盤面が進み、remaining は全件に戻る。",
+        "null を返すと、この盤面での推論を終えて STALLED（stalled.strategy）になる。",
+        "remaining にない ID を返すと PLUGIN_ERROR。戦略は実行に 1 つだけ。"
+      ]
+    }
+  },
+  "groups": [
+    { "title": "プラグインの基底クラス", "types": ["DeductionPlugin", "CompletionPlugin", "StrategyPlugin", "Plugin", "CompletionStatus"] },
+    { "title": "盤面を読む", "types": ["IReadOnlyBoard", "IReadOnlyLine", "CellState", "Cell", "LineRef", "Axis"] },
+    { "title": "推論を返す", "types": ["Deduction", "CellAssignment", "Evidence"] },
+    { "title": "役割のインターフェイス", "types": ["IAlgorithm", "IDeductionPlugin", "ICompletionPlugin", "IStrategyPlugin"] },
+    { "title": "問題と盤面の実体（主にテスト・ツール用）", "types": ["Board", "Puzzle", "PuzzleIssue", "PuzzleException", "PluginApi"] }
+  ],
+  "types": [
+    {
+      "name": "DeductionPlugin",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "abstract class",
+      "signature": "public abstract class DeductionPlugin : Plugin, IDeductionPlugin",
+      "summary": "推論（Deduction）プラグインの基底クラス。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、Infer を override する。",
+      "example": "public sealed class MyDeduction : DeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)\n    {\n        foreach (var line in board.Lines)\n        {\n            ct.ThrowIfCancellationRequested();\n            // 成立したときだけ yield return new Deduction(...);\n        }\n        yield break;\n    }\n}",
+      "members": [
+        {
+          "name": "Infer",
+          "signature": "public abstract IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)",
+          "summary": "盤面から導ける推論を、試したい順に列挙する。何も導けなければ空の列挙を返す。",
+          "params": { "board": "現在の盤面（読み取り専用）。", "cancellationToken": "停止要求。時間制限・停止操作で取り消される。" },
+          "returns": "推論の列挙。yield return で 1 件ずつ返すと、エンジンは受理した時点で列挙を打ち切る。",
+          "notes": ["null を返すと INVALID_DEDUCTION（plugin.null-sequence）になる。空なら yield break。"]
+        }
+      ]
+    },
+    {
+      "name": "CompletionPlugin",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "abstract class",
+      "signature": "public abstract class CompletionPlugin : Plugin, ICompletionPlugin",
+      "summary": "完成判定（Completion）プラグインの基底クラス。Check を override する。",
+      "example": "public sealed class MyCompletion : CompletionPlugin\n{\n    public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken ct)\n    {\n        // 盤面を読む例: 未確定マスが残っていれば未完成\n        for (var y = 0; y < board.Height; y++)\n            for (var x = 0; x < board.Width; x++)\n                if (board[x, y] == CellState.Unknown) return CompletionStatus.Incomplete;\n        return CompletionStatus.Complete;\n    }\n}",
+      "members": [
+        {
+          "name": "Check",
+          "signature": "public abstract CompletionStatus Check(IReadOnlyBoard board, CancellationToken cancellationToken)",
+          "summary": "盤面が完成・未完成・矛盾のどれかを返す。",
+          "params": { "board": "現在の盤面（読み取り専用）。", "cancellationToken": "停止要求。" },
+          "returns": "CompletionStatus の値。"
+        }
+      ]
+    },
+    {
+      "name": "StrategyPlugin",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "abstract class",
+      "signature": "public abstract class StrategyPlugin : Plugin, IStrategyPlugin",
+      "summary": "選択戦略（Strategy）プラグインの基底クラス。SelectNext を override する。",
+      "example": "public sealed class MyStrategy : StrategyPlugin\n{\n    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken ct)\n    {\n        // 設定順のまま先頭を選ぶ（標準の戦略と同じ）\n        return remaining.Count > 0 ? remaining[0] : null;\n    }\n}",
+      "members": [
+        {
+          "name": "SelectNext",
+          "signature": "public abstract string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken cancellationToken)",
+          "summary": "未試行の推論 ID から次に試すものを 1 つ選ぶ。null でこの盤面での推論を終える。",
+          "params": { "board": "現在の盤面（読み取り専用）。", "remaining": "この盤面でまだ試していない推論のプラグイン ID（設定順）。", "cancellationToken": "停止要求。" },
+          "returns": "remaining に含まれる ID、または null。"
+        }
+      ]
+    },
+    {
+      "name": "Plugin",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "abstract class",
+      "signature": "public abstract class Plugin",
+      "summary": "3 種類のプラグインの共通の基底クラス。直接は継承せず、DeductionPlugin・CompletionPlugin・StrategyPlugin のどれかを継承する。",
+      "members": [
+        { "name": "ApiVersion", "signature": "public const int ApiVersion = 2", "summary": "この基底クラスが属するプラグイン API の版。版の記録に使われる。" }
+      ]
+    },
+    {
+      "name": "CompletionStatus",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "enum",
+      "signature": "public enum CompletionStatus",
+      "summary": "完成判定の結果。",
+      "members": [
+        { "name": "Incomplete", "signature": "Incomplete = 0", "summary": "まだ完成していない。推論を続ける。" },
+        { "name": "Complete", "signature": "Complete = 1", "summary": "完成した。エンジンが全マス確定とヒントとの一致を確かめてから SOLVED にする。" },
+        { "name": "Contradiction", "signature": "Contradiction = 2", "summary": "矛盾している。CONTRADICTION で実行を終える。" }
+      ]
+    },
+    {
+      "name": "IReadOnlyBoard",
+      "assembly": "OekakiLogic.Api",
+      "kind": "interface",
+      "signature": "public interface IReadOnlyBoard",
+      "summary": "読み取り専用の盤面。プラグインはこの型だけを通して盤面を読む。座標は 0 始まりで、X が列（左から）、Y が行（上から）。",
+      "example": "for (var y = 0; y < board.Height; y++)\n    for (var x = 0; x < board.Width; x++)\n        if (board[x, y] == CellState.Unknown) { /* 未確定マス */ }",
+      "members": [
+        { "name": "Width", "signature": "int Width { get; }", "summary": "列数。X の範囲は 0 ～ Width-1。" },
+        { "name": "Height", "signature": "int Height { get; }", "summary": "行数。Y の範囲は 0 ～ Height-1。" },
+        { "name": "Item", "signature": "CellState this[int x, int y] { get; }\nCellState this[Cell cell] { get; }", "summary": "マスの状態。座標でも Cell でも指定できる。範囲外は ArgumentOutOfRangeException。", "example": "var state = board[x, y];\nvar same = board[new Cell(x, y)];" },
+        { "name": "GetRow", "signature": "IReadOnlyLine GetRow(int y)", "summary": "y 行目（0 始まり）。" },
+        { "name": "GetColumn", "signature": "IReadOnlyLine GetColumn(int x)", "summary": "x 列目（0 始まり）。" },
+        { "name": "GetLine", "signature": "IReadOnlyLine GetLine(LineRef line)", "summary": "LineRef で指定した行・列。" },
+        { "name": "Rows", "signature": "IReadOnlyList<IReadOnlyLine> Rows { get; }", "summary": "全行（上から）。" },
+        { "name": "Columns", "signature": "IReadOnlyList<IReadOnlyLine> Columns { get; }", "summary": "全列（左から）。" },
+        { "name": "Lines", "signature": "IEnumerable<IReadOnlyLine> Lines { get; }", "summary": "全行のあとに全列を並べたもの。行と列を同じコードで扱うときに使う。", "example": "foreach (var line in board.Lines)\n{\n    ct.ThrowIfCancellationRequested();\n    // line.Axis で行か列かが分かる\n}" },
+        { "name": "Contains", "signature": "bool Contains(Cell cell)", "summary": "cell が盤面の範囲内か。" }
+      ]
+    },
+    {
+      "name": "IReadOnlyLine",
+      "assembly": "OekakiLogic.Api",
+      "kind": "interface",
+      "signature": "public interface IReadOnlyLine : IReadOnlyList<CellState>",
+      "summary": "読み取り専用の 1 本の行または列。IReadOnlyList<CellState> なので、添字・foreach・LINQ で読める。位置（position）は行なら左から、列なら上から 0 始まり。",
+      "example": "var clues = line.Clues;            // 例: [3, 1]\nfor (var i = 0; i < line.Length; i++)\n{\n    if (line[i] == CellState.Filled) { /* 黒マス */ }\n}\nvar unknown = line.Count(s => s == CellState.Unknown); // using System.Linq;",
+      "members": [
+        { "name": "Id", "signature": "LineRef Id { get; }", "summary": "この行・列の参照。Evidence.FromLine などに渡す。" },
+        { "name": "Axis", "signature": "Axis Axis { get; }", "summary": "行（Axis.Row）か列（Axis.Column）か。" },
+        { "name": "Index", "signature": "int Index { get; }", "summary": "行なら Y、列なら X。" },
+        { "name": "Length", "signature": "int Length { get; }", "summary": "マス数。行なら盤面の幅、列なら高さ。Count と同じ。" },
+        { "name": "Clues", "signature": "IReadOnlyList<int> Clues { get; }", "summary": "ヒント。黒ブロックの長さを左から右・上から下の順に並べたもの。空なら黒マスなし。" },
+        { "name": "ToCell", "signature": "Cell ToCell(int position)", "summary": "position 番目のマスの盤面上の座標。" },
+        { "name": "Assign", "signature": "CellAssignment Assign(int position, CellState state)", "summary": "position 番目のマスを state に確定する CellAssignment を作る。盤面は変わらない。", "example": "var a = line.Assign(0, CellState.Empty);" },
+        { "name": "Count", "signature": "int Count { get; }", "summary": "マス数（IReadOnlyCollection<CellState> から）。Length と同じ。", "inherited": "IReadOnlyCollection<CellState>" },
+        { "name": "Item", "signature": "CellState this[int position] { get; }", "summary": "position 番目のマスの状態（IReadOnlyList<CellState> から）。", "inherited": "IReadOnlyList<CellState>" }
+      ]
+    },
+    {
+      "name": "CellState",
+      "assembly": "OekakiLogic.Api",
+      "kind": "enum",
+      "signature": "public enum CellState : byte",
+      "summary": "マスの状態。推論中の正常な遷移は Unknown から Filled または Empty への一方向だけ。",
+      "members": [
+        { "name": "Unknown", "signature": "Unknown = 0", "summary": "未確定。" },
+        { "name": "Filled", "signature": "Filled = 1", "summary": "黒（塗る）。" },
+        { "name": "Empty", "signature": "Empty = 2", "summary": "白（塗らない。画面では × で表示）。" }
+      ]
+    },
+    {
+      "name": "Cell",
+      "assembly": "OekakiLogic.Api",
+      "kind": "record struct",
+      "signature": "public readonly record struct Cell(int X, int Y)",
+      "summary": "マスの座標。0 始まりで、X は列番号（左から）、Y は行番号（上から）。値として比較でき、HashSet<Cell> のキーにできる。",
+      "example": "var cell = new Cell(2, 0);\nvar (x, y) = cell;",
+      "members": [
+        { "name": ".ctor", "signature": "Cell(int X, int Y)", "summary": "座標から作る。" },
+        { "name": "X", "signature": "int X { get; init; }", "summary": "列番号（左から 0 始まり）。" },
+        { "name": "Y", "signature": "int Y { get; init; }", "summary": "行番号（上から 0 始まり）。" },
+        { "name": "ToString", "signature": "string ToString()", "summary": "\"(X, Y)\" の形の文字列。説明文に埋め込める。" }
+      ]
+    },
+    {
+      "name": "LineRef",
+      "assembly": "OekakiLogic.Api",
+      "kind": "record struct",
+      "signature": "public readonly record struct LineRef(Axis Axis, int Index)",
+      "summary": "行または列の参照。行なら Index は Y、列なら Index は X。",
+      "example": "var row = LineRef.Row(0);\nvar column = LineRef.Column(3);\nvar first = row.CellAt(0); // (0, 0)",
+      "members": [
+        { "name": ".ctor", "signature": "LineRef(Axis Axis, int Index)", "summary": "軸と番号から作る。LineRef.Row / LineRef.Column の方が読みやすい。" },
+        { "name": "Axis", "signature": "Axis Axis { get; init; }", "summary": "行か列か。" },
+        { "name": "Index", "signature": "int Index { get; init; }", "summary": "行なら Y、列なら X。" },
+        { "name": "Row", "signature": "static LineRef Row(int y)", "summary": "y 行目（0 始まり）を指す。" },
+        { "name": "Column", "signature": "static LineRef Column(int x)", "summary": "x 列目（0 始まり）を指す。" },
+        { "name": "CellAt", "signature": "Cell CellAt(int position)", "summary": "この行・列の position 番目（左から右・上から下）のマス。" },
+        { "name": "ToString", "signature": "string ToString()", "summary": "\"row 0\" / \"column 3\" の形の文字列。" }
+      ]
+    },
+    {
+      "name": "Axis",
+      "assembly": "OekakiLogic.Api",
+      "kind": "enum",
+      "signature": "public enum Axis : byte",
+      "summary": "行か列か。",
+      "members": [
+        { "name": "Row", "signature": "Row = 0", "summary": "行（横一列）。Index は Y。" },
+        { "name": "Column", "signature": "Column = 1", "summary": "列（縦一列）。Index は X。" }
+      ]
+    },
+    {
+      "name": "Deduction",
+      "assembly": "OekakiLogic.Api",
+      "kind": "record",
+      "signature": "public sealed record Deduction(IReadOnlyList<CellAssignment> Assignments, Evidence Evidence)",
+      "summary": "推論一手。同じ根拠に基づく 1 個以上の確定のまとまり。",
+      "notes": ["Assignments は 1 件以上で、同じマスを重複させない。既に同じ値のマスを含めてもよい（進捗には数えない）。"],
+      "example": "yield return new Deduction(\n    [line.Assign(0, CellState.Empty)],\n    Evidence.FromLine(line.Id, \"理由を書く\"));",
+      "members": [
+        { "name": ".ctor", "signature": "Deduction(IReadOnlyList<CellAssignment> Assignments, Evidence Evidence)", "summary": "確定と根拠から作る。コレクション式 [a, b] で Assignments を渡せる。" },
+        { "name": "Assignments", "signature": "IReadOnlyList<CellAssignment> Assignments { get; init; }", "summary": "確定するマス。" },
+        { "name": "Evidence", "signature": "Evidence Evidence { get; init; }", "summary": "根拠。画面の強調表示と記録に使う。" }
+      ]
+    },
+    {
+      "name": "CellAssignment",
+      "assembly": "OekakiLogic.Api",
+      "kind": "record struct",
+      "signature": "public readonly record struct CellAssignment(Cell Cell, CellState State)",
+      "summary": "1 マスへの確定。State は Filled か Empty。",
+      "example": "var a = new CellAssignment(x, y, CellState.Filled);\nvar b = new CellAssignment(new Cell(x, y), CellState.Empty);\nvar c = line.Assign(i, CellState.Filled); // 行・列の位置から",
+      "members": [
+        { "name": ".ctor", "signature": "CellAssignment(Cell Cell, CellState State)\nCellAssignment(int x, int y, CellState state)", "summary": "マスと状態から作る。座標を直接指定することもできる。" },
+        { "name": "Cell", "signature": "Cell Cell { get; init; }", "summary": "確定するマス。" },
+        { "name": "State", "signature": "CellState State { get; init; }", "summary": "確定する状態（Filled か Empty）。" },
+        { "name": "ToString", "signature": "string ToString()", "summary": "\"(X, Y) = Filled\" の形の文字列。" }
+      ]
+    },
+    {
+      "name": "Evidence",
+      "assembly": "OekakiLogic.Api",
+      "kind": "record",
+      "signature": "public sealed record Evidence(IReadOnlyList<Cell> Cells, IReadOnlyList<LineRef> Lines, string Explanation)",
+      "summary": "推論の根拠。画面での強調表示と記録に使う。論理的な正しさの証明ではない。",
+      "example": "// 1 本の行・列だけが根拠のとき\nvar e1 = Evidence.FromLine(line.Id, \"理由\");\n// 参照したマスや複数の行・列を示すとき\nvar e2 = new Evidence([new Cell(0, 0)], [LineRef.Row(0), LineRef.Column(0)], \"理由\");",
+      "members": [
+        { "name": ".ctor", "signature": "Evidence(IReadOnlyList<Cell> Cells, IReadOnlyList<LineRef> Lines, string Explanation)", "summary": "根拠のマス・行列・説明から作る。なければ空のコレクション [] を渡す（null は不可）。" },
+        { "name": "Cells", "signature": "IReadOnlyList<Cell> Cells { get; init; }", "summary": "根拠として参照したマス（強調表示用）。" },
+        { "name": "Lines", "signature": "IReadOnlyList<LineRef> Lines { get; init; }", "summary": "根拠として参照した行・列。" },
+        { "name": "Explanation", "signature": "string Explanation { get; init; }", "summary": "人間向けの説明。履歴に表示される。" },
+        { "name": "FromLine", "signature": "static Evidence FromLine(LineRef line, string explanation)", "summary": "1 本の行・列だけを根拠とする場合の簡略形。" }
+      ]
+    },
+    {
+      "name": "IAlgorithm",
+      "assembly": "OekakiLogic.Api",
+      "kind": "interface",
+      "signature": "public interface IAlgorithm",
+      "summary": "推論ルールの元のインターフェイス（API v1）。新しく書くときは DeductionPlugin を継承する。",
+      "members": [
+        { "name": "Infer", "signature": "IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)", "summary": "盤面から導ける推論を、試したい順に列挙する。DeductionPlugin.Infer と同じ契約。" }
+      ]
+    },
+    {
+      "name": "IDeductionPlugin",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "interface",
+      "signature": "public interface IDeductionPlugin : IAlgorithm",
+      "summary": "推論プラグインの役割を表すインターフェイス。DeductionPlugin が実装している。",
+      "members": []
+    },
+    {
+      "name": "ICompletionPlugin",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "interface",
+      "signature": "public interface ICompletionPlugin",
+      "summary": "完成判定の役割を表すインターフェイス。CompletionPlugin が実装している。",
+      "members": [
+        { "name": "Check", "signature": "CompletionStatus Check(IReadOnlyBoard board, CancellationToken cancellationToken)", "summary": "盤面が完成・未完成・矛盾のどれかを返す。" }
+      ]
+    },
+    {
+      "name": "IStrategyPlugin",
+      "assembly": "OekakiLogic.PluginContracts",
+      "kind": "interface",
+      "signature": "public interface IStrategyPlugin",
+      "summary": "選択戦略の役割を表すインターフェイス。StrategyPlugin が実装している。",
+      "members": [
+        { "name": "SelectNext", "signature": "string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken cancellationToken)", "summary": "未試行の推論 ID を設定順に並べた remaining から 1 つ選ぶ。null でこの盤面での推論を終える。" }
+      ]
+    },
+    {
+      "name": "Board",
+      "assembly": "OekakiLogic.Api",
+      "kind": "class",
+      "signature": "public sealed class Board : IReadOnlyBoard",
+      "summary": "不変の盤面スナップショット。変更系の操作は常に新しい Board を返す。プラグインに渡されるのは IReadOnlyBoard なので、通常は使わない。",
+      "example": "var puzzle = new Puzzle(2, 2, [[1], [1]], [[1], [1]]);\nvar board = Board.Parse(puzzle, \"#.\\n..\");\nvar next = board.With(new CellAssignment(1, 0, CellState.Empty));",
+      "members": [
+        { "name": "Puzzle", "signature": "Puzzle Puzzle { get; }", "summary": "この盤面の問題。" },
+        { "name": "Width", "signature": "int Width { get; }", "summary": "列数。" },
+        { "name": "Height", "signature": "int Height { get; }", "summary": "行数。" },
+        { "name": "UnknownCount", "signature": "int UnknownCount { get; }", "summary": "未確定マスの数。" },
+        { "name": "IsComplete", "signature": "bool IsComplete { get; }", "summary": "全マスが確定しているか（ヒントとの整合は問わない）。" },
+        { "name": "Item", "signature": "CellState this[int x, int y] { get; }\nCellState this[Cell cell] { get; }", "summary": "マスの状態。" },
+        { "name": "Rows", "signature": "IReadOnlyList<IReadOnlyLine> Rows { get; }", "summary": "全行（上から）。" },
+        { "name": "Columns", "signature": "IReadOnlyList<IReadOnlyLine> Columns { get; }", "summary": "全列（左から）。" },
+        { "name": "Lines", "signature": "IEnumerable<IReadOnlyLine> Lines { get; }", "summary": "全行のあとに全列。" },
+        { "name": "GetRow", "signature": "IReadOnlyLine GetRow(int y)", "summary": "y 行目。" },
+        { "name": "GetColumn", "signature": "IReadOnlyLine GetColumn(int x)", "summary": "x 列目。" },
+        { "name": "GetLine", "signature": "IReadOnlyLine GetLine(LineRef line)", "summary": "参照で指定した行・列。" },
+        { "name": "Contains", "signature": "bool Contains(Cell cell)", "summary": "cell が盤面の範囲内か。" },
+        { "name": "Create", "signature": "static Board Create(Puzzle puzzle)", "summary": "問題の初期盤面（初期マスだけが確定）。不備のある問題は PuzzleException。" },
+        { "name": "Parse", "signature": "static Board Parse(Puzzle puzzle, IEnumerable<string> rows)\nstatic Board Parse(Puzzle puzzle, string text)", "summary": "テキストから盤面を作る。# = 黒、x = 白、. = 未確定。初期マスとの整合は確認しない。" },
+        { "name": "With", "signature": "Board With(IEnumerable<CellAssignment> assignments)\nBoard With(CellAssignment assignment)", "summary": "確定を適用した新しい盤面を返す。衝突・範囲外などは例外で、部分的には適用されない。" },
+        { "name": "ToRows", "signature": "IReadOnlyList<string> ToRows()", "summary": "各行を # / x / . で表した文字列。" },
+        { "name": "ToString", "signature": "string ToString()", "summary": "盤面全体のテキスト（改行区切り）。Parse で読み戻せる。" },
+        { "name": "HasSameCells", "signature": "bool HasSameCells(Board other)", "summary": "同じ問題（同一インスタンス）で全マスの状態が等しいか。" }
+      ]
+    },
+    {
+      "name": "Puzzle",
+      "assembly": "OekakiLogic.Api",
+      "kind": "class",
+      "signature": "public sealed class Puzzle",
+      "summary": "問題の不変な制約（サイズ・行列ヒント・初期マス）。プラグインには渡されない。行・列のヒントは IReadOnlyLine.Clues で読む。",
+      "members": [
+        { "name": "MaxDimension", "signature": "public const int MaxDimension = 100", "summary": "行数・列数の上限。" },
+        { "name": ".ctor", "signature": "Puzzle(int width, int height, IEnumerable<IEnumerable<int>> rowClues, IEnumerable<IEnumerable<int>> columnClues, IEnumerable<CellAssignment>? initialCells = null)", "summary": "問題を作る。コレクションは複製される。不備があっても生成はでき、Validate で一覧できる。" },
+        { "name": "Width", "signature": "int Width { get; }", "summary": "列数。" },
+        { "name": "Height", "signature": "int Height { get; }", "summary": "行数。" },
+        { "name": "RowClues", "signature": "IReadOnlyList<IReadOnlyList<int>> RowClues { get; }", "summary": "各行のヒント（上から）。" },
+        { "name": "ColumnClues", "signature": "IReadOnlyList<IReadOnlyList<int>> ColumnClues { get; }", "summary": "各列のヒント（左から）。" },
+        { "name": "InitialCells", "signature": "IReadOnlyList<CellAssignment> InitialCells { get; }", "summary": "初期確定マス。" },
+        { "name": "IsValid", "signature": "bool IsValid { get; }", "summary": "構造上の不備がないか。" },
+        { "name": "GetClues", "signature": "IReadOnlyList<int> GetClues(LineRef line)", "summary": "指定した行・列のヒント。" },
+        { "name": "Validate", "signature": "IReadOnlyList<PuzzleIssue> Validate()", "summary": "構造上の不備を列挙する。解の存在は判定しない。" },
+        { "name": "EnsureValid", "signature": "void EnsureValid()", "summary": "不備があれば PuzzleException を投げる。" }
+      ]
+    },
+    {
+      "name": "PuzzleIssue",
+      "assembly": "OekakiLogic.Api",
+      "kind": "record",
+      "signature": "public sealed record PuzzleIssue(string Code, string Message)",
+      "summary": "問題の構造上の不備。",
+      "members": [
+        { "name": ".ctor", "signature": "PuzzleIssue(string Code, string Message)", "summary": "コードと説明から作る。" },
+        { "name": "Code", "signature": "string Code { get; init; }", "summary": "機械判定用のコード（例: clue.length）。" },
+        { "name": "Message", "signature": "string Message { get; init; }", "summary": "人間向けの説明。" },
+        { "name": "Line", "signature": "LineRef? Line { get; init; }", "summary": "関係する行・列（あれば）。" },
+        { "name": "Cell", "signature": "Cell? Cell { get; init; }", "summary": "関係するマス（あれば）。" }
+      ]
+    },
+    {
+      "name": "PuzzleException",
+      "assembly": "OekakiLogic.Api",
+      "kind": "class",
+      "signature": "public sealed class PuzzleException : Exception",
+      "summary": "構造上の不備がある問題を盤面にしようとした。",
+      "members": [
+        { "name": ".ctor", "signature": "PuzzleException(IReadOnlyList<PuzzleIssue> issues)", "summary": "不備の一覧から作る。" },
+        { "name": "Issues", "signature": "IReadOnlyList<PuzzleIssue> Issues { get; }", "summary": "不備の一覧。" }
+      ]
+    },
+    {
+      "name": "PluginApi",
+      "assembly": "OekakiLogic.Api",
+      "kind": "static class",
+      "signature": "public static class PluginApi",
+      "summary": "OekakiLogic.Api（v1 の契約アセンブリ）の版。",
+      "members": [
+        { "name": "Version", "signature": "public const int Version = 1", "summary": "この Contracts が提供する API の版。基底クラスの版は Plugin.ApiVersion。" }
+      ]
+    }
+  ]
+}

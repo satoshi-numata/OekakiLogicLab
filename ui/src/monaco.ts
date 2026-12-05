@@ -7,6 +7,7 @@ import 'monaco-editor/esm/vs/editor/contrib/find/browser/findController.js';
 import 'monaco-editor/esm/vs/editor/contrib/comment/browser/comment.js';
 import 'monaco-editor/esm/vs/basic-languages/csharp/csharp.contribution.js';
 import type { CompilerClient, Marker } from './dotnet';
+import { markdownOf, resolve } from './reference/apiReference';
 
 export { monaco };
 
@@ -29,9 +30,29 @@ export function setupMonaco(getCompiler: () => CompilerClient | null) {
       const range = monaco.Range.fromPositions(model.getPositionAt(response.start), model.getPositionAt(response.end));
       const kinds = monaco.languages.CompletionItemKind as unknown as Record<string, monaco.languages.CompletionItemKind>;
       return {
-        suggestions: response.items.map(item => ({
-          label: item.label, insertText: item.insertText, range, kind: kinds[item.kind] ?? kinds.Text,
-        })),
+        suggestions: response.items.map(item => {
+          // API members carry the Japanese reference text; everything else shows Roslyn's signature only.
+          const entry = resolve(item.api);
+          return {
+            label: item.label, insertText: item.insertText, range, kind: kinds[item.kind] ?? kinds.Text, detail: item.detail,
+            documentation: entry ? { value: markdownOf(entry) } : undefined,
+          };
+        }),
+      };
+    },
+  });
+  // Hovering a public API name (or a variable of an API type) shows its reference entry. Roslyn names the symbol.
+  monaco.languages.registerHoverProvider('csharp', {
+    async provideHover(model, position, token) {
+      const compiler = getCompiler();
+      const word = model.getWordAtPosition(position);
+      if (!compiler || !word) return undefined;
+      const version = model.getVersionId();
+      const entry = resolve(await compiler.symbolAt(model.getValue(), model.getOffsetAt(position)));
+      if (!entry || version !== model.getVersionId() || token.isCancellationRequested) return undefined;
+      return {
+        range: new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn),
+        contents: [{ value: markdownOf(entry) }],
       };
     },
   });

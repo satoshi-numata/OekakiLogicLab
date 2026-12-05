@@ -4,7 +4,7 @@
 
 第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いて版を保存し、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。第3段階で独立した正当性検証器を加え、第4段階で問題集合に対する一括実験・組合せ探索・統計・推論の可視化を加えました。
 
-[第5段階報告書（全体監査）](docs/phase-5-report.html) · [第4段階報告書](docs/phase-4-report.html) · [第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
+[第6段階報告書（スタジオの UI・UX）](docs/phase-6-report.html) · [第5段階報告書（全体監査）](docs/phase-5-report.html) · [第4段階報告書](docs/phase-4-report.html) · [第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
 
 ## 起動
 
@@ -104,7 +104,7 @@ dotnet test --project tests/Engine.Tests
 dotnet test --project tests/Validator.Tests
 ```
 
-xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 と第5段階の回帰テストを含む 126 ケースと、検証器の 11 ケース（全列挙・生成テストを含む）を実行します。画面の型検査は `npm run check` です。実験の計画と統計（`ui/src/experiment/design.ts`、`analysis.ts`）、版の番号付け・取り込み・実行制御（`ui/src/versions.ts`、`trace.ts`、`run.ts`）の単体テストは次のとおりです。
+xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04、第5段階の回帰テスト、API リファレンスと公開型の一致テストを含む 129 ケースと、検証器の 11 ケース（全列挙・生成テストを含む）を実行します。画面の型検査は `npm run check` です。実験の計画と統計（`ui/src/experiment/design.ts`、`analysis.ts`）、版の番号付け・取り込み・実行制御（`ui/src/versions.ts`、`trace.ts`、`run.ts`）の単体テストは次のとおりです。
 
 ```sh
 node --test tests/experiment-analysis.test.mjs tests/audit-regression.test.mjs
@@ -140,6 +140,7 @@ playwright-cli -s=oekaki-check run-code --filename=tests/validator-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/plugin-roles-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/experiment-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/audit-browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/studio-browser.js
 dotnet build src/Cli
 node tests/cli-parity.mjs
 node tests/cli-parity.mjs --roles
@@ -155,3 +156,5 @@ playwright-cli -s=oekaki-check close
 第4段階の操作試験（20 項目）は、固定の答えを返す・例外を投げるテストプラグインでアブレーション・部分集合・順序の実験を行い、結果とバックアップを `.playwright-cli/phase4-*.json` に書き出します。`experiment-parity.mjs` はそれをネイティブ CLI で再実行し、履歴・履歴ハッシュ・集計の一致を確かめます。
 
 第5段階の操作試験（`audit-browser.js`、6 項目）は、実行 Worker が成果物のハッシュを自分で照合すること、取り込みで既存の版を上書きしないこと、取り込み後のコンパイルが既存の版番号を再利用しないことを確かめます。
+
+第6段階の操作試験（`studio-browser.js`、24 項目）は、スタジオの API リファレンス（カーソル追従・ホバー・F1・検索・例の挿入）と、ペインの境界線（ドラッグ・折りたたみ・キーボード操作・再読み込み後の復元）を確かめます。

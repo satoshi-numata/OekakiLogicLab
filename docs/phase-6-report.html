@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>第6段階　スタジオの UI・UX の改善 | Oekaki Logic Lab</title>
+<style>
+:root{font:16px/1.75 system-ui,sans-serif;color:#203434;background:#f3f6f5}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;background:white;padding:clamp(20px,5vw,60px)}header{border-top:6px solid #177662}h1,h2,h3{line-height:1.4}h1{font-size:clamp(1.6rem,4vw,2.5rem)}h2{margin-top:2.2rem;border-bottom:1px solid #b7d4ca}a{color:#12654d}code,pre{font-family:ui-monospace,monospace;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{padding:.6rem;vertical-align:top;text-align:left;border-bottom:1px solid #d8e5df}th{background:#f0f6f3}kbd{font-family:ui-monospace,monospace;border:1px solid #b7d4ca;border-radius:4px;padding:0 .3em}small{color:#486058}@media print{main{max-width:none;padding:0}h2{break-after:avoid}}
+</style></head><body><main>
+<header><p>Oekaki Logic Lab · 2026年12月5日（進行中）</p>
+<h1>第6段階　スタジオの UI・UX の改善</h1>
+<p>第6段階は、人間が実際に使いながら画面を磨いていく段階である。この報告書は改善を重ねるたびに追記する。最初の改善として、プラグインの開発ページ（スタジオ）で <b>API リファレンスを見ながら書ける</b>ようにし、各ペインの大きさを <b>ドラッグできる境界線（Divider）</b>で変えられるようにした。公開 API（<code>OekakiLogic.Api</code>・<code>OekakiLogic.PluginContracts</code>）、コンパイル参照、IndexedDB のスキーマ（v4）は変えていない。<code>plugins/human/</code> には触れていない。</p>
+</header>
+
+<h2>1. API リファレンスと可変ペイン</h2>
+<h3>画面構成</h3>
+<p>スタジオを「プラグイン一覧 ｜ エディタと下の欄 ｜ API リファレンス」の 3 列にし、画面の高さいっぱいに広げた。これまで縦に並んでいたコード診断・版・プラグイン情報は、エディタの下のタブにまとめた（コンパイルエラーのときは自動でコード診断を開く）。幅 900px 未満では従来どおり縦に並べ、境界線は出さない。</p>
+
+<h3>境界線（Divider）</h3>
+<p>C/C++ Playground のサイドバー・出力欄のリサイザーと同じ操作にした（<code>ui/src/components/Divider.tsx</code>）。</p>
+<ul>
+<li>ドラッグで幅・高さを変える。端まで寄せると折りたたみ、同じドラッグのまま引き戻すと開き直す。</li>
+<li>ダブルクリックで既定の大きさに戻す。</li>
+<li>キーボード: 矢印で 10px、<kbd>Shift</kbd>＋矢印で 40px、<kbd>Home</kbd>/<kbd>End</kbd> で最小・最大、<kbd>Enter</kbd> で開閉。<code>role="separator"</code> と <code>aria-valuenow</code> を付けた。</li>
+<li>ページ上部の「一覧」「下の欄」「API リファレンス」ボタンでも開閉できる。下の欄は、折りたたんでもタブが残り、タブを押すと開く。</li>
+<li>大きさと開閉、選んだタブは閲覧者ごとの設定として <code>localStorage</code> に保存する（読めない環境では既定値で表示する）。ウィンドウが狭くなったときは、エディタの最小幅（360px）・最小高さを保つように詰める。</li>
+</ul>
+
+<h3>API リファレンス</h3>
+<table><thead><tr><th>機能</th><th>内容</th></tr></thead><tbody>
+<tr><td>カーソルに追従</td><td>エディタのカーソル位置の API を、リファレンス上部の「カーソル位置」にすぐ表示する。<code>board</code> のような変数・引数ならその型（<code>IReadOnlyBoard</code>）、<code>Infer</code> の override なら基底の <code>DeductionPlugin.Infer</code>、<code>line.Count</code> なら <code>IReadOnlyLine.Count</code> を出す。</td></tr>
+<tr><td>ホバー</td><td>API の名前にマウスを重ねると、シグネチャと日本語の説明が浮かぶ。</td></tr>
+<tr><td><kbd>F1</kbd>・「調べる」</td><td>カーソル位置の API を、下の一覧の該当箇所までスクロールして強調する（リファレンスを閉じていれば開く）。</td></tr>
+<tr><td>補完</td><td>補完候補にシグネチャを表示し、API のメンバーには日本語の説明を付けた。</td></tr>
+<tr><td>役割ごとの書き方</td><td>選んだプラグインの役割（Deduction・Completion・Strategy）に応じて、継承する基底クラス・override するメソッド・エンジンとの約束（列挙の受理、INVALID_DEDUCTION になる条件、STALLED など）を示す。</td></tr>
+<tr><td>一覧と検索</td><td>公開型 23 個を「基底クラス」「盤面を読む」「推論を返す」などに分け、全メンバーのシグネチャ・説明・引数・戻り値を載せた。型名・メンバー名・日本語の説明（例: 「ヒント」）で検索できる。シグネチャや例の中の型名はリンクで、「←」でジャンプ前の位置に戻る。</td></tr>
+<tr><td>例の挿入</td><td>使用例は「挿入」でカーソル位置に（その行の字下げに合わせて）入り、<kbd>⌘Z</kbd>／<kbd>Ctrl+Z</kbd> で戻せる。「コピー」もできる。例は API の使い方だけを示し、推論そのものは書いていない。</td></tr>
+</tbody></table>
+
+<h3>仕組み</h3>
+<ul>
+<li>カーソル位置の記号は、コンパイラ Worker の Roslyn が意味解析で決める（<code>CompilerService.SymbolAt</code>）。名前の文字列だけで推測しないので、利用者が自分で付けた <code>Index</code> や <code>Lines</code> を API と取り違えない。SymbolAt は記号の名前を返すだけで、プラグインを実行したり、推論の内容を調べたりしない。</li>
+<li>説明の本文は <code>ui/src/reference/plugin-api.json</code> にまとめた。Engine.Tests の <code>ApiReferenceTests</code> が、公開型・公開メンバーのすべてが載っていること、載っているものがすべて実在することを確かめる。公開 API を変えたときにリファレンスの更新漏れがあれば、このテストが失敗する。</li>
+</ul>
+
+<h2>テスト結果</h2>
+<table><thead><tr><th>対象</th><th>結果</th></tr></thead><tbody>
+<tr><td><code>dotnet test --project tests/Engine.Tests</code></td><td>129 件合格（ApiReferenceTests 3 件を追加。リファレンスの項目名を 1 つ変えると両方向で失敗することも確認）</td></tr>
+<tr><td><code>dotnet test --project tests/Validator.Tests</code></td><td>11 件合格</td></tr>
+<tr><td><code>node --test</code>（実験・回帰の単体テスト）</td><td>16 件合格</td></tr>
+<tr><td><code>npm run check</code></td><td>型エラーなし</td></tr>
+<tr><td>Chrome <code>tests/studio-browser.js</code>（新規）</td><td>24 項目合格（カーソル追従・ホバー・F1・リンク・検索・挿入と取り消し・3 本の境界線のドラッグ／折りたたみ／キーボード／ダブルクリック・再読み込み後の復元・ページエラーなし）</td></tr>
+<tr><td>Chrome <code>browser.js</code>・<code>plugin-roles-browser.js</code>・<code>validator-browser.js</code>・<code>experiment-browser.js</code>・<code>audit-browser.js</code></td><td>すべて合格（browser.js 31 項目）</td></tr>
+<tr><td><code>cli-parity.mjs</code>（通常・<code>--roles</code>）・<code>experiment-parity.mjs</code></td><td>すべて一致</td></tr>
+</tbody></table>
+<p><code>browser.js</code> は、版の表とプラグイン情報がタブに移ったため、タブを選んでから読むようにした。また、エディタに見えている行だけから全文や行番号を組み立てていた箇所（A07）を、行の表示位置順に並べる・自動保存された下書きを読む方法に改めた（エディタの高さが変わっても成り立つ）。</p>
+
+<h2>仕様からの変更</h2>
+<ul>
+<li>スタジオのコード診断・版・プラグイン情報を、縦並びのパネルからエディタ下のタブに変えた。</li>
+<li>コンパイラ Worker に <code>SymbolAt</code> を追加し、<code>Complete</code> の候補にシグネチャ（<code>detail</code>）と API の識別（<code>api</code>）を加えた。</li>
+</ul>
+
+<h2>未解決点</h2>
+<ul>
+<li>例の「挿入」は字下げだけを合わせる。using の追加（例: LINQ を使う例の <code>using System.Linq;</code>）は自動では行わない。</li>
+<li><code>line[i]</code> のような添字アクセスは、カーソル追従の対象にならない（<code>line.Count</code> は対象）。</li>
+<li>幅 760〜900px の画面では、上部のページ切り替えが詰まって見える（第5段階以前から）。</li>
+</ul>
+
+<h2>次の作業</h2>
+<ol>
+<li>実際に使ってみての意見をもとに、スタジオを引き続き改善する（この報告書に追記する）。</li>
+</ol>
+
+<p><a href="../README.md">再現コマンド（README）</a> · <a href="phase-5-report.html">第5段階報告書</a> · <a href="nonogram_reasoning_lab_project_spec.html">企画・技術設計書</a></p>
+</main></body></html>

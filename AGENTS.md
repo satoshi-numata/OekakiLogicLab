@@ -1,6 +1,6 @@
 # AGENTS.md — Oekaki Logic Lab 開発規則
 
-AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、全体監査の結果は [第5段階報告書](docs/phase-5-report.html)、実験と統計は [第4段階報告書](docs/phase-4-report.html)、検証基盤は [第3段階報告書](docs/phase-3-report.html)、アプリの設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
+AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、スタジオの改善の記録は [第6段階報告書](docs/phase-6-report.html)、全体監査の結果は [第5段階報告書](docs/phase-5-report.html)、実験と統計は [第4段階報告書](docs/phase-4-report.html)、検証基盤は [第3段階報告書](docs/phase-3-report.html)、アプリの設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
 
 ## 目的
 
@@ -9,7 +9,7 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 ## 優先する方針
 
 - **プラグインの開発ページ（スタジオ、`ui/src/pages/StudioPage.tsx`）がこのアプリの主画面である。** 人間が推論を発案・実装・試す場所なので、ここをもっと分かりやすく拡充することを最も重要な作業とする。
-- **プラグイン API のドキュメントを、スタジオから分かりやすく参照できるようにする。** プラグインが使える公開型（`OekakiLogic.Api`・`OekakiLogic.PluginContracts`）の説明と使用例を、エディタを離れずに引けるようにする。
+- **プラグイン API のドキュメントを、スタジオから分かりやすく参照できるようにする。** プラグインが使える公開型（`OekakiLogic.Api`・`OekakiLogic.PluginContracts`）の説明と使用例を、エディタを離れずに引けるようにする。説明は `ui/src/reference/plugin-api.json` にあり、公開型を変えたらここも更新する（`ApiReferenceTests` が一致を確かめる）。
 
 ## 守ること
 
