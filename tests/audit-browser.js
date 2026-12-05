@@ -41,8 +41,9 @@ async page => {
     check('Load still checks the image itself when the hash matches', load.right.ok === false && load.right.code === 'artifact.load', load.right);
 
     // ---- Versions are immutable across import and numbering --------------------------------------
+    await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
     await tab.getByLabel('新しいプラグインの ID').fill('test.audit');
-    await button('新規作成').click();
+    await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
     await tab.getByRole('heading', { name: 'test.audit.cs' }).waitFor({ timeout: 10000 });
     await compile('v1 を保存');
     const backup = await tab.evaluate(async () => {

@@ -19,8 +19,9 @@ async page => {
     await tab.goto(url + '#/studio');
     await tab.waitForFunction(() => document.querySelectorAll('.badge.ready').length === 2, null, { timeout: 90000 });
     const button = name => tab.getByRole('button', { name, exact: true });
+    await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
     await tab.getByLabel('新しいプラグインの ID').fill('test.reference');
-    await button('新規作成').click();
+    await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
     await tab.getByRole('heading', { name: 'test.reference.cs' }).waitFor({ timeout: 10000 });
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
 
@@ -132,30 +133,47 @@ async page => {
       await tab.mouse.up();
       await tab.waitForTimeout(150);
     };
-    const referenceDivider = '[role=separator][aria-label="API リファレンスの幅"]';
-    const listDivider = '[role=separator][aria-label="プラグイン一覧の幅"]';
+    const sideDivider = '[role=separator][aria-label^="サイドバー"]';
+    const splitDivider = '[role=separator][aria-label="プラグイン一覧と API リファレンスの境界"]';
     const bottomDivider = '[role=separator][aria-label^="下の欄"]';
     const width = async selector => (await box(selector))?.width ?? 0;
+    const height = async selector => (await box(selector))?.height ?? 0;
 
-    const referenceBefore = await width('#studio-reference');
+    // The workspace touches the left, right and bottom edges of the window, and the page does not scroll.
+    const edges = await tab.evaluate(() => {
+      const r = document.querySelector('.studio-workspace').getBoundingClientRect();
+      return { left: r.left, right: innerWidth - r.right, bottom: innerHeight - r.bottom, scroll: document.documentElement.scrollHeight - innerHeight };
+    });
+    check('the workspace has no left, right or bottom padding', edges.left === 0 && edges.right === 0 && Math.abs(edges.bottom) <= 1 && edges.scroll <= 0, edges);
+
+    const list = await box('#studio-list');
+    const ref = await box('#studio-reference');
+    check('the API reference sits under the plugin list', Math.abs(ref.x - list.x) <= 1 && ref.y > list.y + list.height, { list, ref });
+
+    const sideBefore = await width('#studio-side');
     const editorBefore = await width('.monaco-editor');
-    await drag(referenceDivider, -120, 0);
-    const referenceAfter = await width('#studio-reference');
+    await drag(sideDivider, 120, 0);
+    const sideAfter = await width('#studio-side');
     const editorAfter = await width('.monaco-editor');
-    check('dragging the reference divider widens the reference', Math.abs(referenceAfter - referenceBefore - 120) <= 4, { referenceBefore, referenceAfter });
+    check('dragging the sidebar divider widens the list and the reference', Math.abs(sideAfter - sideBefore - 120) <= 4 && Math.abs(await width('#studio-reference') - sideAfter) <= 1, { sideBefore, sideAfter });
     check('the editor relayouts to the new width', Math.abs(editorBefore - editorAfter - 120) <= 6, { editorBefore, editorAfter });
 
-    const listBox = await box('#studio-list');
-    await drag(listDivider, -(listBox.width + 20), 0);
-    check('dragging the list divider to the edge collapses the list', await tab.locator('#studio-list').isHidden(), null);
-    await tab.locator(listDivider).focus();
-    await tab.keyboard.press('ArrowRight');
-    check('ArrowRight on the divider reopens the list', await tab.locator('#studio-list').isVisible(), null);
-    const listNow = await width('#studio-list');
-    await tab.keyboard.press('Shift+ArrowRight');
-    check('Shift+ArrowRight widens the list by 40px', Math.abs(await width('#studio-list') - listNow - 40) <= 2, { listNow });
+    const listBefore = await height('#studio-list');
+    await drag(splitDivider, 0, 60);
+    check('dragging the split down makes the list taller and the reference shorter', Math.abs(await height('#studio-list') - listBefore - 60) <= 4, { listBefore, now: await height('#studio-list') });
+    await drag(splitDivider, 0, -2000);
+    check('the list stays visible at its minimum height when the split is dragged to the top', await tab.locator('#studio-list').isVisible() && Math.abs(await height('#studio-list') - 70) <= 1, await height('#studio-list'));
+    await tab.locator(splitDivider).focus();
+    await tab.keyboard.press('ArrowDown');
+    const listNow = await height('#studio-list');
+    await tab.keyboard.press('Shift+ArrowDown');
+    check('Shift+ArrowDown makes the list 40px taller', Math.abs(await height('#studio-list') - listNow - 40) <= 2, { listNow });
+    await drag(splitDivider, 0, 2000);
+    check('the reference stays visible at its minimum height when the split is dragged to the bottom', await tab.locator('#studio-reference').isVisible() && Math.abs(await height('#studio-reference') - 180) <= 1, await height('#studio-reference'));
+    await tab.locator(splitDivider).dblclick();
+    check('double-clicking the split restores the default list height', Math.abs(await height('#studio-list') - 200) <= 1, await height('#studio-list'));
 
-    const bottomBefore = await (await tab.locator('#studio-bottom')).boundingBox();
+    const bottomBefore = await box('#studio-bottom');
     await drag(bottomDivider, 0, -80);
     const bottomAfter = await box('#studio-bottom');
     check('dragging the bottom divider up makes the bottom panel taller', Math.abs(bottomAfter.height - bottomBefore.height - 80) <= 4, { before: bottomBefore.height, after: bottomAfter.height });
@@ -164,20 +182,75 @@ async page => {
     await tab.getByRole('tab', { name: /^版/ }).click();
     check('choosing a tab reopens the panel on that tab', (await tab.locator('#studio-bottom-panel').innerText()).includes('まだ版がありません'), null);
 
-    const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout')));
+    const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout.v2')));
     await tab.reload();
     await tab.getByRole('heading', { name: 'test.reference.cs' }).waitFor({ timeout: 20000 });
-    const reloaded = await width('#studio-reference');
-    check('pane sizes survive a reload', Math.abs(reloaded - referenceAfter) <= 2 && saved.tab === 'versions', { saved, reloaded });
+    const reloaded = await width('#studio-side');
+    check('pane sizes survive a reload', Math.abs(reloaded - sideAfter) <= 2 && saved.tab === 'versions', { saved, reloaded });
 
-    await tab.locator(referenceDivider).dblclick();
-    check('double-clicking a divider restores the default size', Math.abs(await width('#studio-reference') - 420) <= 2, await width('#studio-reference'));
+    await tab.locator(sideDivider).dblclick();
+    check('double-clicking a divider restores the default size', Math.abs(await width('#studio-side') - 400) <= 2, await width('#studio-side'));
 
-    await tab.locator(referenceDivider).focus();
+    await drag(sideDivider, -2000, 0);
+    check('the sidebar stays visible at its minimum width when dragged to the edge', await tab.locator('#studio-reference').isVisible() && Math.abs(await width('#studio-side') - 260) <= 1, await width('#studio-side'));
+    await tab.locator(sideDivider).focus();
     await tab.keyboard.press('Enter');
-    check('Enter on the divider folds the reference', await tab.locator('#studio-reference').isHidden(), null);
-    await button('API リファレンス').click();
-    check('the toolbar toggle brings the reference back', await tab.locator('#studio-reference').isVisible(), null);
+    check('Enter does not fold the sidebar', await tab.locator('#studio-side').isVisible(), null);
+    const toggles = await tab.getByRole('button', { name: /^(一覧|API リファレンス|下の欄)$/ }).count();
+    check('there are no buttons to hide the list, the reference or the bottom panel', toggles === 0, toggles);
+
+    // ---- Explorer tree and the new-plugin dialog ----------------------------------------------
+    const headings = await tab.locator('.studio h1').count();
+    const oldForm = await button('新規作成').count();
+    check('the studio has no page heading and no inline create form', headings === 0 && oldForm === 0, { headings, oldForm });
+    const explorer = tab.locator('nav[aria-label=プラグインの一覧]');
+    const testFolder = explorer.locator('.tree-row.folder', { hasText: 'test' }).first();
+    const referenceRow = explorer.locator('[data-plugin-id="test.reference"]');
+    check('the list is a file tree: the test folder holds reference.cs, marked as current',
+      await testFolder.getAttribute('aria-expanded') === 'true' && (await referenceRow.innerText()).includes('reference.cs') && await referenceRow.getAttribute('aria-current') === 'true',
+      await explorer.innerText());
+
+    const dialog = tab.getByRole('dialog');
+    await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
+    await dialog.waitFor({ state: 'visible' });
+    const prefilled = await dialog.getByLabel('新しいプラグインの ID').inputValue();
+    check('the new-plugin icon opens the settings dialog with the current folder filled in', prefilled === 'test.', prefilled);
+    await dialog.getByLabel('新しいプラグインの ID').fill('test.reference');
+    await dialog.getByLabel('新しいプラグインの ID').blur();
+    const duplicate = await dialog.locator('#new-plugin-id-help').innerText();
+    check('a duplicate ID is reported and cannot be created', duplicate.includes('既にあります') && await dialog.getByRole('button', { name: '作成', exact: true }).isDisabled(), duplicate);
+    await tab.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    check('Escape closes the dialog without creating anything', await explorer.locator('.tree-row.file').count() === 1, await explorer.innerText());
+
+    await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
+    await dialog.getByLabel('新しいプラグインの種類').selectOption('strategy');
+    await dialog.getByLabel('新しいプラグインの ID').fill('test.tree.deep-one');
+    const preview = await dialog.locator('#new-plugin-id-help').innerText();
+    await dialog.getByLabel('名前').fill('深い例');
+    await dialog.getByRole('button', { name: '作成', exact: true }).click();
+    await tab.getByRole('heading', { name: 'test.tree.deep-one.cs' }).waitFor({ timeout: 10000 });
+    const created = await tab.evaluate(() => new Promise((ok, fail) => {
+      const open = indexedDB.open('oekaki-logic-lab');
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const get = open.result.transaction('plugins').objectStore('plugins').get('test.tree.deep-one');
+        get.onsuccess = () => { ok({ title: get.result.title, role: get.result.role, origin: get.result.origin, strategy: get.result.draft.includes('DeepOneStrategy') }); open.result.close(); };
+      };
+    }));
+    check('the dialog previews the file and class, and creates the plugin with its settings',
+      preview.includes('test/tree/deep-one.cs') && preview.includes('DeepOneStrategy') && created.title === '深い例' && created.role === 'strategy' && created.origin === 'fixture' && created.strategy && await dialog.isHidden(),
+      { preview, created });
+    const nested = explorer.locator('[data-plugin-id="test.tree.deep-one"]');
+    const treeFolder = explorer.locator('.tree-row.folder', { hasText: /^tree/ });
+    check('a nested ID becomes a nested folder in the tree',
+      await treeFolder.count() === 1 && (await nested.innerText()).includes('deep-one.cs') && await nested.getAttribute('aria-current') === 'true', await explorer.innerText());
+    await testFolder.click();
+    const foldedRows = await explorer.locator('.tree-row.file').count();
+    const storedFold = await tab.evaluate(() => localStorage.getItem('oekaki-logic-lab.studio-explorer-folded'));
+    await testFolder.click();
+    check('a folder folds and unfolds, and the folding is remembered',
+      foldedRows === 0 && storedFold === '["test"]' && await explorer.locator('.tree-row.file').count() === 2, { foldedRows, storedFold });
 
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks: checks.map(c => c.name) };

@@ -12,16 +12,16 @@
 
 <h2>1. API リファレンスと可変ペイン</h2>
 <h3>画面構成</h3>
-<p>スタジオを「プラグイン一覧 ｜ エディタと下の欄 ｜ API リファレンス」の 3 列にし、画面の高さいっぱいに広げた。これまで縦に並んでいたコード診断・版・プラグイン情報は、エディタの下のタブにまとめた（コンパイルエラーのときは自動でコード診断を開く）。幅 900px 未満では従来どおり縦に並べ、境界線は出さない。</p>
+<p>スタジオを「サイドバー（上にプラグイン一覧、その下に API リファレンス） ｜ エディタと下の欄」に分け、C/C++ Playground と同じく、ページの左右と下に余白を置かずウィンドウいっぱいに広げた（ページ自体はスクロールしない）。各ペインは角丸の枠をやめ、境界線で区切る。これまで縦に並んでいたコード診断・版・プラグイン情報は、エディタの下のタブにまとめた（コンパイルエラーのときは自動でコード診断を開く）。幅 900px 未満では「一覧・エディタ・下の欄・API リファレンス」の順に縦に並べ、境界線は出さない。</p>
 
 <h3>境界線（Divider）</h3>
 <p>C/C++ Playground のサイドバー・出力欄のリサイザーと同じ操作にした（<code>ui/src/components/Divider.tsx</code>）。</p>
 <ul>
-<li>ドラッグで幅・高さを変える。端まで寄せると折りたたみ、同じドラッグのまま引き戻すと開き直す。</li>
-<li>ダブルクリックで既定の大きさに戻す。</li>
-<li>キーボード: 矢印で 10px、<kbd>Shift</kbd>＋矢印で 40px、<kbd>Home</kbd>/<kbd>End</kbd> で最小・最大、<kbd>Enter</kbd> で開閉。<code>role="separator"</code> と <code>aria-valuenow</code> を付けた。</li>
-<li>ページ上部の「一覧」「下の欄」「API リファレンス」ボタンでも開閉できる。下の欄は、折りたたんでもタブが残り、タブを押すと開く。</li>
-<li>大きさと開閉、選んだタブは閲覧者ごとの設定として <code>localStorage</code> に保存する（読めない環境では既定値で表示する）。ウィンドウが狭くなったときは、エディタの最小幅（360px）・最小高さを保つように詰める。</li>
+<li>ドラッグで幅・高さを変える。ダブルクリックで既定の大きさに戻す。</li>
+<li>キーボード: 矢印で 10px、<kbd>Shift</kbd>＋矢印で 40px、<kbd>Home</kbd>/<kbd>End</kbd> で最小・最大。<code>role="separator"</code> と <code>aria-valuenow</code> を付けた。</li>
+<li>サイドバーの幅は縦の境界線で、一覧とリファレンスの高さの配分は横の境界線で変える。プラグイン一覧と API リファレンスは常に表示し、端まで寄せても最小の大きさ（一覧 70px・リファレンス 180px・サイドバー幅 260px）で止まる。</li>
+<li>下の欄だけは折りたためる。境界線を下端まで寄せるか、選んでいるタブ・▾ を押すと閉じ、タブだけが残る。タブを押すと開く（境界線にフォーカスして <kbd>Enter</kbd> でも開閉できる）。</li>
+<li>大きさ、下の欄の開閉、選んだタブは閲覧者ごとの設定として <code>localStorage</code>（<code>oekaki-logic-lab.studio-layout.v2</code>）に保存する（読めない環境では既定値で表示する）。ウィンドウが狭くなったときは、エディタの最小幅（360px）・最小高さを保つように詰める。</li>
 </ul>
 
 <h3>API リファレンス</h3>
@@ -41,14 +41,25 @@
 <li>説明の本文は <code>ui/src/reference/plugin-api.json</code> にまとめた。Engine.Tests の <code>ApiReferenceTests</code> が、公開型・公開メンバーのすべてが載っていること、載っているものがすべて実在することを確かめる。公開 API を変えたときにリファレンスの更新漏れがあれば、このテストが失敗する。</li>
 </ul>
 
+<h2>2. ファイルツリー形式のプラグイン一覧と新規作成ダイアログ</h2>
+<p>C/C++ Playground のエクスプローラーにならい、プラグイン一覧をファイル構造として表示するようにした（<code>ui/src/components/PluginExplorer.tsx</code>）。あわせてスタジオの見出し（<code>&lt;h1&gt;プラグイン</code>）と、その横にあった新規作成のフォームをなくし、エディタを画面の上端まで広げた。</p>
+<ul>
+<li><b>ツリー</b>: プラグイン ID のドット区切りの最後の部分をファイル名（<code>.cs</code>）、それより前をフォルダーとして並べる（<code>human.edge-fill</code> → <code>human/edge-fill.cs</code>、<code>test.tree.deep-one</code> → <code>test/tree/deep-one.cs</code>）。フォルダーが先、名前順。最上位のフォルダーには由来（人間・AI・テスト用）を小さく添える。</li>
+<li><b>ファイルの行</b>: C# の印、ファイル名、名前（ID の最後の部分と異なるときだけ）、役割の印（D・C・S）、最新版（未コンパイルは「未」）を 1 行に出す。詳しい情報（名前・役割・ID・版・由来）はツールチップに出す。選んでいるプラグインは左端の線と背景で示す。</li>
+<li><b>フォルダーの開閉</b>: 山形の印を押すとフォルダーが開閉する。開閉の状態は閲覧者ごとに <code>localStorage</code>（<code>oekaki-logic-lab.studio-explorer-folded</code>）に残す。別のプラグインを選ぶと、それを含むフォルダーは自動で開く。</li>
+<li><b>新規作成</b>: 一覧の見出し「プラグイン」の右端にある小さなアイコン（新規ファイル）1 つにまとめた。押すと「新しいプラグイン」ダイアログ（<code>ui/src/components/NewPluginDialog.tsx</code>、モーダルの <code>&lt;dialog&gt;</code>）が開き、種類・ID・名前・作者・手法の分類・説明を入れて「作成」で作る。ID 欄には選んでいるプラグインのフォルダー（例: <code>human.</code>）が入った状態で開く。</li>
+<li><b>入力の検査</b>: ID の形式と重複をその場で確かめ、作られるファイル（例: <code>human/line-gap.cs</code>）、ひな形のクラス名（<code>LineGapDeduction</code>）、由来（ID の先頭で決まる）を下に示す。名前を省くと ID の最後の部分になる。<kbd>Esc</kbd>・キャンセル・枠の外のクリックでは何も作らずに閉じる。名前・説明などは後から「プラグイン情報」タブで変えられる。</li>
+</ul>
+<p>保存する記録の形（IndexedDB の <code>plugins</code>）は変えていない。ダイアログで入れた名前・作者・手法の分類・説明が、作成時から入るようになっただけである。アイコンはインライン SVG で描き、外部のフォントや画像は読み込まない。</p>
+
 <h2>テスト結果</h2>
 <table><thead><tr><th>対象</th><th>結果</th></tr></thead><tbody>
 <tr><td><code>dotnet test --project tests/Engine.Tests</code></td><td>129 件合格（ApiReferenceTests 3 件を追加。リファレンスの項目名を 1 つ変えると両方向で失敗することも確認）</td></tr>
 <tr><td><code>dotnet test --project tests/Validator.Tests</code></td><td>11 件合格</td></tr>
 <tr><td><code>node --test</code>（実験・回帰の単体テスト）</td><td>16 件合格</td></tr>
 <tr><td><code>npm run check</code></td><td>型エラーなし</td></tr>
-<tr><td>Chrome <code>tests/studio-browser.js</code>（新規）</td><td>24 項目合格（カーソル追従・ホバー・F1・リンク・検索・挿入と取り消し・3 本の境界線のドラッグ／折りたたみ／キーボード／ダブルクリック・再読み込み後の復元・ページエラーなし）</td></tr>
-<tr><td>Chrome <code>browser.js</code>・<code>plugin-roles-browser.js</code>・<code>validator-browser.js</code>・<code>experiment-browser.js</code>・<code>audit-browser.js</code></td><td>すべて合格（browser.js 31 項目）</td></tr>
+<tr><td>Chrome <code>tests/studio-browser.js</code>（新規）</td><td>37 項目合格（見出しと旧フォームがないこと・ツリーの表示・ダイアログの既定フォルダー・重複 ID の拒否・Esc で閉じること・入れた設定での作成・入れ子のフォルダー・フォルダーの開閉と記憶を追加。カーソル追従・ホバー・F1・リンク・検索・挿入と取り消し・左右と下に余白がないこと・リファレンスが一覧の下にあること・3 本の境界線のドラッグ／最小の大きさで止まること／下の欄の折りたたみ／キーボード／ダブルクリック・ペインを隠すボタンがないこと・再読み込み後の復元・ページエラーなし）</td></tr>
+<tr><td>Chrome <code>browser.js</code>・<code>plugin-roles-browser.js</code>・<code>validator-browser.js</code>・<code>experiment-browser.js</code>・<code>audit-browser.js</code></td><td>すべて合格（browser.js 31 項目）。プラグインを作る手順は、どの試験も一覧のアイコンからダイアログを使う方法に改めた</td></tr>
 <tr><td><code>cli-parity.mjs</code>（通常・<code>--roles</code>）・<code>experiment-parity.mjs</code></td><td>すべて一致</td></tr>
 </tbody></table>
 <p><code>browser.js</code> は、版の表とプラグイン情報がタブに移ったため、タブを選んでから読むようにした。また、エディタに見えている行だけから全文や行番号を組み立てていた箇所（A07）を、行の表示位置順に並べる・自動保存された下書きを読む方法に改めた（エディタの高さが変わっても成り立つ）。</p>
@@ -56,12 +67,15 @@
 <h2>仕様からの変更</h2>
 <ul>
 <li>スタジオのコード診断・版・プラグイン情報を、縦並びのパネルからエディタ下のタブに変えた。</li>
+<li>スタジオではページの左右と下の余白をなくし、API リファレンスをプラグイン一覧の下に置いた（最初は右端の列に置いていた）。一覧とリファレンスは常に表示とし、ペインを隠す「一覧」「API リファレンス」「下の欄」ボタンはなくした（下の欄はタブで開閉する）。</li>
+<li>スタジオの見出しと新規作成のフォームをなくし、プラグイン一覧をファイルツリーに、新規作成を一覧上部のアイコンとダイアログに変えた。</li>
 <li>コンパイラ Worker に <code>SymbolAt</code> を追加し、<code>Complete</code> の候補にシグネチャ（<code>detail</code>）と API の識別（<code>api</code>）を加えた。</li>
 </ul>
 
 <h2>未解決点</h2>
 <ul>
 <li>例の「挿入」は字下げだけを合わせる。using の追加（例: LINQ を使う例の <code>using System.Linq;</code>）は自動では行わない。</li>
+<li>ツリーはプラグイン ID から作る表示上の構造で、フォルダーを作ったり名前を変えたり、プラグインをフォルダー間で移したりはできない（ID は作成後に変えられない）。</li>
 <li><code>line[i]</code> のような添字アクセスは、カーソル追従の対象にならない（<code>line.Count</code> は対象）。</li>
 <li>幅 760〜900px の画面では、上部のページ切り替えが詰まって見える（第5段階以前から）。</li>
 </ul>

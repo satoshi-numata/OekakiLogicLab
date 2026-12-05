@@ -91,8 +91,9 @@ async page => {
     };
     const create = async id => {
       await go('studio');
+      await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
       await tab.getByLabel('新しいプラグインの ID').fill(id);
-      await button('新規作成').click();
+      await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
       await tab.getByRole('heading', { name: id + '.cs' }).waitFor({ timeout: 10000 });
     };
     const compile = async (source, expected) => {
@@ -180,7 +181,7 @@ async page => {
 
     // Edit and compile v2 (throws) while the run is paused at step 1.
     await go('studio');
-    await tab.locator('nav[aria-label=プラグインの一覧] button', { hasText: 'test.fixed-cross' }).click();
+    await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="test.fixed-cross"]').click();
     await tab.getByRole('heading', { name: 'test.fixed-cross.cs' }).waitFor();
     await compile(throws.replace('Throws', 'FixedCross'), 'v2 を保存');
     check('A08 compiling during a paused run reports that the run keeps its versions', (await compileState()).includes('開始時の版のまま'), await compileState());

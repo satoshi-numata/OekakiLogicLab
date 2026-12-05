@@ -5,36 +5,32 @@ import { download, fileSafe, formatTime, now, sha256, shortHash } from '../model
 import { nextVersion } from '../versions';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
-import { COMPILER, PLUGIN_API_VERSION, masteryLevels, roleLabels, type PluginRole, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
+import { COMPILER, PLUGIN_API_VERSION, masteryLevels, roleLabels, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
 import { Divider } from '../components/Divider';
+import { PluginExplorer, folderOf } from '../components/PluginExplorer';
+import { NewPluginDialog, className, originOf, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { resolve } from '../reference/apiReference';
 
-const ID_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 
 export const assemblyName = (pluginId: string, version: string | number) => `Plugin_${pluginId.replace(/[^A-Za-z0-9_]/g, '_')}_v${version}`;
 
-const className = (id: string, role: PluginRole) => {
-  const last = id.split('.').pop() ?? 'My';
-  const name = last.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('').replace(/[^A-Za-z0-9_]/g, '');
-  const suffix = { deduction: 'Deduction', completion: 'Completion', strategy: 'Strategy' }[role];
-  return (/^[A-Za-z_]/.test(name) ? name : 'P' + name) + suffix;
-};
-
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
 type BottomTab = 'diagnostics' | 'versions' | 'info';
+// The sidebar always shows the plugin list above the API reference; the editor and its bottom panel fill the rest.
+// Only the bottom panel folds (to its tab bar).
 interface StudioLayout {
-  list: number; reference: number; bottom: number;
-  listCollapsed: boolean; referenceCollapsed: boolean; bottomCollapsed: boolean;
+  side: number; list: number; bottom: number; bottomCollapsed: boolean;
   tab: BottomTab; follow: boolean;
 }
-const LAYOUT_KEY = 'oekaki-logic-lab.studio-layout';
+const LAYOUT_KEY = 'oekaki-logic-lab.studio-layout.v2';
 const DEFAULT_LAYOUT: StudioLayout = {
-  list: 240, reference: 420, bottom: 190, listCollapsed: false, referenceCollapsed: false, bottomCollapsed: false, tab: 'diagnostics', follow: true,
+  side: 400, list: 200, bottom: 190, bottomCollapsed: false, tab: 'diagnostics', follow: true,
 };
-const LIST_MIN = 160, LIST_MAX = 480, REFERENCE_MIN = 280, BOTTOM_MIN = 110, EDITOR_MIN_WIDTH = 360, EDITOR_MIN_HEIGHT = 200, BAR = 8;
-const COLLAPSE_AT = 90;
+const SIDE_MIN = 260, LIST_MIN = 70, REFERENCE_MIN = 180, BOTTOM_MIN = 110, EDITOR_MIN_WIDTH = 360, EDITOR_MIN_HEIGHT = 200, BAR = 8;
+/** Dragging the bottom panel lower than this folds it to its tab bar. */
+const COLLAPSE_AT = 60;
 
 function loadLayout(): StudioLayout {
   try {
@@ -87,8 +83,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [metaDirty, setMetaDirty] = useState(false);
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
-  const [newRole, setNewRole] = useState<PluginRole>('deduction');
-  const [newId, setNewId] = useState('human.');
+  const [creatingOpen, setCreatingOpen] = useState(false);
   const [draftSaved, setDraftSaved] = useState(true);
 
   const host = useRef<HTMLDivElement>(null);
@@ -107,6 +102,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [cursorSymbol, setCursorSymbol] = useState<CursorSymbol | null>(null);
   const [referenceTarget, setReferenceTarget] = useState<ReferenceTarget | null>(null);
   const workspace = useMeasured<HTMLDivElement>();
+  const side = useMeasured<HTMLDivElement>();
   const center = useMeasured<HTMLDivElement>();
 
   // The API symbol at the caret, named by Roslyn. `explicit` (F1) opens the reference at that entry.
@@ -116,7 +112,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const model = instance?.getModel();
     const position = instance?.getPosition();
     if (!instance || !model || !position) return;
-    if (!explicit && (!layout.follow || layout.referenceCollapsed)) return;
+    if (!explicit && !layout.follow) return;
     if (!compilerReady) {
       if (explicit) notify('コンパイラを準備中です。少し待ってからもう一度押してください。');
       return;
@@ -130,10 +126,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       if (!explicit) return;
       if (!resolved) {
         notify('カーソル位置に API の名前がありません。リファレンスの検索欄から探せます。');
-        patchLayout({ referenceCollapsed: false });
         return;
       }
-      patchLayout({ referenceCollapsed: false });
       setReferenceTarget({ type: resolved.type.name, member: resolved.member?.name, seq: Date.now() });
     } catch {
       // The compiler Worker may be restarting; the next caret move tries again.
@@ -236,27 +230,21 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const currentModel = () => (selected ? models.current.get(selected.id) ?? null : null);
 
   // ---- Actions ------------------------------------------------------------------------------
-  const create = async () => {
-    const id = newId.trim();
-    if (!ID_PATTERN.test(id)) {
-      notify('ID は「human.my-rule」のように、小文字・数字・ハイフンをドットで区切って付けてください。', 'error');
-      return;
-    }
-    if (await db.get('plugins', id)) {
-      notify(`${id} は既にあります。`, 'error');
+  const create = async (p: NewPlugin) => {
+    if (await db.get('plugins', p.id)) {
+      notify(`${p.id} は既にあります。`, 'error');
       return;
     }
     const time = now();
-    const origin: Origin = id.startsWith('ai.') ? 'ai' : id.startsWith('test.') ? 'fixture' : 'human';
     await db.put('plugins', {
-      id, title: id.split('.').pop() ?? id, description: '', rationale: '', origin, author: '', methodCategory: '', role: newRole, mastery: masteryLevels[0],
-      notes: '', draft: pluginTemplate(className(id, newRole), newRole), draftUpdatedAt: time, createdAt: time, latestVersion: 0,
+      id: p.id, title: p.title, description: p.description, rationale: '', origin: originOf(p.id), author: p.author.trim(), methodCategory: p.methodCategory.trim(),
+      role: p.role, mastery: masteryLevels[0], notes: '', draft: pluginTemplate(className(p.id, p.role), p.role), draftUpdatedAt: time, createdAt: time, latestVersion: 0,
     });
     creating.current = true;
-    setSelectedId(id);
+    setCreatingOpen(false);
+    setSelectedId(p.id);
     reloadPlugins();
     dataChanged();
-    setNewId('human.');
   };
 
   const compile = async () => {
@@ -389,12 +377,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     patchLayout(layout.tab === tab && !layout.bottomCollapsed ? { bottomCollapsed: true } : { tab, bottomCollapsed: false });
 
   // Effective pane sizes: stored sizes, fitted to the space available now.
-  const available = workspace.size.width ? workspace.size.width - 2 * BAR - EDITOR_MIN_WIDTH : Infinity;
-  const referenceWidth = layout.referenceCollapsed ? 0
-    : clamp(layout.reference, REFERENCE_MIN, available - (layout.listCollapsed ? 0 : LIST_MIN));
-  const listMax = Math.min(LIST_MAX, available - referenceWidth);
-  const listWidth = layout.listCollapsed ? 0 : clamp(layout.list, LIST_MIN, listMax);
-  const referenceMax = available - listWidth;
+  const sideMax = workspace.size.width ? workspace.size.width - BAR - EDITOR_MIN_WIDTH : Infinity;
+  const sideWidth = clamp(layout.side, SIDE_MIN, sideMax);
+  const listMax = side.size.height ? side.size.height - BAR - REFERENCE_MIN : 600;
+  const listHeight = clamp(layout.list, LIST_MIN, listMax);
   const bottomMax = center.size.height ? center.size.height - BAR - EDITOR_MIN_HEIGHT : 600;
   const bottomHeight = clamp(layout.bottom, BOTTOM_MIN, bottomMax);
 
@@ -408,7 +394,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const errors = markers?.filter(m => m.severity === 'Error').length ?? 0;
   const warnings = (markers?.length ?? 0) - errors;
 
-  const role = selected?.role ?? newRole;
+  const role = selected?.role ?? 'deduction';
   const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
     { id: 'diagnostics', label: 'コード診断', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
     { id: 'versions', label: '版', badge: versions ? String(versions.length) : undefined },
@@ -417,40 +403,32 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
   return (
     <section className="page studio">
-      <div className="page-head">
-        <h1>プラグイン</h1>
-        <form className="inline" onSubmit={e => { e.preventDefault(); create(); }}>
-          <select aria-label="新しいプラグインの種類" value={newRole} onChange={e => setNewRole(e.target.value as PluginRole)}>
-            {Object.entries(roleLabels).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
-          </select>
-          <input value={newId} onChange={e => setNewId(e.target.value)} aria-label="新しいプラグインの ID" placeholder="human.my-rule" spellCheck={false} />
-          <button type="submit">新規作成</button>
-        </form>
-        <div className="pane-toggles" role="group" aria-label="表示するペイン">
-          <button type="button" aria-pressed={!layout.listCollapsed} onClick={() => patchLayout({ listCollapsed: !layout.listCollapsed })}>一覧</button>
-          <button type="button" aria-pressed={!layout.bottomCollapsed} onClick={() => patchLayout({ bottomCollapsed: !layout.bottomCollapsed })}>下の欄</button>
-          <button type="button" aria-pressed={!layout.referenceCollapsed} onClick={() => patchLayout({ referenceCollapsed: !layout.referenceCollapsed })}>API リファレンス</button>
-        </div>
-      </div>
       <div
         ref={workspace.ref}
         className="studio-workspace"
-        style={{ gridTemplateColumns: `${listWidth}px ${BAR}px minmax(0, 1fr) ${BAR}px ${referenceWidth}px` }}
+        style={{ gridTemplateColumns: `${sideWidth}px ${BAR}px minmax(0, 1fr)` }}
       >
-        <nav id="studio-list" className="list" aria-label="プラグインの一覧" hidden={layout.listCollapsed}>
-          {sorted.length === 0 && <Empty>プラグインがありません。ID を入力して新規作成してください（例: human.my-rule）。</Empty>}
-          {sorted.map(p => (
-            <button key={p.id} aria-current={selected?.id === p.id ? 'true' : undefined} onClick={() => setSelectedId(p.id)}>
-              <strong>{p.title || p.id}</strong>
-              <small>{roleLabels[p.role ?? 'deduction']} · {p.id} · {p.latestVersion ? `v${p.latestVersion}` : '未コンパイル'} · {origins[p.origin]}</small>
-            </button>
-          ))}
-        </nav>
+        <div ref={side.ref} id="studio-side" className="studio-side">
+          <PluginExplorer plugins={plugins} selectedId={selected?.id ?? null} onSelect={setSelectedId} onCreate={() => setCreatingOpen(true)} style={{ height: listHeight }} />
+          <Divider
+            orientation="horizontal" label="プラグイン一覧と API リファレンスの境界" controls="studio-list" pane="before"
+            size={listHeight} min={LIST_MIN} max={listMax} defaultSize={DEFAULT_LAYOUT.list}
+            sizeAt={y => y - (side.element.current?.getBoundingClientRect().top ?? 0)}
+            onResize={list => patchLayout({ list })}
+          />
+          <aside id="studio-reference" className="studio-reference" aria-label="API リファレンス">
+            <ApiReference
+              role={role} cursor={cursorSymbol} target={referenceTarget}
+              follow={layout.follow} onFollowChange={follow => patchLayout({ follow })}
+              onInsert={selected ? insertExample : undefined} onCopy={copyExample}
+            />
+          </aside>
+        </div>
         <Divider
-          orientation="vertical" label="プラグイン一覧の幅" controls="studio-list" pane="before"
-          size={listWidth} min={LIST_MIN} max={listMax} defaultSize={DEFAULT_LAYOUT.list} collapsed={layout.listCollapsed} collapseBelow={COLLAPSE_AT}
+          orientation="vertical" label="サイドバー（一覧と API リファレンス）の幅" controls="studio-side" pane="before"
+          size={sideWidth} min={SIDE_MIN} max={sideMax} defaultSize={DEFAULT_LAYOUT.side}
           sizeAt={x => x - (workspace.element.current?.getBoundingClientRect().left ?? 0)}
-          onResize={list => patchLayout({ list })} onCollapse={listCollapsed => patchLayout({ listCollapsed })}
+          onResize={side => patchLayout({ side })}
         />
 
         <div ref={center.ref} className="studio-center">
@@ -479,9 +457,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
               <Divider
                 orientation="horizontal" label="下の欄（診断・版・情報）の高さ" controls="studio-bottom" pane="after"
-                size={bottomHeight} min={BOTTOM_MIN} max={bottomMax} defaultSize={DEFAULT_LAYOUT.bottom} collapsed={layout.bottomCollapsed} collapseBelow={COLLAPSE_AT - 30}
+                size={bottomHeight} min={BOTTOM_MIN} max={bottomMax} defaultSize={DEFAULT_LAYOUT.bottom} fold={{ collapsed: layout.bottomCollapsed, below: COLLAPSE_AT, onCollapse: bottomCollapsed => patchLayout({ bottomCollapsed }) }}
                 sizeAt={y => (center.element.current?.getBoundingClientRect().bottom ?? 0) - y}
-                onResize={bottom => patchLayout({ bottom })} onCollapse={bottomCollapsed => patchLayout({ bottomCollapsed })}
+                onResize={bottom => patchLayout({ bottom })}
               />
 
               <section id="studio-bottom" className={`studio-bottom${layout.bottomCollapsed ? ' collapsed' : ''}`} style={layout.bottomCollapsed ? undefined : { height: bottomHeight }}>
@@ -565,24 +543,17 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
               </section>
             </>
           ) : (
-            plugins && <Empty>左の一覧からプラグインを選ぶか、新規作成してください。</Empty>
+            plugins && <Empty>左の一覧からプラグインを選ぶか、一覧の上の「新しいプラグイン」アイコンから作成してください。</Empty>
           )}
         </div>
 
-        <Divider
-          orientation="vertical" label="API リファレンスの幅" controls="studio-reference" pane="after"
-          size={referenceWidth} min={REFERENCE_MIN} max={referenceMax} defaultSize={DEFAULT_LAYOUT.reference} collapsed={layout.referenceCollapsed} collapseBelow={COLLAPSE_AT + 60}
-          sizeAt={x => (workspace.element.current?.getBoundingClientRect().right ?? 0) - x}
-          onResize={reference => patchLayout({ reference })} onCollapse={referenceCollapsed => patchLayout({ referenceCollapsed })}
-        />
-        <aside id="studio-reference" className="studio-reference" aria-label="API リファレンス" hidden={layout.referenceCollapsed}>
-          <ApiReference
-            role={role} cursor={cursorSymbol} target={referenceTarget}
-            follow={layout.follow} onFollowChange={follow => patchLayout({ follow })}
-            onInsert={selected ? insertExample : undefined} onCopy={copyExample}
-          />
-        </aside>
       </div>
+      {creatingOpen && (
+        <NewPluginDialog
+          prefix={selected ? `${folderOf(selected.id)}.` : 'human.'}
+          existing={new Set(sorted.map(p => p.id))} onCreate={create} onClose={() => setCreatingOpen(false)}
+        />
+      )}
     </section>
   );
 }
