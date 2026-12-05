@@ -235,7 +235,10 @@ public sealed class ReasoningSession
     private Attempt Enumerate(Call call)
     {
         var plugin = call.Plugin;
-        var sequence = ((IAlgorithm)plugin.Algorithm).Infer(call.Board, call.Token);
+        // A line-unit plugin is called line by line here (not through its Infer), so each deduction is known to
+        // come from one row or column and can be held to it.
+        var sequence = plugin.Algorithm is LineDeductionPlugin lines ? ByLine(lines, call)
+            : ((IAlgorithm)plugin.Algorithm).Infer(call.Board, call.Token);
         if (sequence is null)
             return new(null, Fail(RunStatus.InvalidDeduction, "plugin.null-sequence", "Infer が null を返しました。何もなければ空の列挙を返してください。", plugin));
         call.Enumerator = sequence.GetEnumerator();
@@ -244,7 +247,10 @@ public sealed class ReasoningSession
             if (call.UserToken.IsCancellationRequested)
                 return new(null, Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", plugin));
             if (!call.Enumerator.MoveNext())
-                return new(new DeductionCheck(), null);
+                return call.NullLine is { } nullLine
+                    ? new(null, Fail(RunStatus.InvalidDeduction, "plugin.null-sequence",
+                        $"{Describe(nullLine)}の InferLine が null を返しました。何もなければ空の列挙を返してください。", plugin))
+                    : new(new DeductionCheck(), null);
             call.Index++;
             var elapsed = time.GetTimestamp() - call.Started;
             if (Options.PerCallTimeLimit is { } perCall && time.GetElapsedTime(0, elapsed) > perCall)
@@ -259,9 +265,35 @@ public sealed class ReasoningSession
             var check = DeductionChecker.Check(call.Board, call.Enumerator.Current);
             if (check.Error is { } error)
                 return new(null, Fail(RunStatus.InvalidDeduction, error.Code, error.Message, plugin) with { DeductionIndex = call.Index, Cell = error.Cell });
+            if (call.Line is { } line)
+                foreach (var assignment in check.Changes.Concat(check.AlreadyKnown))
+                    if (!OnLine(assignment.Cell, line))
+                        return new(null, Fail(RunStatus.InvalidDeduction, "deduction.outside-line",
+                            $"{Describe(line)}の InferLine が、その外のマス {assignment.Cell} を確定しようとしました。ライン単位の推論は、渡された行・列のマスだけを確定できます。", plugin)
+                            with { DeductionIndex = call.Index, Cell = assignment.Cell, Lines = [line] });
             if (check.IsProgress) return new(check, null);
         }
     }
+
+    /// <summary>Calls a line-unit plugin for each row (top to bottom), then each column (left to right).</summary>
+    private static IEnumerable<Deduction> ByLine(LineDeductionPlugin plugin, Call call)
+    {
+        foreach (var line in call.Board.Lines)
+        {
+            call.Line = line.Id;
+            var deductions = plugin.InferLine(line, call.Token);
+            if (deductions is null)
+            {
+                call.NullLine = line.Id;
+                yield break;
+            }
+            foreach (var deduction in deductions)
+                yield return deduction;
+        }
+        call.Line = null;
+    }
+
+    private static bool OnLine(Cell cell, LineRef line) => line.Axis == Axis.Row ? cell.Y == line.Index : cell.X == line.Index;
 
     private static Termination PluginError(string code, Exception ex, PluginBinding plugin, int index)
     {
@@ -390,6 +422,10 @@ public sealed class ReasoningSession
         public bool CountForRun { get; } = countForRun;
         public IEnumerator<Deduction>? Enumerator { get; set; }
         public int Index { get; set; } = -1;
+        /// <summary>For a line-unit plugin: the line whose InferLine produced the current deduction.</summary>
+        public LineRef? Line { get; set; }
+        /// <summary>For a line-unit plugin: the line whose InferLine returned null.</summary>
+        public LineRef? NullLine { get; set; }
     }
 }
 

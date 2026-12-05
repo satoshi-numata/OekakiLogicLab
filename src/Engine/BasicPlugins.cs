@@ -41,4 +41,15 @@ public static class PluginRoles
             (false, false, true) => "strategy", _ => null
         };
     }
+
+    /// <summary>
+    /// The unit of a Deduction: "line" for <see cref="LineDeductionPlugin"/>, "board" for <see cref="BoardDeductionPlugin"/>
+    /// and for API v1 classes that implement <see cref="IAlgorithm"/> directly. Null for other roles, and for an API v2
+    /// class built on <see cref="DeductionPlugin"/> itself, which API v3 no longer accepts.
+    /// </summary>
+    public static string? UnitOf(Type type) =>
+        Of(type) != "deduction" ? null
+        : typeof(LineDeductionPlugin).IsAssignableFrom(type) ? "line"
+        : typeof(BoardDeductionPlugin).IsAssignableFrom(type) || !typeof(DeductionPlugin).IsAssignableFrom(type) ? "board"
+        : null;
 }

@@ -1,12 +1,13 @@
 // The studio's plugin list, shown as a file tree like the C/C++ Playground's explorer: each dot-separated part of a
 // plugin ID but the last is a folder (human.edge-fill → human/edge-fill.cs). Folders fold; the state is kept per viewer.
 import { useEffect, useMemo, useState } from 'react';
-import { roleLabels, type Origin, type PluginRecord, type PluginRole } from '../types';
+import { kindLabels, kindOf, type Origin, type PluginKind, type PluginRecord } from '../types';
 
 const FOLDED_KEY = 'oekaki-logic-lab.studio-explorer-folded';
 const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 const folderHints: Record<string, string> = { human: '人間', ai: 'AI', test: 'テスト用', joint: '共同' };
-const roleMarks: Record<PluginRole, string> = { deduction: 'D', completion: 'C', strategy: 'S' };
+/** Badges in the list: the two Deduction units, and the other two roles. */
+const kindBadges: Record<PluginKind, string> = { board: '盤推論', line: '行推論', completion: '完成判定', strategy: '戦略' };
 
 interface Folder { name: string; path: string; folders: Folder[]; files: PluginRecord[] }
 
@@ -53,17 +54,28 @@ const Chevron = () => <svg {...svg} width={14} height={14}><path d="m6 9 6 6 6-6
 const FolderIcon = ({ open }: { open: boolean }) => open
   ? <svg {...svg}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5a2 2 0 0 0-1.9 1.4L3 19z" /><path d="M3 19 5.6 11.4A2 2 0 0 1 7.5 10H22l-2.6 7.6A2 2 0 0 1 17.5 19z" /></svg>
   : <svg {...svg}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>;
-const CsIcon = () => <span className="cs-icon" aria-hidden="true">C#</span>;
+/**
+ * The C/C++ Playground's icon for .cpp files: Material Symbols Rounded "description" (outlined, weight 400; Apache
+ * License 2.0), drawn inline from its glyph outline instead of loading the icon font.
+ */
+const SourceFileIcon = () => (
+  <svg width={18} height={18} viewBox="0 -960 960 960" fill="currentColor" aria-hidden>
+    <path d="M360-240h240q17 0 28.5-11.5T640-280q0-17-11.5-28.5T600-320H360q-17 0-28.5 11.5T320-280q0 17 11.5 28.5T360-240Zm0-160h240q17 0 28.5-11.5T640-440q0-17-11.5-28.5T600-480H360q-17 0-28.5 11.5T320-440q0 17 11.5 28.5T360-400ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h287q16 0 30.5 6t25.5 17l194 194q11 11 17 25.5t6 30.5v447q0 33-23.5 56.5T720-80H240Zm280-560v-160H240v640h480v-440H560q-17 0-28.5-11.5T520-640ZM240-800v200-200 640-640Z" />
+  </svg>
+);
+const TrashIcon = () => <svg {...svg} width={15} height={15}><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M9 7V4h6v3" /></svg>;
 
 interface Props {
   plugins: PluginRecord[] | undefined;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onCreate: () => void;
+  /** Asks to delete a plugin (the page confirms first). */
+  onDelete: (id: string) => void;
   style?: React.CSSProperties;
 }
 
-export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, style }: Props) {
+export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, onDelete, style }: Props) {
   const tree = useMemo(() => buildTree(plugins ?? []), [plugins]);
   const [folded, setFolded] = useState(loadFolded);
 
@@ -105,21 +117,26 @@ export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, style 
         );
       })}
       {folder.files.map(plugin => {
-        const role = plugin.role ?? 'deduction';
+        const kind = kindOf(plugin);
         const name = fileName(plugin.id);
         const titled = plugin.title && plugin.title !== plugin.id.split('.').pop();
         return (
-          <li key={plugin.id} role="none">
+          <li key={plugin.id} role="none" className="tree-file">
             <button
               type="button" className="tree-row is-file" style={indent(depth)} data-plugin-id={plugin.id}
               aria-current={plugin.id === selectedId ? 'true' : undefined} onClick={() => onSelect(plugin.id)}
-              title={`${plugin.title || plugin.id}\n${roleLabels[role]} · ${plugin.id} · ${plugin.latestVersion ? `v${plugin.latestVersion}` : '未コンパイル'} · ${origins[plugin.origin]}`}
+              title={`${plugin.title || plugin.id}\n${kindLabels[kind]} · ${plugin.id} · ${plugin.latestVersion ? `v${plugin.latestVersion}` : '未コンパイル'} · ${origins[plugin.origin]}`}
             >
               <span className="tree-chevron" />
-              <CsIcon />
+              <span className="tree-file-icon"><SourceFileIcon /></span>
               <span className="tree-name">{name}{titled && <small>{plugin.title}</small>}</span>
-              <span className={`tree-role ${role}`} aria-label={roleLabels[role]}>{roleMarks[role]}</span>
+              <span className={`tree-role ${kind}`} title={kindLabels[kind]}>{kindBadges[kind]}</span>
               <span className={`tree-version${plugin.latestVersion ? '' : ' none'}`}>{plugin.latestVersion ? `v${plugin.latestVersion}` : '未'}</span>
+            </button>
+            {/* Shown while the row is hovered or has the keyboard focus. */}
+            <button type="button" className="tree-delete" onClick={() => onDelete(plugin.id)}
+              aria-label={`${plugin.id} を削除`} title={`${name} を削除`}>
+              <TrashIcon />
             </button>
           </li>
         );

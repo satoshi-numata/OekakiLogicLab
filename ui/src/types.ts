@@ -49,6 +49,17 @@ export interface PuzzleBody {
 
 export type PluginRole = 'deduction' | 'completion' | 'strategy';
 export const roleLabels = { deduction: 'Deduction（推論）', completion: 'Completion（完成判定）', strategy: 'Strategy（選択戦略）' };
+/** The unit a Deduction reads (API v3): the whole board, or one row or column at a time. */
+export type DeductionUnit = 'board' | 'line';
+/** What a person picks when creating a plugin: a role, with the Deduction role split by unit. */
+export type PluginKind = DeductionUnit | 'completion' | 'strategy';
+export const kindLabels: Record<PluginKind, string> = {
+  board: 'Deduction（ボード単位）', line: 'Deduction（ライン単位）', completion: 'Completion（完成判定）', strategy: 'Strategy（選択戦略）',
+};
+/** The kind of a plugin or version. Deductions without a recorded unit (API v1/v2) read the board. */
+export const kindOf = (p: { role?: PluginRole; unit?: DeductionUnit }): PluginKind =>
+  (p.role ?? 'deduction') === 'deduction' ? (p.unit ?? 'board') : (p.role as 'completion' | 'strategy');
+export const roleOfKind = (kind: PluginKind): PluginRole => (kind === 'board' || kind === 'line' ? 'deduction' : kind);
 export interface PluginRef { role?: PluginRole; pluginId: string; version: string; artifactHash: string | null }
 
 export interface Limits {
@@ -100,6 +111,8 @@ export const masteryLevels = ['未記入', '未理解', '理解', '例題で再�
 
 export interface PluginRecord {
   role?: PluginRole;
+  /** For a Deduction: the unit chosen at creation, then the one its latest compile reported. */
+  unit?: DeductionUnit;
   id: string; // e.g. human.my-rule
   title: string;
   description: string;
@@ -117,6 +130,8 @@ export interface PluginRecord {
 
 export interface PluginVersionRecord {
   role?: PluginRole;
+  /** For a Deduction compiled under API v3: board or line (the base class it inherits). */
+  unit?: DeductionUnit;
   key: string; // `${pluginId}@${version}`
   pluginId: string;
   version: string;
@@ -165,7 +180,7 @@ export const defaultSettings: Settings = {
   lastPuzzleId: null,
 };
 
-export const PLUGIN_API_VERSION = 2;
+export const PLUGIN_API_VERSION = 3;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';

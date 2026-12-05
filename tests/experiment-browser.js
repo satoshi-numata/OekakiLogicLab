@@ -21,7 +21,7 @@ async page => {
 
     const create = async (id, code) => {
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-      await tab.getByLabel('新しいプラグインの種類').selectOption('deduction');
+      await tab.getByLabel('新しいプラグインの種類').selectOption('board');
       await tab.getByLabel('新しいプラグインの ID').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
       await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor();
@@ -33,7 +33,7 @@ async page => {
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'), null, { timeout: 60000 });
     };
     // Test fixtures: rows of the known answer of the 5x5 cross, one row per deduction. Other sizes: nothing.
-    const rows = (name, from, to) => `public sealed class ${name} : DeductionPlugin {
+    const rows = (name, from, to) => `public sealed class ${name} : BoardDeductionPlugin {
       static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];
       public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) {
         if (board.Width != 5 || board.Height != 5) yield break;
@@ -46,7 +46,7 @@ async page => {
     }`;
     await create('test.top', rows('Top', 0, 2));
     await create('test.bottom', rows('Bottom', 2, 4));
-    await create('test.throws', `public sealed class Throws : DeductionPlugin {
+    await create('test.throws', `public sealed class Throws : BoardDeductionPlugin {
       public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) => throw new System.InvalidOperationException("test failure");
     }`);
 

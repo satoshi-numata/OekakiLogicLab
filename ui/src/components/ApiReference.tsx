@@ -5,14 +5,14 @@ import {
   anchorOf, apiType, memberLabel, reference, search, typeNames,
   type ApiMember, type ApiType, type Resolved,
 } from '../reference/apiReference';
-import { roleLabels, type PluginRole } from '../types';
+import { kindLabels, type PluginKind } from '../types';
 
 /** Where to scroll: changes of `seq` re-run the jump even to the same entry. */
 export interface ReferenceTarget { type: string; member?: string; seq: number }
 export interface CursorSymbol { resolved: Resolved; variable?: string }
 
 interface Props {
-  role: PluginRole;
+  kind: PluginKind;
   cursor: CursorSymbol | null;
   target: ReferenceTarget | null;
   follow: boolean;
@@ -115,14 +115,14 @@ function Entry({ resolved, onInsert, onCopy, onJump }: { resolved: Resolved; onI
   );
 }
 
-export function ApiReference({ role, cursor, target, follow, onFollowChange, onInsert, onCopy }: Props) {
+export function ApiReference({ kind, cursor, target, follow, onFollowChange, onInsert, onCopy }: Props) {
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<Set<string>>(() => new Set([reference.roles[role].base]));
+  const [open, setOpen] = useState<Set<string>>(() => new Set([reference.roles[kind].base]));
   const [flash, setFlash] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const body = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
-  const guide = reference.roles[role];
+  const guide = reference.roles[kind];
   const results = useMemo(() => search(query), [query]);
 
   // Open the role's base class when the plugin changes.
@@ -216,7 +216,7 @@ export function ApiReference({ role, cursor, target, follow, onFollowChange, onI
             </section>
 
             <details className="ref-guide" open>
-              <summary>{roleLabels[role]} の書き方</summary>
+              <summary>{kindLabels[kind]} の書き方</summary>
               <p>{guide.summary}</p>
               <p>
                 <button type="button" className="ref-link" data-type={guide.base}>{guide.base}</button> を継承し、

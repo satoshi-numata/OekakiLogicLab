@@ -5,9 +5,10 @@ import { formatTime, now, sha256, shortHash } from '../model';
 import { nextVersion } from '../versions';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
-import { COMPILER, PLUGIN_API_VERSION, masteryLevels, roleLabels, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
+import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, masteryLevels, roleLabels, roleOfKind, type Origin, type PluginRecord, type PluginVersionRecord } from '../types';
 import { Divider } from '../components/Divider';
 import { PluginExplorer, folderOf } from '../components/PluginExplorer';
+import { ConfirmDialog } from '../components/ConfirmDialog';
 import { NewPluginDialog, className, originOf, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { resolve } from '../reference/apiReference';
@@ -84,6 +85,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
   const [creatingOpen, setCreatingOpen] = useState(false);
+  /** The plugin waiting for the person to confirm its deletion, with how many versions go with it. */
+  const [deleting, setDeleting] = useState<{ plugin: PluginRecord; versions: number } | null>(null);
   /** Bumped by Cmd/Ctrl+S: shows the "saved automatically" notice at the editor's bottom right (0: hidden). */
   const [savedNotice, setSavedNotice] = useState(0);
 
@@ -238,7 +241,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       instance.setModel(model);
     }
     // The explorer shows which file is open; screen readers hear it from the editor itself.
-    instance.updateOptions({ ariaLabel: `C# プラグインエディタ（${selected.id}.cs・${roleLabels[selected.role ?? 'deduction']}）` });
+    instance.updateOptions({ ariaLabel: `C# プラグインエディタ（${selected.id}.cs・${kindLabels[kindOf(selected)]}）` });
     setMarkerList(null);
     diagnose(model);
   }, [selected?.id, diagnose]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -254,7 +257,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const time = now();
     await db.put('plugins', {
       id: p.id, title: p.title, description: p.description, rationale: '', origin: originOf(p.id), author: p.author.trim(), methodCategory: p.methodCategory.trim(),
-      role: p.role, mastery: masteryLevels[0], notes: '', draft: pluginTemplate(className(p.id, p.role), p.role), draftUpdatedAt: time, createdAt: time, latestVersion: 0,
+      role: roleOfKind(p.kind), ...(p.kind === 'board' || p.kind === 'line' ? { unit: p.kind } : {}),
+      mastery: masteryLevels[0], notes: '', draft: pluginTemplate(className(p.id, p.kind), p.kind), draftUpdatedAt: time, createdAt: time, latestVersion: 0,
     });
     creating.current = true;
     setCreatingOpen(false);
@@ -297,7 +301,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       const artifactHash = await sha256(image);
       const record: PluginVersionRecord = {
         key: `${selected.id}@${version}`, pluginId: selected.id, version, source, sourceHash, artifactHash,
-        role: result.role, entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(),
+        role: result.role, ...(result.unit ? { unit: result.unit } : {}), entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(),
       };
       const plugin = (await db.get('plugins', selected.id)) ?? selected;
       const lineup = settings.lineup.some(e => e.pluginId === selected.id)
@@ -306,7 +310,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       await db.batch((put, _remove, add) => {
         add('pluginVersions', record); // versions are immutable: never overwrite an existing key
         put('artifacts', { hash: artifactHash, image, entryType: result.entryType });
-        put('plugins', { ...plugin, draft: source, draftUpdatedAt: now(), latestVersion: Number(version) });
+        put('plugins', { ...plugin, ...(result.unit ? { unit: result.unit } : {}), draft: source, draftUpdatedAt: now(), latestVersion: Number(version) });
       });
       if (result.role === 'deduction') await updateSettings({ lineup });
       else if (settings[result.role]?.startsWith(selected.id + '@')) await updateSettings({ [result.role]: record.key });
@@ -360,15 +364,26 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     notify('プラグイン情報を保存しました。');
   };
 
-  const remove = async () => {
-    if (!selected || !confirm(`${selected.id} と全ての版を削除しますか？ 実行記録は残ります。`)) return;
-    await db.deletePlugin(selected.id);
+  /** Opens the confirmation for deleting a plugin (from the list's trash button or the info tab). */
+  const requestDelete = async (id: string) => {
+    const plugin = sorted.find(p => p.id === id);
+    if (plugin) setDeleting({ plugin, versions: (await db.versionsOf(id)).length });
+  };
+
+  const remove = async (id: string) => {
+    if (id === selected?.id) {
+      clearTimeout(saveTimer.current);
+      pendingSave.current = null;
+    }
+    await db.deletePlugin(id);
     await updateSettings(await db.settings());
-    models.current.get(selected.id)?.dispose();
-    models.current.delete(selected.id);
-    setSelectedId(null);
+    models.current.get(id)?.dispose();
+    models.current.delete(id);
+    setDeleting(null);
+    if (id === selected?.id) setSelectedId(null);
     reloadPlugins();
     dataChanged();
+    notify(`${id} を削除しました。`);
   };
 
   /** Inserts a reference example at the caret, indented like the caret's line. */
@@ -410,7 +425,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const errors = markers?.filter(m => m.severity === 'Error').length ?? 0;
   const warnings = (markers?.length ?? 0) - errors;
 
-  const role = selected?.role ?? 'deduction';
+  const kind = selected ? kindOf(selected) : 'board';
   const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
     { id: 'diagnostics', label: 'コード診断', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
     { id: 'versions', label: '版', badge: versions ? String(versions.length) : undefined },
@@ -425,7 +440,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         style={{ gridTemplateColumns: `${sideWidth}px ${BAR}px minmax(0, 1fr)` }}
       >
         <div ref={side.ref} id="studio-side" className="studio-side">
-          <PluginExplorer plugins={plugins} selectedId={selected?.id ?? null} onSelect={setSelectedId} onCreate={() => setCreatingOpen(true)} style={{ height: listHeight }} />
+          <PluginExplorer plugins={plugins} selectedId={selected?.id ?? null} onSelect={setSelectedId} onCreate={() => setCreatingOpen(true)} onDelete={requestDelete} style={{ height: listHeight }} />
           <Divider
             orientation="horizontal" label="プラグイン一覧と API リファレンスの境界" controls="studio-list" pane="before"
             size={listHeight} min={LIST_MIN} max={listMax} defaultSize={DEFAULT_LAYOUT.list}
@@ -434,7 +449,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
           />
           <aside id="studio-reference" className="studio-reference" aria-label="API リファレンス">
             <ApiReference
-              role={role} cursor={cursorSymbol} target={referenceTarget}
+              kind={kind} cursor={cursorSymbol} target={referenceTarget}
               follow={layout.follow} onFollowChange={follow => patchLayout({ follow })}
               onInsert={selected ? insertExample : undefined} onCopy={copyExample}
             />
@@ -552,7 +567,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                         <Field label="メモ"><textarea rows={2} value={form.notes} onChange={e => editMeta({ notes: e.target.value })} /></Field>
                         <div className="toolbar">
                           <button className="primary" onClick={saveMeta} disabled={!metaDirty}>情報を保存</button>
-                          <button className="danger" onClick={remove}>プラグインを削除</button>
+                          <button className="danger" onClick={() => requestDelete(selected.id)}>プラグインを削除</button>
                         </div>
                       </div>
                     )}
@@ -566,6 +581,15 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         </div>
 
       </div>
+      {deleting && (
+        <ConfirmDialog title="プラグインを削除" confirmLabel="削除" danger onConfirm={() => remove(deleting.plugin.id)} onCancel={() => setDeleting(null)}>
+          <p><code>{deleting.plugin.id}</code>{deleting.plugin.title && deleting.plugin.title !== deleting.plugin.id.split('.').pop() ? `（${deleting.plugin.title}）` : ''} を削除しますか？</p>
+          <p className="muted">
+            下書き{deleting.versions ? `と保存した版（${deleting.versions} 個）` : ''}を削除します。元に戻せません。
+            実行の設定（推論の並び・完成判定・選択戦略）からも外れます。実行記録は残ります。
+          </p>
+        </ConfirmDialog>
+      )}
       {creatingOpen && (
         <NewPluginDialog
           prefix={selected ? `${folderOf(selected.id)}.` : 'human.'}

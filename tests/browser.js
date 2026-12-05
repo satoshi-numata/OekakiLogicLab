@@ -14,7 +14,7 @@ async page => {
 
   const using = 'using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n';
   const plugin = (name, body, members = '') =>
-    `${using}public sealed class ${name} : IAlgorithm\n{\n${members}    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)\n    {\n        ${body}\n    }\n}\n`;
+    `${using}public sealed class ${name} : BoardDeductionPlugin\n{\n${members}    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)\n    {\n        ${body}\n    }\n}\n`;
   // Test-only rule: the known answer of the 5x5 cross sample, one row per deduction.
   const fixedCross = plugin('FixedCross', `for (var y = 0; y < board.Height; y++)
         {

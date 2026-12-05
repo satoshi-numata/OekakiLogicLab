@@ -1,7 +1,7 @@
 // Sample puzzles added to an empty database, and the skeleton for a new plugin.
 // The skeleton deduces nothing: reasoning plugins are written by the person (see plugins/human/README.md).
 import { cluesFromPicture, now } from './model';
-import type { PluginRole, PuzzleRecord } from './types';
+import type { PluginKind, PuzzleRecord } from './types';
 
 const picture = (rows: string[]) => cluesFromPicture(rows.map(r => [...r].map(c => c === '#')));
 
@@ -20,8 +20,8 @@ export const samplePuzzles = (): PuzzleRecord[] => [
   sample('sample-ambiguous', '複数解の例', ['#.', '.#'], ['サンプル', '複数解']),
 ];
 
-export function pluginTemplate(className = 'MyAlgorithm', role: PluginRole = 'deduction') {
-  if (role === 'completion') return `using System.Threading;
+export function pluginTemplate(className = 'MyAlgorithm', kind: PluginKind = 'board') {
+  if (kind === 'completion') return `using System.Threading;
 using OekakiLogic.Api;
 
 public sealed class ${className} : CompletionPlugin
@@ -33,7 +33,7 @@ public sealed class ${className} : CompletionPlugin
     }
 }
 `;
-  if (role === 'strategy') return `using System.Collections.Generic;
+  if (kind === 'strategy') return `using System.Collections.Generic;
 using System.Threading;
 using OekakiLogic.Api;
 
@@ -46,12 +46,33 @@ public sealed class ${className} : StrategyPlugin
     }
 }
 `;
+  if (kind === 'line') return `using System.Collections.Generic;
+using System.Threading;
+using OekakiLogic.Api;
+
+// ライン単位の推論プラグインのひな形。行・列を 1 本ずつ受け取り、その行・列のマスだけを確定できる。
+// このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
+public sealed class ${className} : LineDeductionPlugin
+{
+    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken ct)
+    {
+        for (var i = 0; i < line.Count; i++)
+        {
+            ct.ThrowIfCancellationRequested();
+            // 自分の推論を書く。成立したときだけ yield return する。例:
+            // yield return new Deduction([line.Assign(i, CellState.Empty)], Evidence.FromLine(line.Id, "理由"));
+        }
+        yield break;
+    }
+}
+`;
   return `using System.Collections.Generic;
 using System.Threading;
 using OekakiLogic.Api;
 
-// 推論プラグインのひな形。このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
-public sealed class ${className} : DeductionPlugin
+// ボード単位の推論プラグインのひな形。盤面全体を読み、複数の行・列にまたがる推論も書ける。
+// このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
+public sealed class ${className} : BoardDeductionPlugin
 {
     public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
     {

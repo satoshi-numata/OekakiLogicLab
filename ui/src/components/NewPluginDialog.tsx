@@ -1,7 +1,7 @@
 // The settings dialog behind the explorer's "new plugin" icon: the role, the ID (which also names the file and its
 // folder), and the plugin information that can be changed later in the "プラグイン情報" tab.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { roleLabels, type Origin, type PluginRole } from '../types';
+import { kindLabels, type Origin, type PluginKind } from '../types';
 
 export const ID_PATTERN = /^[a-z][a-z0-9-]*(\.[a-z0-9][a-z0-9-]*)+$/;
 
@@ -10,16 +10,23 @@ export const originOf = (id: string): Origin => (id.startsWith('ai.') ? 'ai' : i
 const originLabels: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 
 /** The C# class name the template uses for a plugin ID ("human.edge-fill" → EdgeFillDeduction). */
-export const className = (id: string, role: PluginRole) => {
+export const className = (id: string, kind: PluginKind) => {
   const last = id.split('.').pop() ?? 'My';
   const name = last.split('-').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join('').replace(/[^A-Za-z0-9_]/g, '');
-  const suffix = { deduction: 'Deduction', completion: 'Completion', strategy: 'Strategy' }[role];
+  const suffix = { board: 'Deduction', line: 'LineDeduction', completion: 'Completion', strategy: 'Strategy' }[kind];
   return (/^[A-Za-z_]/.test(name) ? name : 'P' + name) + suffix;
 };
 
 export interface NewPlugin {
-  id: string; role: PluginRole; title: string; author: string; methodCategory: string; description: string;
+  id: string; kind: PluginKind; title: string; author: string; methodCategory: string; description: string;
 }
+
+const kindHints: Record<PluginKind, string> = {
+  board: '盤面全体を読む推論（BoardDeductionPlugin）。複数の行・列にまたがる推論を書けます。',
+  line: '行・列を 1 本ずつ読む推論（LineDeductionPlugin）。その行・列のヒントとマスだけから、その行・列のマスを確定します。',
+  completion: '盤面が完成・未完成・矛盾のどれかを判定します（CompletionPlugin）。',
+  strategy: '次に試す推論を選びます（StrategyPlugin）。',
+};
 
 interface Props {
   /** The ID field starts with this (the selected plugin's folder, e.g. "human."). */
@@ -33,7 +40,7 @@ interface Props {
 export function NewPluginDialog({ prefix, existing, onCreate, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const idInput = useRef<HTMLInputElement>(null);
-  const [value, setValue] = useState<NewPlugin>(() => ({ id: prefix, role: 'deduction', title: '', author: '', methodCategory: '', description: '' }));
+  const [value, setValue] = useState<NewPlugin>(() => ({ id: prefix, kind: 'board', title: '', author: '', methodCategory: '', description: '' }));
   const [touched, setTouched] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -78,9 +85,10 @@ export function NewPluginDialog({ prefix, existing, onCreate, onClose }: Props) 
         <div className="modal-body">
           <fieldset className="role-choice">
             <legend>種類</legend>
-            <select aria-label="新しいプラグインの種類" value={value.role} onChange={e => patch({ role: e.target.value as PluginRole })}>
-              {Object.entries(roleLabels).map(([role, label]) => <option key={role} value={role}>{label}</option>)}
+            <select aria-label="新しいプラグインの種類" value={value.kind} onChange={e => patch({ kind: e.target.value as PluginKind })}>
+              {Object.entries(kindLabels).map(([kind, label]) => <option key={kind} value={kind}>{label}</option>)}
             </select>
+            <small className="kind-hint">{kindHints[value.kind]}</small>
           </fieldset>
           <label className="field">
             <span>ID</span>
@@ -89,7 +97,7 @@ export function NewPluginDialog({ prefix, existing, onCreate, onClose }: Props) 
               placeholder="human.edge-fill" spellCheck={false} autoComplete="off" />
             <small id="new-plugin-id-help" className={touched && error ? 'error' : undefined}>
               {touched && error ? error : file
-                ? <>ファイル <code>{file}</code> · クラス <code>{className(id, value.role)}</code> · 由来 {originLabels[originOf(id)]}</>
+                ? <>ファイル <code>{file}</code> · クラス <code>{className(id, value.kind)}</code> · 由来 {originLabels[originOf(id)]}</>
                 : 'ドットの前がフォルダーになります（human. は人間、ai. は AI、test. はテスト用）。'}
             </small>
           </label>

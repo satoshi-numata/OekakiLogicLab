@@ -48,16 +48,22 @@ async page => {
       if (!point) throw new Error('word not shown in the editor: ' + word);
       return point;
     };
+    // Monaco redraws its lines (tokenizing, switching models), so a word can briefly be missing: retry for a while.
+    const find = async word => {
+      for (let i = 0; ; i++) {
+        try { return await at(word); } catch (error) { if (i >= 20) throw error; await tab.waitForTimeout(250); }
+      }
+    };
     const token = word => ({
-      click: async () => { const p = await at(word); await tab.mouse.click(p.x, p.y); },
-      hover: async () => { const p = await at(word); await tab.mouse.move(p.x, p.y); },
+      click: async () => { const p = await find(word); await tab.mouse.click(p.x, p.y); },
+      hover: async () => { const p = await find(word); await tab.mouse.move(p.x, p.y); },
     });
     const box = async selector => tab.locator(selector).first().boundingBox();
 
     // ---- Reference content ----------------------------------------------------------------------
     const guide = await tab.locator('.ref-guide').innerText();
     check('role guide explains the base class of a Deduction plugin', guide.includes('DeductionPlugin') && guide.includes('Infer') && guide.includes('STALLED'), guide.slice(0, 200));
-    check('the base class entry is open', await tab.locator('#api-DeductionPlugin').evaluate(d => d.open), null);
+    check('the base class entry is open', await tab.locator('#api-BoardDeductionPlugin').evaluate(d => d.open), null);
 
     // ---- Caret following, hover and F1 (Roslyn names the symbol) -----------------------------------
     const cursorTitle = expected => tab.waitForFunction(t =>
@@ -288,6 +294,102 @@ async page => {
     await notice.waitFor({ state: 'detached', timeout: 4000 });
     check('the notice disappears by itself', await notice.count() === 0, null);
     await tab.keyboard.press(`${mod}+z`);
+
+    // ---- Deduction units: board and line (API v3) ------------------------------------------------
+    await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
+    const kinds = await dialog.getByLabel('新しいプラグインの種類').locator('option').allInnerTexts();
+    await dialog.getByLabel('新しいプラグインの種類').selectOption('line');
+    await dialog.getByLabel('新しいプラグインの ID').fill('test.line-sample');
+    const linePreview = await dialog.locator('#new-plugin-id-help').innerText();
+    await dialog.getByRole('button', { name: '作成', exact: true }).click();
+    const lineRow = explorer.locator('[data-plugin-id="test.line-sample"][aria-current=true]');
+    await lineRow.waitFor({ timeout: 10000 });
+    const lineDraft = await draftOf('test.line-sample');
+    check('the dialog offers board and line Deductions, and a line one starts from the LineDeductionPlugin template',
+      kinds.join('|') === 'Deduction（ボード単位）|Deduction（ライン単位）|Completion（完成判定）|Strategy（選択戦略）'
+        && linePreview.includes('LineSampleLineDeduction') && lineDraft.includes(': LineDeductionPlugin') && lineDraft.includes('InferLine(IReadOnlyLine line')
+        && (await lineRow.locator('.tree-role').innerText()) === '行推論',
+      { kinds, linePreview });
+    const lineGuide = await tab.locator('.ref-guide').innerText();
+    check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('deduction.outside-line'), lineGuide.slice(0, 300));
+    await token('InferLine').click();
+    await cursorTitle('LineDeductionPlugin.InferLine');
+    check('caret on InferLine resolves to LineDeductionPlugin.InferLine', (await cursorCard.innerText()).includes('IReadOnlyLine line'), await cursorCard.innerText());
+
+    const diagnosticsTab = tab.getByRole('tab', { name: /^コード診断/ });
+    if ((await diagnosticsTab.getAttribute('aria-selected')) !== 'true') await diagnosticsTab.click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
+    await button('コンパイルして版を保存').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'), null, { timeout: 60000 });
+    const lineVersion = await tab.evaluate(() => new Promise(ok => {
+      const open = indexedDB.open('oekaki-logic-lab');
+      open.onsuccess = () => {
+        const get = open.result.transaction('pluginVersions').objectStore('pluginVersions').get('test.line-sample@1');
+        get.onsuccess = () => { ok({ unit: get.result.unit, role: get.result.role, apiVersion: get.result.apiVersion }); open.result.close(); };
+      };
+    }));
+    check('a compiled line Deduction is recorded as role deduction, unit line, API v3',
+      lineVersion.unit === 'line' && lineVersion.role === 'deduction' && lineVersion.apiVersion === 3, lineVersion);
+
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Old : DeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) { yield break; }\n}\n');
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('直接継承できません'), null, { timeout: 30000 });
+    const oldStyle = await tab.locator('[data-testid=diagnostics]').innerText();
+    check('inheriting DeductionPlugin directly (API v2) is explained as a compile error naming both bases',
+      oldStyle.includes('BoardDeductionPlugin') && oldStyle.includes('LineDeductionPlugin'), oldStyle);
+    await tab.keyboard.press(`${mod}+z`);
+
+    // ---- Explorer badges and deleting from the list -------------------------------------------------
+    const boardBadge = await explorer.locator('[data-plugin-id="test.reference"] .tree-role').innerText();
+    const explorerText = await explorer.innerText();
+    const iconBox = await explorer.locator('[data-plugin-id="test.reference"] .tree-file-icon svg').boundingBox();
+    const nameBox = await explorer.locator('[data-plugin-id="test.reference"] .tree-name').boundingBox();
+    check('rows show 盤推論 / 行推論 badges and a source-file icon left of the name, with no C# mark', boardBadge === '盤推論' && !explorerText.includes('C#') && await explorer.locator('.cs-icon').count() === 0
+      && iconBox && iconBox.x + iconBox.width <= nameBox.x,
+      { boardBadge, explorerText });
+    const trashOf = id => explorer.locator(`li:has(> [data-plugin-id="${id}"]) .tree-delete`);
+    await tab.mouse.move(900, 300);
+    const hiddenOpacity = await trashOf('test.reference').evaluate(b => getComputedStyle(b).opacity);
+    await explorer.locator('[data-plugin-id="test.reference"]').hover();
+    const shownOpacity = await trashOf('test.reference').evaluate(b => getComputedStyle(b).opacity);
+    const trashBox = await trashOf('test.reference').boundingBox();
+    const rowBox = await explorer.locator('[data-plugin-id="test.reference"]').boundingBox();
+    check('the trash button appears at the right end of a row only while it is hovered',
+      hiddenOpacity === '0' && shownOpacity === '1' && trashBox.x + trashBox.width > rowBox.x + rowBox.width - 12, { hiddenOpacity, shownOpacity, trashBox, rowBox });
+
+    await trashOf('test.reference').click();
+    const confirmBox = tab.getByRole('dialog', { name: 'プラグインを削除' });
+    await confirmBox.waitFor();
+    const confirmText = await confirmBox.innerText();
+    const focused = await tab.evaluate(() => document.activeElement?.textContent);
+    await confirmBox.getByRole('button', { name: 'キャンセル', exact: true }).click();
+    await confirmBox.waitFor({ state: 'detached' });
+    check('the trash button asks first (Cancel has the focus) and Cancel keeps the plugin',
+      confirmText.includes('test.reference') && confirmText.includes('元に戻せません') && focused === 'キャンセル'
+        && await explorer.locator('[data-plugin-id="test.reference"]').count() === 1, { confirmText, focused });
+
+    await explorer.locator('[data-plugin-id="test.reference"]').hover();
+    await trashOf('test.reference').click();
+    await confirmBox.getByRole('button', { name: '削除', exact: true }).click();
+    await explorer.locator('[data-plugin-id="test.reference"]').waitFor({ state: 'detached', timeout: 10000 });
+    const stored = await tab.evaluate(() => new Promise(ok => {
+      const open = indexedDB.open('oekaki-logic-lab');
+      open.onsuccess = () => { const get = open.result.transaction('plugins').objectStore('plugins').get('test.reference'); get.onsuccess = () => { ok(get.result ?? null); open.result.close(); }; };
+    }));
+    check('confirming deletes that plugin and keeps the open one selected',
+      stored === null && await explorer.locator('[data-plugin-id="test.line-sample"][aria-current=true]').count() === 1, { stored });
+
+    await explorer.locator('[data-plugin-id="test.line-sample"]').hover();
+    await trashOf('test.line-sample').click();
+    await confirmBox.getByRole('button', { name: '削除', exact: true }).click();
+    await explorer.locator('[data-plugin-id="test.line-sample"]').waitFor({ state: 'detached', timeout: 10000 });
+    await explorer.locator('.tree-row.is-file[aria-current=true]').waitFor({ timeout: 10000 });
+    const versionsLeft = await tab.evaluate(() => new Promise(ok => {
+      const open = indexedDB.open('oekaki-logic-lab');
+      open.onsuccess = () => { const get = open.result.transaction('pluginVersions').objectStore('pluginVersions').get('test.line-sample@1'); get.onsuccess = () => { ok(get.result ?? null); open.result.close(); }; };
+    }));
+    check('deleting the open plugin removes its versions and opens another plugin', versionsLeft === null, versionsLeft);
 
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks: checks.map(c => c.name) };

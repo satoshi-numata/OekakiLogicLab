@@ -178,7 +178,7 @@ public sealed class ArchitectureTests
         ];
         var actual = typeof(IAlgorithm).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal);
         Assert.Equal(expected, actual);
-        string[] roles = ["CompletionPlugin", "CompletionStatus", "DeductionPlugin", "ICompletionPlugin", "IDeductionPlugin", "IStrategyPlugin", "Plugin", "StrategyPlugin"];
+        string[] roles = ["BoardDeductionPlugin", "CompletionPlugin", "CompletionStatus", "DeductionPlugin", "ICompletionPlugin", "IDeductionPlugin", "IStrategyPlugin", "LineDeductionPlugin", "Plugin", "StrategyPlugin"];
         Assert.Equal(roles, typeof(Plugin).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal));
     }
 

@@ -25,7 +25,7 @@ async page => {
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('v1 を保存'));
     };
     for (const [id, x] of [['test.first', 0], ['test.second', 1]]) {
-      await create(id, 'deduction', `public sealed class Fixed : DeductionPlugin {
+      await create(id, 'board', `public sealed class Fixed : BoardDeductionPlugin {
         public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) {
           yield return new Deduction([new CellAssignment(${x}, ${x}, CellState.Filled)], Evidence.FromLine(LineRef.Row(${x}), "fixed"));
         }

@@ -52,6 +52,12 @@ public static partial class ExecutionService
     /// plugins: [{ pluginId, version, artifactHash }], limits: { maxSteps, maxDeductionsPerCall, perCallMs, runMs } }.
     /// Returns the trace header (the trace with no steps yet).
     /// </summary>
+    /// <summary>An API v2 Deduction (built on DeductionPlugin itself) cannot be created under API v3.</summary>
+    private static string? OutdatedDeduction(string id, Type type) =>
+        PluginRoles.Of(type) == "deduction" && PluginRoles.UnitOf(type) is null
+            ? Error("artifact.api", $"{id} は API v2 の Deduction（DeductionPlugin を直接継承）です。BoardDeductionPlugin か LineDeductionPlugin を継承して作り直してください。")
+            : null;
+
     [JSExport]
     public static string Start(string configJson)
     {
@@ -69,12 +75,13 @@ public static partial class ExecutionService
                     return Error("artifact.missing", $"{id} の成果物が読み込まれていません。");
                 if (PluginRoles.Of(type) != ((string?)node["role"] ?? "deduction"))
                     return Error("artifact.role", $"{id} の役割が実行設定と一致しません。");
+                if (OutdatedDeduction(id, type) is { } outdated) return outdated;
                 object algorithm;
                 try
                 {
                     algorithm = Activator.CreateInstance(type)!;
                 }
-                catch (TargetInvocationException ex)
+                catch (Exception ex) when (ex is TargetInvocationException or MemberAccessException)
                 {
                     return Error("plugin.create", $"{id} を生成できません: {ex.GetBaseException().Message}");
                 }
@@ -128,6 +135,7 @@ public static partial class ExecutionService
         if (session is null) return Error("session.none", "実行が開始されていません。");
         if (!Artifacts.TryGetValue(artifactHash, out var type)) return Error("artifact.missing", $"{pluginId} の成果物が読み込まれていません。");
         if (PluginRoles.Of(type) != "deduction") return Error("artifact.role", "試行の対象は Deduction です。");
+        if (OutdatedDeduction(pluginId, type) is { } outdated) return outdated;
         try
         {
             var algorithm = Activator.CreateInstance(type)!;

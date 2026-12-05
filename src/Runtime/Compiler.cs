@@ -55,11 +55,20 @@ public static partial class CompilerService
                 var span = d.Location.GetLineSpan();
                 return (object)new
                 {
-                    id = d.Id, message = d.GetMessage(), severity = d.Severity.ToString(),
+                    id = d.Id, message = Explain(d), severity = d.Severity.ToString(),
                     line = span.StartLinePosition.Line + 1, column = span.StartLinePosition.Character + 1,
                     endLine = span.EndLinePosition.Line + 1, endColumn = span.EndLinePosition.Character + 1
                 };
             }).ToArray();
+
+    /// <summary>API v3 made DeductionPlugin non-inheritable; say which base to use instead of only "inaccessible".</summary>
+    private static string Explain(Diagnostic d) =>
+        d.Id is "CS0122" or "CS1729" && DirectDeductionBase().IsMatch(d.GetMessage())
+            ? "DeductionPlugin は直接継承できません（API v3）。BoardDeductionPlugin（ボード単位: 盤面全体を読む）か LineDeductionPlugin（ライン単位: 行・列を 1 本ずつ読む）を継承してください。"
+            : d.GetMessage();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"(?<![A-Za-z_])DeductionPlugin(?![A-Za-z_])")]
+    private static partial System.Text.RegularExpressions.Regex DirectDeductionBase();
 
     [JSExport]
     public static async Task<string> Diagnose(string source) =>
@@ -217,13 +226,34 @@ public static partial class CompilerService
                     : "1 つの版に指定できる実装クラスと役割は各 1 つです。",
                 markers = Markers(emit.Diagnostics),
             });
+        // API v1 has one Deduction unit (the board). From API v3 a Deduction names its unit by its base class.
+        var unit = entries[0].Role != "deduction" ? null : legacy ? "board" : UnitOf(entries[0].Type);
+        if (entries[0].Role == "deduction" && unit is null)
+            return JsonSerializer.Serialize(new
+            {
+                status = "contract",
+                message = "Deduction は BoardDeductionPlugin（ボード単位）か LineDeductionPlugin（ライン単位）を継承してください。",
+                markers = Markers(emit.Diagnostics),
+            });
         return JsonSerializer.Serialize(new
         {
             status = "ok",
-            entryType = MetadataName(entries[0].Type), role = entries[0].Role,
+            entryType = MetadataName(entries[0].Type), role = entries[0].Role, unit,
             image = Convert.ToBase64String(image.ToArray()),
             markers = Markers(emit.Diagnostics),
         });
+    }
+
+    private static string? UnitOf(INamedTypeSymbol type)
+    {
+        for (var t = type.BaseType; t is not null; t = t.BaseType)
+            if (t.ContainingAssembly?.Name == "OekakiLogic.PluginContracts")
+                switch (t.Name)
+                {
+                    case "LineDeductionPlugin": return "line";
+                    case "BoardDeductionPlugin": return "board";
+                }
+        return null;
     }
 
     /// <summary>Reads puzzle JSON and returns its structural issues. Puzzle validation lives in Contracts, not in the UI.</summary>

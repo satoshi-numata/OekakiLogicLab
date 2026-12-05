@@ -25,9 +25,9 @@ async page => {
     await tab.keyboard.insertText(`using System.Collections.Generic;
 using System.Threading;
 using OekakiLogic.Api;
-public class Fixture : IAlgorithm
+public class Fixture : BoardDeductionPlugin
 {
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
+    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
     {
         yield return new Deduction([new CellAssignment(0, 0, CellState.Filled)], Evidence.FromLine(LineRef.Row(0), "fixed claim"));
     }

@@ -2,7 +2,7 @@
 // public types of OekakiLogic.Api and OekakiLogic.PluginContracts by tests/Engine.Tests/ApiReferenceTests.cs.
 import data from './plugin-api.json';
 import type { ApiSymbol } from '../dotnet';
-import type { PluginRole } from '../types';
+import type { PluginKind } from '../types';
 
 export interface ApiMember {
   name: string;
@@ -30,7 +30,8 @@ export interface ApiType {
 export interface RoleGuide { base: string; method: string; summary: string; rules: string[] }
 
 interface ReferenceData {
-  roles: Record<PluginRole, RoleGuide>;
+  /** How to write each kind of plugin (a Deduction's guide depends on its unit). */
+  roles: Record<PluginKind, RoleGuide>;
   groups: { title: string; types: string[] }[];
   types: ApiType[];
 }

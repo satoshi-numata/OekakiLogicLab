@@ -35,17 +35,20 @@ npm start
 
 | 種類 | 実装するメソッド | 実行時の選び方 |
 | --- | --- | --- |
-| Deduction | `DeductionPlugin.Infer(board, ct)` で未確定マスへの割当と根拠を返す | 「推論の並び」で複数のプラグインを有効にできる |
+| Deduction（ボード単位） | `BoardDeductionPlugin.Infer(board, ct)` で盤面全体を読み、未確定マスへの割当と根拠を返す | 「推論の並び」で複数のプラグインを有効にできる |
+| Deduction（ライン単位） | `LineDeductionPlugin.InferLine(line, ct)` で行・列を 1 本ずつ読み、その行・列のマスへの割当と根拠を返す | 同上（ボード単位と同じ並びに入る） |
 | Completion | `CompletionPlugin.Check(board, ct)` で `Incomplete`、`Complete`、`Contradiction` のいずれかを返す | 「完成判定」で1つの版を選ぶ。既定は `BasicCompletion` |
 | Strategy | `StrategyPlugin.SelectNext(board, remaining, ct)` で次に試す Deduction の ID、または終了を表す `null` を返す | 「選択戦略」で1つの版を選ぶ。既定は `BasicStrategy` |
 
-3つの基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各版は1種類の役割を持ちます。
+基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各版は1種類の役割を持ちます。
+
+Deduction は 2 つの単位に分かれます（API v3）。ライン単位の `InferLine` は 1 本の行・列（ヒントとマス）だけを受け取り、盤面全体は見えません。エンジンは行を上から、次に列を左から順に呼び、渡した行・列の外のマスを含む推論は `INVALID_DEDUCTION`（`deduction.outside-line`）にします。両者の共通の基底 `DeductionPlugin` は直接継承できません。
 
 `BasicCompletion` は確定済みの各行・各列をヒントと照合し、すべてのマスが確定してヒントと一致すれば完成とします。自作の Completion も開始盤面と各手の適用後に呼ばれます。誤って未完成・ヒント不一致の盤面を完成と宣言すると、実行は `PLUGIN_ERROR` になります。
 
 `BasicStrategy` は設定順に Deduction を試します。一手を受理すると、どの戦略でも新しい盤面に対して有効な全件が再び候補になります。同じ盤面で進捗がなかった ID は候補から外れます。候補を使い切るか、戦略が `null` を返すと `STALLED` です。
 
-旧 `IAlgorithm` はそのまま Deduction として使えます。既存設定では両方の標準実装が選ばれます。API v1 の保存版は当時と同じ参照 DLL 群で再コンパイルしてハッシュ照合します。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
+既存設定では両方の標準実装が選ばれます。API v1（旧 `IAlgorithm`）の保存版は当時と同じ参照 DLL 群で再コンパイルしてハッシュ照合し、ボード単位の Deduction として動きます。API v2（`DeductionPlugin` を直接継承）のソースは API v3 ではコンパイルできず、版の再コンパイル・実行もできません。どちらかの基底クラスで作り直してください。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
 
 ## 正当性を検証する
 
@@ -141,6 +144,7 @@ playwright-cli -s=oekaki-check run-code --filename=tests/plugin-roles-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/experiment-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/audit-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/studio-browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/deduction-units-browser.js
 dotnet build src/Cli
 node tests/cli-parity.mjs
 node tests/cli-parity.mjs --roles
@@ -157,4 +161,4 @@ playwright-cli -s=oekaki-check close
 
 第5段階の操作試験（`audit-browser.js`、6 項目）は、実行 Worker が成果物のハッシュを自分で照合すること、取り込みで既存の版を上書きしないこと、取り込み後のコンパイルが既存の版番号を再利用しないことを確かめます。
 
-第6段階の操作試験（`studio-browser.js`、42 項目）は、スタジオの API リファレンス（カーソル追従・ホバー・F1・検索・例の挿入）、ウィンドウいっぱいの配置とペインの境界線（ドラッグ・折りたたみ・キーボード操作・再読み込み後の復元）、ファイルツリー形式のプラグイン一覧と新規作成ダイアログ（入力の検査・作成・フォルダーの開閉）、<kbd>⌘S</kbd>／<kbd>Ctrl+S</kbd> での自動保存の知らせを確かめます。
+第6段階の操作試験（`studio-browser.js`、52 項目）は、スタジオの API リファレンス（カーソル追従・ホバー・F1・検索・例の挿入）、ウィンドウいっぱいの配置とペインの境界線（ドラッグ・折りたたみ・キーボード操作・再読み込み後の復元）、ファイルツリー形式のプラグイン一覧と新規作成ダイアログ（入力の検査・作成・フォルダーの開閉）、<kbd>⌘S</kbd>／<kbd>Ctrl+S</kbd> での自動保存の知らせ、Deduction の 2 つの単位（ダイアログ・ひな形・リファレンス・版の記録・`DeductionPlugin` を直接継承したときの説明）、一覧のバッジとごみ箱からの削除（確認ダイアログ）を確かめます。`deduction-units-browser.js`（3 項目）は、ライン単位の Deduction が実行 Worker で行・列ごとに呼ばれること、行・列の外のマスを含む推論が `INVALID_DEDUCTION` になることを確かめます。

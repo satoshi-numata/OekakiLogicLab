@@ -4,11 +4,23 @@ namespace OekakiLogic.Engine.Tests;
 
 public sealed class PluginRoleTests
 {
-    private sealed class FixedCell(int x) : DeductionPlugin
+    private sealed class FixedCell(int x) : BoardDeductionPlugin
     {
         public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken token)
         {
             yield return new Deduction([new CellAssignment(x, x, CellState.Filled)], Evidence.FromLine(LineRef.Row(x), "fixture"));
+        }
+    }
+
+    /// <summary>A line-unit fixture: records the lines it is shown and returns a fixed answer (no reasoning).</summary>
+    private sealed class LineFixture(Func<IReadOnlyLine, IEnumerable<Deduction>?> answer) : LineDeductionPlugin
+    {
+        public List<LineRef> Seen { get; } = [];
+
+        public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken token)
+        {
+            Seen.Add(line.Id);
+            return answer(line)!;
         }
     }
 
@@ -20,6 +32,58 @@ public sealed class PluginRoleTests
     private sealed class Completion(CompletionStatus status) : CompletionPlugin
     {
         public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken token) => status;
+    }
+
+    [Fact]
+    public void A_line_unit_plugin_is_shown_every_row_then_every_column()
+    {
+        var plugin = new LineFixture(_ => []);
+        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", plugin)]);
+        Assert.Equal(RunStatus.Stalled, session.Run());
+        Assert.Equal([LineRef.Row(0), LineRef.Row(1), LineRef.Column(0), LineRef.Column(1)], plugin.Seen);
+        var direct = new LineFixture(_ => []);
+        Assert.Empty(direct.Infer(session.Board!, default));
+        Assert.Equal(plugin.Seen, direct.Seen);
+    }
+
+    [Fact]
+    public void A_line_unit_deduction_on_its_line_is_accepted()
+    {
+        var plugin = new LineFixture(line => line.Id == LineRef.Column(1)
+            ? [new Deduction([line.Assign(0, CellState.Filled)], Evidence.FromLine(line.Id, "fixture"))] : []);
+        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", plugin)]);
+        var outcome = session.Step();
+        Assert.Equal(new CellAssignment(1, 0, CellState.Filled), Assert.Single(outcome.Step!.Changes));
+        Assert.Equal([LineRef.Row(0), LineRef.Row(1), LineRef.Column(0), LineRef.Column(1)], plugin.Seen);
+    }
+
+    [Fact]
+    public void A_line_unit_plugin_cannot_assign_outside_its_line_or_return_null()
+    {
+        var outside = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line =>
+            [new Deduction([new CellAssignment(0, 1, CellState.Filled)], Evidence.FromLine(line.Id, "fixture"))]))]);
+        Assert.Equal(RunStatus.InvalidDeduction, outside.Run());
+        Assert.Equal("deduction.outside-line", outside.Termination!.Code);
+        Assert.Equal(new Cell(0, 1), outside.Termination.Cell);
+        Assert.Equal([LineRef.Row(0)], outside.Termination.Lines);
+        Assert.Equal(0, outside.Revision);
+
+        var nothing = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line => line.Index == 1 ? null : []))]);
+        Assert.Equal(RunStatus.InvalidDeduction, nothing.Run());
+        Assert.Equal("plugin.null-sequence", nothing.Termination!.Code);
+        Assert.Contains("2 行目", nothing.Termination.Message);
+    }
+
+    [Fact]
+    public void Deduction_units_are_named_by_the_base_class()
+    {
+        Assert.Equal("board", PluginRoles.UnitOf(typeof(FixedCell)));
+        Assert.Equal("line", PluginRoles.UnitOf(typeof(LineFixture)));
+        Assert.Null(PluginRoles.UnitOf(typeof(Completion)));
+        Assert.Equal("deduction", PluginRoles.Of(typeof(LineFixture)));
+        // DeductionPlugin itself cannot be inherited outside the contracts assembly (API v3).
+        Assert.DoesNotContain(typeof(DeductionPlugin).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic),
+            c => c.IsFamily || c.IsPublic || c.IsFamilyOrAssembly);
     }
 
     [Fact]

@@ -1,6 +1,6 @@
 // Clients for the two .NET Workers (same script, different role). Requests time out on a watchdog: the Worker is
 // terminated and a fresh one is booted, because a plugin stuck in a loop cannot be interrupted from inside.
-import type { PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
+import type { DeductionUnit, PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
 
 export type WorkerState = 'booting' | 'ready' | 'failed';
 
@@ -120,7 +120,7 @@ export interface Completion { start: number; end: number; items: { label: string
 export type BuildResult =
   | { status: 'compile'; markers: Marker[] }
   | { status: 'contract'; message: string; markers: Marker[] }
-  | { status: 'ok'; role: PluginRole; entryType: string; image: string; markers: Marker[] };
+  | { status: 'ok'; role: PluginRole; unit: DeductionUnit | null; entryType: string; image: string; markers: Marker[] };
 
 const COMPILER_TIMEOUT = 120_000;
 
@@ -139,7 +139,7 @@ export class CompilerClient {
   async symbolAt(source: string, offset: number): Promise<ApiSymbol | null> {
     return JSON.parse(await this.worker.call<string>('SymbolAt', [source, offset], COMPILER_TIMEOUT));
   }
-  async build(source: string, assemblyName: string, apiVersion = 2): Promise<BuildResult> {
+  async build(source: string, assemblyName: string, apiVersion = 3): Promise<BuildResult> {
     return JSON.parse(await this.worker.call<string>(apiVersion === 1 ? 'BuildLegacy' : 'Build', [source, assemblyName], COMPILER_TIMEOUT));
   }
   async validatePuzzle(json: string): Promise<{ ok: true; issues: PuzzleIssue[] } | { ok: false; message: string }> {
