@@ -93,7 +93,7 @@ export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, style 
         const open = !folded.has(child.path);
         return (
           <li key={child.path} role="none">
-            <button type="button" className="tree-row folder" style={indent(depth)} aria-expanded={open} onClick={() => toggle(child.path)}
+            <button type="button" className="tree-row is-folder" style={indent(depth)} aria-expanded={open} onClick={() => toggle(child.path)}
               title={`${child.path}（${countFiles(child)} 個）`}>
               <span className={`tree-chevron${open ? '' : ' folded'}`}><Chevron /></span>
               <span className="tree-folder-icon"><FolderIcon open={open} /></span>
@@ -111,7 +111,7 @@ export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, style 
         return (
           <li key={plugin.id} role="none">
             <button
-              type="button" className="tree-row file" style={indent(depth)} data-plugin-id={plugin.id}
+              type="button" className="tree-row is-file" style={indent(depth)} data-plugin-id={plugin.id}
               aria-current={plugin.id === selectedId ? 'true' : undefined} onClick={() => onSelect(plugin.id)}
               title={`${plugin.title || plugin.id}\n${roleLabels[role]} · ${plugin.id} · ${plugin.latestVersion ? `v${plugin.latestVersion}` : '未コンパイル'} · ${origins[plugin.origin]}`}
             >

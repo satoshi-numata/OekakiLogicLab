@@ -204,7 +204,7 @@ async page => {
     const oldForm = await button('新規作成').count();
     check('the studio has no page heading and no inline create form', headings === 0 && oldForm === 0, { headings, oldForm });
     const explorer = tab.locator('nav[aria-label=プラグインの一覧]');
-    const testFolder = explorer.locator('.tree-row.folder', { hasText: 'test' }).first();
+    const testFolder = explorer.locator('.tree-row.is-folder', { hasText: 'test' }).first();
     const referenceRow = explorer.locator('[data-plugin-id="test.reference"]');
     check('the list is a file tree: the test folder holds reference.cs, marked as current',
       await testFolder.getAttribute('aria-expanded') === 'true' && (await referenceRow.innerText()).includes('reference.cs') && await referenceRow.getAttribute('aria-current') === 'true',
@@ -221,7 +221,7 @@ async page => {
     check('a duplicate ID is reported and cannot be created', duplicate.includes('既にあります') && await dialog.getByRole('button', { name: '作成', exact: true }).isDisabled(), duplicate);
     await tab.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
-    check('Escape closes the dialog without creating anything', await explorer.locator('.tree-row.file').count() === 1, await explorer.innerText());
+    check('Escape closes the dialog without creating anything', await explorer.locator('.tree-row.is-file').count() === 1, await explorer.innerText());
 
     await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
     await dialog.getByLabel('新しいプラグインの種類').selectOption('strategy');
@@ -242,15 +242,47 @@ async page => {
       preview.includes('test/tree/deep-one.cs') && preview.includes('DeepOneStrategy') && created.title === '深い例' && created.role === 'strategy' && created.origin === 'fixture' && created.strategy && await dialog.isHidden(),
       { preview, created });
     const nested = explorer.locator('[data-plugin-id="test.tree.deep-one"]');
-    const treeFolder = explorer.locator('.tree-row.folder', { hasText: /^tree/ });
+    const treeFolder = explorer.locator('.tree-row.is-folder', { hasText: /^tree/ });
     check('a nested ID becomes a nested folder in the tree',
       await treeFolder.count() === 1 && (await nested.innerText()).includes('deep-one.cs') && await nested.getAttribute('aria-current') === 'true', await explorer.innerText());
     await testFolder.click();
-    const foldedRows = await explorer.locator('.tree-row.file').count();
+    const foldedRows = await explorer.locator('.tree-row.is-file').count();
     const storedFold = await tab.evaluate(() => localStorage.getItem('oekaki-logic-lab.studio-explorer-folded'));
     await testFolder.click();
     check('a folder folds and unfolds, and the folding is remembered',
-      foldedRows === 0 && storedFold === '["test"]' && await explorer.locator('.tree-row.file').count() === 2, { foldedRows, storedFold });
+      foldedRows === 0 && storedFold === '["test"]' && await explorer.locator('.tree-row.is-file').count() === 2, { foldedRows, storedFold });
+
+    // ---- Cmd/Ctrl+S: no "saved" label; a short notice at the editor's bottom right, and the draft is written now ----
+    const savedLabel = await tab.locator('.code > .file').innerText();
+    check('the file bar no longer shows the draft-saved label', !savedLabel.includes('保存済み') && !savedLabel.includes('保存中'), savedLabel);
+    const idleState = await tab.locator('[data-testid=compile-state]');
+    check('before compiling, the status line under the editor is empty and takes no room',
+      (await idleState.innerText()) === '' && (await idleState.boundingBox()).height === 0, await idleState.innerText());
+    const draftOf = id => tab.evaluate(id => new Promise((ok, fail) => {
+      const open = indexedDB.open('oekaki-logic-lab');
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const get = open.result.transaction('plugins').objectStore('plugins').get(id);
+        get.onsuccess = () => { ok(get.result.draft); open.result.close(); };
+      };
+    }), id);
+    await tab.locator('.monaco-editor .view-lines').click();
+    await tab.keyboard.press(mod === 'Meta' ? 'Meta+ArrowDown' : 'Control+End');
+    await tab.keyboard.type('\n// saved-now');
+    await tab.keyboard.press(`${mod}+s`);
+    const notice = tab.locator('.editor-area .save-notice');
+    await notice.waitFor({ state: 'visible', timeout: 2000 });
+    const noticeBox = await notice.boundingBox();
+    const areaBox = await tab.locator('.editor-area').boundingBox();
+    let flushed = false;
+    for (let i = 0; i < 4 && !flushed; i++) { flushed = (await draftOf('test.tree.deep-one')).includes('// saved-now'); if (!flushed) await tab.waitForTimeout(50); }
+    check("Cmd/Ctrl+S shows the autosave notice at the editor's bottom right and writes the draft at once",
+      (await notice.innerText()).includes('自動保存されています') && flushed && tab.url().includes('#/studio')
+        && noticeBox.x + noticeBox.width > areaBox.x + areaBox.width - 40 && noticeBox.y + noticeBox.height > areaBox.y + areaBox.height - 40,
+      { flushed, noticeBox, areaBox });
+    await notice.waitFor({ state: 'detached', timeout: 4000 });
+    check('the notice disappears by itself', await notice.count() === 0, null);
+    await tab.keyboard.press(`${mod}+z`);
 
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks: checks.map(c => c.name) };

@@ -84,7 +84,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
   const [creatingOpen, setCreatingOpen] = useState(false);
-  const [draftSaved, setDraftSaved] = useState(true);
+  /** Bumped by Cmd/Ctrl+S: shows the "saved automatically" notice at the editor's bottom right (0: hidden). */
+  const [savedNotice, setSavedNotice] = useState(0);
 
   const host = useRef<HTMLDivElement>(null);
   const editor = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
@@ -177,6 +178,21 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     };
   }, [selected !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Cmd/Ctrl+S: drafts save themselves, so instead of the browser's "save page" write any pending draft now and
+  // briefly say so at the editor's bottom right (as the C/C++ Playground does). Pressing again restarts the notice.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      event.preventDefault();
+      if (!editor.current?.getModel()) return;
+      clearTimeout(saveTimer.current);
+      pendingSave.current?.();
+      setSavedNotice(n => n + 1);
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, []);
+
   const diagnose = useCallback((model: monaco.editor.ITextModel) => {
     clearTimeout(diagnoseTimer.current);
     if (!compilerReady) return;
@@ -203,7 +219,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       const id = selected.id;
       const target = model;
       model.onDidChangeContent(() => {
-        setDraftSaved(false);
         clearTimeout(saveTimer.current);
         const save = async () => {
           pendingSave.current = null;
@@ -211,7 +226,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
           const current = await db.get('plugins', id);
           if (!current) return;
           await db.put('plugins', { ...current, draft, draftUpdatedAt: now() });
-          setDraftSaved(true);
         };
         pendingSave.current = save;
         saveTimer.current = window.setTimeout(save, 600);
@@ -439,9 +453,18 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <span className="lang">C#</span>
                   <h2>{selected.id}.cs</h2>
                   <span className="tag">{roleLabels[role]}</span>
-                  <span className="muted">{draftSaved ? '下書きは保存済み' : '下書きを保存中…'}</span>
                 </div>
-                <div ref={host} className="monaco" />
+                <div className="editor-area">
+                  <div ref={host} className="monaco" />
+                  {savedNotice > 0 && (
+                    <div key={savedNotice} className="save-notice" role="status" aria-live="polite" onAnimationEnd={() => setSavedNotice(0)}>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.8 2.8L16.5 9.5" />
+                      </svg>
+                      <span>下書きは自動保存されています</span>
+                    </div>
+                  )}
+                </div>
                 <div className="actions">
                   <button className="primary" onClick={compile} disabled={!compilerReady || compileState.kind === 'busy'}>コンパイルして版を保存</button>
                   <button onClick={() => { editor.current?.focus(); editor.current?.getAction('editor.action.formatDocument')?.run(); }} disabled={!compilerReady}>整形</button>
@@ -451,7 +474,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                 </div>
                 <div className={`compile-state ${compileState.kind}`} role="status" data-testid="compile-state">
-                  {compileState.kind === 'idle' ? '下書きは自動保存されます。実行に使うには版を保存してください。' : compileState.message}
+                  {compileState.kind === 'idle' ? null : compileState.message}
                 </div>
               </div>
 

@@ -176,6 +176,8 @@ span.status { font-size: 12px; font-weight: 600; margin-left: 4px; }
 .compile-state.ok { color: #1f7a53; }
 .compile-state.error { color: var(--danger); background: #fdf1ee; }
 .compile-state.busy { color: var(--muted); }
+/* Nothing to say until a compile: the live region stays in place but takes no room. */
+.compile-state.idle { padding: 0; border: 0; }
 .diagnostics { max-height: 220px; overflow: auto; }
 .diagnostic { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 5px 0; font-weight: normal; font-size: 13px; color: var(--danger); }
 .diagnostic.Warning { color: var(--warn); }
@@ -204,14 +206,14 @@ main:has(.studio-workspace) { padding: 0; height: calc(100vh - 60px); min-height
 .tree-row { display: flex; align-items: center; gap: 5px; width: 100%; border: 0; border-left: 2px solid transparent; border-radius: 0; background: none;
   padding: 3px 10px 3px 10px; font-weight: normal; font-size: 13px; color: var(--ink); text-align: left; min-height: 26px; }
 .tree-row:hover:enabled { background: #e8f0ed; filter: none; }
-.tree-row.file[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
-.tree-row.folder { font-weight: 600; }
+.tree-row.is-file[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
+.tree-row.is-folder { font-weight: 600; }
 .tree-chevron { display: inline-grid; place-items: center; width: 14px; flex: none; color: var(--muted); transition: transform .12s; }
 .tree-chevron.folded { transform: rotate(-90deg); }
 .tree-folder-icon { display: inline-grid; place-items: center; color: #c08a1e; flex: none; }
 .cs-icon { flex: none; width: 18px; text-align: center; font: 700 9.5px ui-monospace, Menlo, monospace; color: #6a3fb0; }
 .tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
-.tree-row.folder .tree-name { font-family: inherit; font-size: 13px; }
+.tree-row.is-folder .tree-name { font-family: inherit; font-size: 13px; }
 .tree-name small { font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; color: var(--muted); font-size: 11.5px; margin-left: 8px; }
 .tree-hint { font-size: 11px; color: var(--muted); font-weight: normal; }
 .tree-role { flex: none; font: 700 10px ui-monospace, Menlo, monospace; width: 16px; height: 16px; display: inline-grid; place-items: center; border-radius: 3px; background: var(--soft); color: var(--muted); }
@@ -238,7 +240,20 @@ dialog.modal footer { display: flex; justify-content: flex-end; gap: 8px; paddin
 .studio-side > .studio-reference { flex: 1 1 auto; }
 .studio-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .studio-center > .code { flex: 1 1 auto; min-height: 200px; display: flex; flex-direction: column; border: 0; border-radius: 0; }
-.studio-center .monaco { flex: 1 1 auto; height: auto; min-height: 60px; }
+.studio-center .editor-area { flex: 1 1 auto; min-height: 60px; position: relative; display: flex; flex-direction: column; }
+.studio-center .monaco { flex: 1 1 auto; height: auto; min-height: 0; }
+/* Cmd/Ctrl+S: a quiet "saved automatically" notice at the editor's bottom right that fades out */
+.save-notice { position: absolute; right: 18px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 5px; padding: 3px 11px 3px 7px;
+  border: 1px solid var(--line); border-radius: 999px; background: #fff; color: var(--muted); font-size: 12px; line-height: 1.4; white-space: nowrap;
+  pointer-events: none; box-shadow: 0 2px 8px #0b2a2814; animation: save-notice 1.6s ease forwards; }
+.save-notice svg { color: #1f7a53; flex: none; }
+@keyframes save-notice {
+  0% { opacity: 0; transform: translateY(4px); }
+  12%, 65% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+@media (prefers-reduced-motion: reduce) { .save-notice { animation-name: save-notice-fade; } }
+@keyframes save-notice-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 .file .tag { margin-left: 0; }
 kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid #b9cac5; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #f8fbfa; color: var(--muted); }
 .studio-bottom { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); overflow: hidden; }
