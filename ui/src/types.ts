@@ -133,6 +133,7 @@ export interface RunRecord {
   puzzleTitle: string;
   createdAt: string;
   trace: Trace;
+  validation?: Record<number, ValidationReport>;
   computeMs: number | null;
   statistics: PluginStatistics[];
   note: string;
@@ -160,3 +161,17 @@ export const defaultSettings: Settings = {
 
 export const PLUGIN_API_VERSION = 1;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
+
+export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';
+export interface ValidationReport {
+  oracleVersion: string;
+  revision: number;
+  multiplicity: 'NONE' | 'UNIQUE' | 'MULTIPLE' | 'UNKNOWN' | 'NOT_CHECKED';
+  solutionsFound: number;
+  status: Verdict | 'SAT';
+  reason: string | null;
+  limits: { timeMs: number; maxNodes: number };
+  nodes: number;
+  cells: (Assignment & { status: Verdict; witness: number | null })[];
+  witnesses: string[][];
+}

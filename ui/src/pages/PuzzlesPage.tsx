@@ -1,3 +1,4 @@
+import { ValidationPanel } from '../components/ValidationPanel';
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, Field, useApp, useData, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
@@ -218,7 +219,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
               {parseErrors.length > 0 ? <ul className="errors">{parseErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>
                 : formatError ? <p className="error">{formatError}</p>
                 : issues === null ? <p className="muted">{compilerReady ? '検査中…' : 'コンパイラ Worker の起動後に構造を検査します。'}</p>
-                : issues.length === 0 ? <p className="ok">構造上の問題はありません（解の有無・一意性は第 3 段階の検証器で扱います）。</p>
+                : issues.length === 0 ? <p className="ok">構造上の問題はありません。</p>
                 : <ul className="errors">{issues.map((i, n) => <li key={n}><code>{i.code}</code> {i.message}</li>)}</ul>}
             </div>
 
@@ -231,6 +232,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
               {dirty && <span className="muted">未保存の変更があります</span>}
             </div>
 
+            {json && issues?.length === 0 && <ValidationPanel key={json} puzzle={record(draft)} json={json} />}
             <div className="mode-tabs" role="tablist" aria-label="盤面の編集">
               <button role="tab" aria-selected={mode === 'picture'} onClick={() => setMode('picture')}>絵を描いてヒントを作る</button>
               <button role="tab" aria-selected={mode === 'initial'} onClick={() => setMode('initial')}>初期マスを置く</button>

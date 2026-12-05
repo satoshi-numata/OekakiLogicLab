@@ -4,7 +4,7 @@
 
 第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いて版を保存し、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。
 
-[第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
+[第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
 
 ## 起動
 
@@ -32,13 +32,38 @@ npm start
 
 新規プラグインのひな形は何も推論しないので、そのまま実行すると STALLED（手詰まり）になります。
 
+## 正当性を検証する
+
+「問題」で **問題を検証** を押すと、入力中のヒントと初期マスで解なし・一意解・複数解・未判定を調べます。「記録」で履歴の手を選び、**第 n 手を検証** を押すと、その手の直前の盤面で各割当が強制されるかを調べます。開始盤面の手番は 0 です。「反例を見る」で反対の割当を含む完成盤面を開けます。
+
+記録の判定と反例は手番ごとに保存され、バックアップにも含まれます。問題編集中の判定は「検証レポートを書き出す」で保存できます。検証器は明示操作で起動する専用 Worker で動きます。既定の探索予算は 1 回につき 2 秒・100 万回です。
+
+### CLI
+
+プロジェクト直下で実行します。結果は標準出力に JSON で出ます。
+
+```sh
+dotnet run --project src/Cli -- puzzle tests/Engine.Tests/Fixtures/cross-5.json
+dotnet run --project src/Cli -- run tests/Engine.Tests/Fixtures/cross-5.json > trace.json
+dotnet run --project src/Cli -- verify trace.json
+```
+
+`run` はプラグイン 0 個で推論します。`verify` は保存済み履歴の開始盤面と全手を後処理します。例として `verify trace.json 1 5000 2000000` は第 1 手だけを 5 秒・200 万回の上限で検証します。各手の予算は独立しています。
+
+ブラウザと同じ条件でプラグインを再実行するには、「記録」の実行記録 JSON と「データ」のバックアップを用意します。下のコマンドは実行記録にある版のソースをローカルでコンパイル・実行するため、自分が内容を確認した版を指定してください。`npm run build` が生成する参照 DLL を使ってソース・成果物のハッシュを照合します。ネイティブ CLI のプラグイン実行は同一プロセスです。応答を返さないプラグインは Ctrl+C でプロセスを停止できます。
+
+```sh
+dotnet run --project src/Cli -- rerun trace.json --trusted-backup backup.json
+```
+
 ## ネイティブテスト
 
 ```sh
-dotnet test tests/Engine.Tests
+dotnet test --project tests/Engine.Tests
+dotnet test --project tests/Validator.Tests
 ```
 
-xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 98 ケースを実行します。画面の型検査は `npm run check` です。
+xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 98 ケースと、検証器の 11 ケース（全列挙・生成テストを含む）を実行します。画面の型検査は `npm run check` です。
 
 ## 構成
 
@@ -48,6 +73,9 @@ xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 9
 | src/Engine | 推論エンジン `OekakiLogic.Engine`（実行方式・構造検査・履歴と再生・JSON 入出力） |
 | src/Runtime | .NET WebAssembly。`CompilerService`（Roslyn の補完・診断・整形・コンパイル）と `ExecutionService`（成果物のロードと実行セッション） |
 | src/Runtime/wwwroot | `index.html` と、役割ごとに .NET を起動する `dotnet-worker.js`（コンパイラ用・実行用の 2 つ） |
+| src/Validator | 独立検証器。行・列制約の完全探索、解数区分、割当ごとの証明・反例 |
+| src/ValidatorBrowser | 検証専用の .NET WASM Worker。検証要求を受け取ってレポートを返す |
+| src/Cli | 問題検証、履歴検証、推論のネイティブ実行 |
 | ui/src | React ＋ TypeScript の画面、IndexedDB、Worker クライアント、Monaco の設定 |
 | ui/build.mjs | esbuild による配布用ビルド |
 | tests/Engine.Tests | ネイティブの単体・受入テスト（フィクスチャのみ使用） |
@@ -61,8 +89,13 @@ xUnit v3（Microsoft Testing Platform）で、受入試験 A01〜A04 を含む 9
 ```sh
 playwright-cli -s=oekaki-check open http://127.0.0.1:38471/ --browser=chrome
 playwright-cli -s=oekaki-check run-code --filename=tests/browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/validator-browser.js
+dotnet build src/Cli
+node tests/cli-parity.mjs
 playwright-cli -s=oekaki-check run-code --filename=tests/measure.js
 playwright-cli -s=oekaki-check close
 ```
 
 操作試験（31 項目）と計測は、どちらも新しいブラウザコンテキスト（空の IndexedDB）を作って行うため、セッションに保存されたデータは変わりません。
+
+第3段階の操作試験は、固定テストプラグインを使った記録・判定・バックアップを `.playwright-cli/phase3-*.json` に書き出します。CLI 一致試験はその 3 ファイルを入力にします。

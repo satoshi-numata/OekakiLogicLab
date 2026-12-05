@@ -2,11 +2,11 @@
 // that can always be rebuilt from a stored version's source and checked against its recorded hash.
 import {
   defaultSettings, type ArtifactRecord, type PluginRecord, type PluginVersionRecord, type PuzzleRecord,
-  type RunRecord, type Settings,
+  type RunRecord, type Settings, type Trace, type ValidationReport,
 } from './types';
 
 export const DB_NAME = 'oekaki-logic-lab';
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 
 export interface Stores {
   puzzles: PuzzleRecord;
@@ -44,6 +44,7 @@ export class Database {
       open.onupgradeneeded = event => {
         const db = open.result;
         // Migrations run by old version and only add structure, so existing data is never dropped.
+        // v2 adds optional run.validation. An absent map means no checks yet.
         if (event.oldVersion < 1) {
           for (const [store, keyPath] of Object.entries(keyPaths)) {
             const created = db.createObjectStore(store, { keyPath });
@@ -75,6 +76,19 @@ export class Database {
   async put<S extends StoreName>(store: S, value: Stores[S]): Promise<void> {
     const tx = this.db.transaction(store, 'readwrite');
     tx.objectStore(store).put(value);
+    await done(tx);
+  }
+
+  /** Merge edits with the current record in one transaction. */
+  async updateRun(id: string, trace: Trace, edit: { note: string } | { report: ValidationReport }) {
+    const tx = this.db.transaction('runs', 'readwrite');
+    const store = tx.objectStore('runs');
+    const current = await request(store.get(id)) as RunRecord | undefined;
+    if (!current || JSON.stringify(current.trace) !== JSON.stringify(trace))
+      throw new Error('実行記録が削除または置換されました。');
+    if ('note' in edit) current.note = edit.note;
+    else current.validation = { ...current.validation, [edit.report.revision]: edit.report };
+    store.put(current);
     await done(tx);
   }
 

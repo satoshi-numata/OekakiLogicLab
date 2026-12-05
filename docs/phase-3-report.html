@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ja"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,"><title>第3段階　独立した正当性検証基盤 | Oekaki Logic Lab</title>
+<style>
+:root{font:16px/1.75 system-ui,sans-serif;color:#203434;background:#f3f6f5}*{box-sizing:border-box}body{margin:0}main{max-width:960px;margin:auto;background:white;padding:clamp(20px,5vw,60px)}header{border-top:6px solid #177662}h1,h2,h3{line-height:1.4}h1{font-size:clamp(1.6rem,4vw,2.5rem)}h2{margin-top:2.2rem;border-bottom:1px solid #b7d4ca}a{color:#12654d}code,pre{font-family:ui-monospace,monospace;overflow-wrap:anywhere}table{width:100%;border-collapse:collapse}th,td{padding:.6rem;vertical-align:top;text-align:left;border-bottom:1px solid #d8e5df}th{background:#f0f6f3}details{padding:.6rem 1rem;background:#f1f7f4}summary{cursor:pointer}small{color:#486058}@media print{main{max-width:none;padding:0}h2{break-after:avoid}}
+</style></head><body><main>
+<header><p>Oekaki Logic Lab · 2026年12月5日</p>
+<h1>第3段階　独立した正当性検証基盤</h1>
+<p>保存した推論の各手について、ヒントと直前の盤面を満たす全解で、その割当が成立するかを検査できるようにした。複数解のある 2×2 で誤った断定を検出し、ブラウザとネイティブ CLI で同じ反例を再現した。</p>
+</header>
+<h2>使い方</h2>
+<ul>
+<li><b>問題</b>で「問題を検証」を押す。編集中の行・列ヒントと初期マスについて、解なし・一意解・複数解・未判定を表示する。下絵は検証に渡さない。</li>
+<li><b>記録</b>で履歴から手を選び、「第 n 手を検証」を押す。「反例を見る」で、その割当を否定する完成盤面を開ける。手番 0 では記録に保存された開始盤面を検証する。</li>
+<li>判定・制限・検証器の版・反例をレポート JSON に出力できる。記録の検証結果は手番ごとに IndexedDB へ保存する。編集途中の問題のレポートは明示的に書き出す。</li>
+</ul>
+<details><summary>2×2 の試験で得た反例を開く</summary><p>全行・全列のヒントが 1 のとき、テスト用プラグインが左上を黒と断定した。次の適合解では左上が白であり、判定は <code>REFUTED</code> となった。</p>
+<pre aria-label="上段は白黒、下段は黒白">□ ■
+■ □</pre><p>推論記録はプラグインが確定した左上の黒 1 マス、1 手、STALLED のまま保存される。</p></details>
+
+<h2>探索と判定</h2>
+<p>独立プロジェクト <code>src/Validator</code> が黒と白を深さ優先で探索する。行・列ごとにヒントの進行状態を持ち、ブロック長、間の白、残りの長さを満たせない枝を除く。明示的な作業配列で探索し、2 解目が見つかれば複数解が確定する。1 解だけ発見して打ち切った場合は、存在を報告し、一意性を未判定とする。</p>
+<table><thead><tr><th>割当の判定</th><th>根拠</th></tr></thead><tbody>
+<tr><td>PROVEN</td><td>前提に適合解があり、反対の色の適合解が存在しない。</td></tr>
+<tr><td>REFUTED</td><td>反対の色を含む具体的な適合解を取得した。</td></tr>
+<tr><td>UNSAT_PRESTATE</td><td>適用前の既知マスとヒントを同時に満たす解がない。</td></tr>
+<tr><td>UNKNOWN</td><td>探索時間・回数・反例の保存量の上限に達した。既に見つけた反例は有効。</td></tr>
+<tr><td>NOT_CHECKED</td><td>対象をまだ検証していない。または入力異常のため開始盤面がない。</td></tr>
+</tbody></table>
+<p>一手に複数の割当がある場合、すべて同じ適用前盤面で検査する。既に得た適合解が割当を否定すればその解を再利用し、必要に応じて反対の色を固定して探索する。各マスの内訳を残し、一つでも反例のある手を REFUTED とする。</p>
+
+<h2>隔離・保存・再実行</h2>
+<p>検証専用の WASM と Worker は検証操作で初めて読み込む。検証器は既存の問題形式と履歴再生を利用し、行・列制約を独自に判定する。Contracts・Engine・通常の Runtime には検証器への参照がない。プラグインに公開される参照 DLL は従来の 4 個。依存方向のテストをネイティブ CI に追加した。</p>
+<p>IndexedDB v2 は既存の実行記録に任意の検証欄を追加する。v1 の記録は未検証として開ける。判定の保存は手番単位で行い、メモ・履歴・別の手の判定を保持する。通常の実行記録 JSON と検証レポート JSON は個別に書き出せる。</p>
+<p>CLI の <code>puzzle</code> と <code>verify</code> は問題・履歴の検証、<code>run</code> と <code>rerun</code> は既存 Engine による推論を行う。版付きプラグインの再実行には、確認済みのソースを含むバックアップの明示指定が必要。ブラウザと同じコンパイル設定・参照 DLL で再構築し、全対象のハッシュ一致を確認してからロードする。</p>
+
+<h2>テスト結果</h2>
+<p>macOS のローカル環境で .NET SDK 10.0.300、Node.js 26.12.1、Google Chrome を使用した。</p>
+<table><thead><tr><th>試験</th><th>確認結果</th></tr></thead><tbody>
+<tr><td>ネイティブ</td><td>既存の Engine・Contracts 98 件、新規の検証器 11 件に合格。長さ 10・ヒント 7 の固定 4 マス、複数解でも強制されるマス、1 解発見後の打ち切り、100×100 の空ヒントも確認。</td></tr>
+<tr><td>全列挙照合</td><td>2×2 で黒マス総数が一致する全 19 通りの行列ヒントに、全 81 通りの部分盤面を組み合わせた 1,539 ケース。各マスの黒・白両方を、完成図の総当たりで得た真値と比較した。</td></tr>
+<tr><td>生成テスト</td><td>固定シード 87319、20261205 それぞれで 6 サイズ × 50 ケースを生成。1×5 から 4×3 まで計 600 ケースについて、解数区分・個別判定・反例の全マスを独立に照合した。</td></tr>
+<tr><td>A09・A10</td><td>Chrome で 2×2 の反例と前提矛盾を確認。未検証、探索時間 0 での UNKNOWN、再検証後の REFUTED を区別した。反例は明示操作で開き、再読込後は閉じた状態で判定を復元した。</td></tr>
+<tr><td>A11・A13</td><td>検証前後の同条件のブラウザ実行で履歴 JSON が一致した。ブラウザから書き出したテスト版を CLI で再構築し、実行記録全体と検証レポート・反例を比較して一致した。</td></tr>
+<tr><td>保存と回帰</td><td>旧 v1 データベースのメモ・履歴を保ったまま検証結果を保存できた。既存の Chrome 操作試験 31 項目（A12、A15 を含む）、TypeScript 型検査、固定依存での配布ビルドも成功した。</td></tr>
+</tbody></table>
+
+<h2>設計上の選択と残る範囲</h2>
+<p>第2段階で実装済みの保存・履歴の画面を検証の入口に再利用した。生成テストは既存の xUnit 上でシードと盤面を再現できるようにした。追加のテストライブラリは使っていない。</p>
+<p>ブラウザの既定予算は手番ごとに 2 秒・100 万探索回。反例用の完成図は合計 100 万マスを上限とする。サイズ上限は 100×100 だが、複雑な問題では UNKNOWN があり得る。検証専用配布物の合計は 22.71 MiB（未圧縮のファイルサイズ）。初回の読み込み時間はネットワーク環境に依存する。Windows・他ブラウザ・公開配信・リモート CI は今回の確認範囲外。</p>
+<p>最終ビルド後の既存 Chrome 操作試験で、読み込みエラー <code>TypeError: Failed to fetch</code> を 1 回観測した。発生画面と要求を記録するようにして同じ操作を再試験したところ、31 項目すべてに合格した。続けて元の試験スクリプトでも 31 項目に合格した。最初の失敗で取得できなかったリソースは特定できていない。</p>
+<p>次の第4段階は、固定コーパスによるバッチ・比較・集計。今回の判定と検証条件を実験結果に結びつける。</p>
+<p><a href="../README.md">再現コマンド（README）</a> · <a href="phase-2-report.html">第2段階報告書</a> · <a href="nonogram_reasoning_lab_project_spec.html#chapter-11">設計書 第11章</a></p>
+</main></body></html>

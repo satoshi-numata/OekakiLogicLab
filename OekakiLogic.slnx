@@ -1,10 +1,14 @@
 <Solution>
   <Folder Name="/src/">
+    <Project Path="src/Cli/Cli.csproj" />
     <Project Path="src/Contracts/Contracts.csproj" />
     <Project Path="src/Engine/Engine.csproj" />
     <Project Path="src/Runtime/Runtime.csproj" />
+    <Project Path="src/Validator/Validator.csproj" />
+    <Project Path="src/ValidatorBrowser/ValidatorBrowser.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Engine.Tests/Engine.Tests.csproj" />
+    <Project Path="tests/Validator.Tests/Validator.Tests.csproj" />
   </Folder>
 </Solution>

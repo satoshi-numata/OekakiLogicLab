@@ -29,12 +29,7 @@ public static partial class CompilerService
     {
         if (document is null)
         {
-            var workspace = new AdhocWorkspace();
-            var project = workspace.AddProject("Plugin", LanguageNames.CSharp)
-                .WithCompilationOptions(new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,
-                    concurrentBuild: false, deterministic: true, nullableContextOptions: NullableContextOptions.Enable))
-                .WithMetadataReferences(References);
-            document = project.AddDocument("Plugin.cs", "");
+            document = PluginProject.Create(new AdhocWorkspace(), References);
         }
         if (source != previousSource)
         {

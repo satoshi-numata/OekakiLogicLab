@@ -3,6 +3,7 @@ import { Empty, useApp, useData } from '../app';
 import { BoardView } from '../components/BoardView';
 import { HistoryList, StatisticsTable, StepDetail, TerminationView, stepHighlights } from '../components/TraceView';
 import { boardAt, countKnown, download, fileSafe, formatTime, statusLabels } from '../model';
+import { ValidationPanel } from '../components/ValidationPanel';
 import type { RunRecord } from '../types';
 
 /** Saved runs. Replay applies the recorded steps to the recorded start board; no plugin is loaded or run. */
@@ -10,7 +11,7 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
   const { db, settings, notify, dataChanged } = useApp();
   const [runs, reload] = useData(() => db.all('runs'), []);
   const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
-  const [revision, setRevision] = useState(0);
+  const [requestedRevision, setRevision] = useState(0);
   const [note, setNote] = useState('');
   const [filter, setFilter] = useState('');
 
@@ -27,6 +28,7 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
   }, [selected?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const trace = selected?.trace ?? null;
+  const revision = Math.min(requestedRevision, trace?.steps.length ?? 0);
   const rows = useMemo(() => (trace ? boardAt(trace, revision) : null), [trace, revision]);
   const highlights = useMemo(() => stepHighlights(trace, revision), [trace, revision]);
 
@@ -40,9 +42,11 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
 
   const saveNote = async () => {
     if (!selected) return;
-    await db.put('runs', { ...selected, note });
-    reload();
-    notify('メモを保存しました。');
+    try {
+      await db.updateRun(selected.id, selected.trace, { note });
+      reload();
+      notify('メモを保存しました。');
+    } catch (error) { notify(String(error), 'error'); }
   };
 
   return (
@@ -97,6 +101,7 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
                   <HistoryList trace={trace} revision={revision} onSelect={setRevision} />
                   {revision > 0 && <StepDetail step={trace.steps[revision - 1]} />}
                 </section>
+                <ValidationPanel key={selected.id + '/' + revision} run={selected} revision={revision} reload={reload} />
                 <StatisticsTable statistics={selected.statistics} />
                 <section className="panel">
                   <h2>メモ</h2>

@@ -1,0 +1,16 @@
+name: Verify inference and oracle
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet restore tests/Engine.Tests --locked-mode
+      - run: dotnet restore tests/Validator.Tests --locked-mode
+      - run: dotnet test --project tests/Engine.Tests --no-restore
+      - run: dotnet test --project tests/Validator.Tests --no-restore

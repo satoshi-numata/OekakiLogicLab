@@ -1,6 +1,6 @@
 # AGENTS.md — Oekaki Logic Lab 開発規則
 
-AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、現状の設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
+AI エージェント（Codex・Claude Code など）向けの日常の遵守事項。長期仕様は [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html)、検証基盤は [第3段階報告書](docs/phase-3-report.html)、アプリの設計は [第2段階報告書](docs/phase-2-report.html)（エンジンと API は [第1段階報告書](docs/phase-1-report.html)）を参照する。
 
 ## 目的
 
@@ -25,6 +25,8 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 | `src/Contracts` | 公開 API（盤面・推論・プラグイン契約） | BCL のみ |
 | `src/Engine` | 実行方式・構造検査・履歴・JSON | Contracts |
 | `src/Runtime` | .NET WebAssembly。コンパイラ Worker（Roslyn、プラグインは実行しない）と実行 Worker（ロード・セッション） | Contracts、Engine |
+| `src/Validator` | 独立検証。Engine の履歴を読み、独自の行列制約で検査 | Contracts、Engine |
+| `src/ValidatorBrowser`、`src/Cli` | 検証 Worker とネイティブ CLI | Validator、Contracts、Engine |
 | `ui/src` | React ＋ TypeScript の画面、IndexedDB、Worker クライアント | — |
 | `tests/Engine.Tests` | xUnit v3（ネイティブ） | Contracts、Engine |
 | `tests/*.js` | Chrome 上の操作試験と計測 | — |
@@ -34,7 +36,8 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 ## コマンド
 
 ```sh
-dotnet test tests/Engine.Tests          # ネイティブテスト
+dotnet test --project tests/Validator.Tests # 検証器・全列挙照合
+dotnet test --project tests/Engine.Tests          # ネイティブテスト
 npm run check                           # TypeScript の型検査
 npm run build                           # dist/ を再生成（NuGet はロックファイル固定）
 npm start                               # http://127.0.0.1:38471/
