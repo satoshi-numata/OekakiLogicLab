@@ -59,6 +59,25 @@ async page => {
       (await item.locator('.kind-badge').innerText()) === 'ライン' && (await item.innerText()).includes('長さ 5 · ヒント 3')
         && stored.kind === 'line' && stored.width === 5 && stored.height === 1 && JSON.stringify(stored.rowClues) === '[[3]]'
         && stored.columnClues.length === 0 && JSON.stringify(stored.initialCells) === '[{"x":2,"y":0,"state":"black"}]', stored);
+    // Checking the puzzle: the line's own clues and initial cells, with the end boards found.
+    const panel = tab.getByRole('region', { name: '正当性の検証' });
+    const endLines = () => panel.getByTestId('validation-solutions').getByRole('grid').evaluateAll(grids =>
+      grids.map(g => [...g.querySelectorAll('.cell')].map(c => (c.classList.contains('black') ? '#' : c.classList.contains('white') ? 'x' : '.')).join('')));
+    await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
+    await button('問題を検証').click();
+    await panel.getByText(/解数判定.*複数解/).waitFor({ timeout: 60000 });
+    const several = { lines: (await endLines()).sort(), columns: await panel.locator('.clue.column').count() };
+    check('a line puzzle is checked too: with several solutions, two end lines are shown, without columns',
+      several.lines.join() === 'x###x,xx###' && several.columns === 0, several);
+    await tab.getByLabel('ラインのヒント', { exact: true }).fill('3 1');
+    await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
+    await button('問題を検証').click();
+    await panel.getByText(/解数判定.*一意解/).waitFor({ timeout: 60000 });
+    const unique = { lines: await endLines(), title: await panel.getByRole('grid').first().getAttribute('aria-label') };
+    check('a line with one solution shows it as its end line', unique.lines.join() === '###x#' && unique.title === '解（終了盤面）', unique);
+    await tab.getByLabel('ラインのヒント', { exact: true }).fill('3');
+    await button('保存').click();
+
     await button('ボードの問題を作成').click();
     check('a board puzzle is still made with rows and columns', await tab.getByLabel('列ヒント').count() === 1
       && (await tab.locator('.puzzle-kind .kind-badge').innerText()) === 'ボード', null);

@@ -237,6 +237,8 @@ export interface ValidationReport {
   nodes: number;
   cells: (Assignment & { status: Verdict; witness: number | null })[];
   witnesses: string[][];
+  /** A check of a board alone (a puzzle or a run's start): the solutions found, at most two (absent in older reports). */
+  solutions?: string[][];
 }
 
 // ---- Experiments (design document 12) -------------------------------------------------------

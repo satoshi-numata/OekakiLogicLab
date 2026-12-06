@@ -255,7 +255,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
               {dirty && <span className="muted">未保存の変更があります</span>}
             </div>
 
-            {!isLine && json && issues?.length === 0 && <ValidationPanel key={json} puzzle={record(draft)} json={json} />}
+            {json && issues?.length === 0 && <ValidationPanel key={json} puzzle={record(draft)} json={json} />}
             <div className="mode-tabs" role="tablist" aria-label="盤面の編集">
               <button role="tab" aria-selected={mode === 'picture'} onClick={() => setMode('picture')}>絵を描いてヒントを作る</button>
               <button role="tab" aria-selected={mode === 'initial'} onClick={() => setMode('initial')}>初期マスを置く</button>

@@ -468,3 +468,8 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 .line-steps .num { color: var(--muted); font-variant-numeric: tabular-nums; }
 .line-steps .ops { white-space: normal; line-height: 1.5; }
 .line-steps [aria-current="step"] button { background: #fff6dc; box-shadow: inset 3px 0 0 var(--changed); }
+
+/* Validation: the solutions found (end boards). */
+.solutions { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0; }
+.solution { margin: 0; }
+.solution figcaption { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }

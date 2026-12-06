@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useApp } from '../app';
 import { boardAt, cellLabel, download, initialRows, puzzleBody } from '../model';
-import type { PuzzleRecord, RunRecord, ValidationReport } from '../types';
+import { puzzleKindOf, type PuzzleRecord, type RunRecord, type ValidationReport } from '../types';
 import { BoardView } from './BoardView';
 
 const multiplicityLabel = { NONE: '解なし', UNIQUE: '一意解', MULTIPLE: '複数解', UNKNOWN: '未判定', NOT_CHECKED: '未検証' };
@@ -27,6 +27,10 @@ export function ValidationPanel(props: Target) {
   const puzzle = 'puzzle' in props ? props.puzzle : props.run.trace.puzzle;
   const puzzleId = 'puzzle' in props ? props.puzzle.id : props.run.puzzleId;
   const target = revision ? '第 ' + revision + ' 手' : run ? '開始盤面' : '問題';
+  const line = 'puzzle' in props && puzzleKindOf(props.puzzle) === 'line';
+  const solutions = report?.solutions ?? [];
+  const solutionTitle = (i: number) => report?.multiplicity === 'UNIQUE' ? '解（終了盤面）'
+    : report?.multiplicity === 'MULTIPLE' ? `解の例 ${i + 1}（終了盤面）` : '見つかった解（終了盤面）';
 
   function stopWorker() {
     clearTimeout(timer.current);
@@ -71,7 +75,9 @@ export function ValidationPanel(props: Target) {
 
   return <section className="panel" aria-label="正当性の検証">
     <h2>{target}の検証</h2>
-    <p>{revision ? 'この手の各割当を、適用直前の同じ盤面で調べます。' : '開始盤面のヒントと既知マスを満たす解の数を調べます。'}</p>
+    <p>{revision ? 'この手の各割当を、適用直前の同じ盤面で調べます。'
+      : line ? 'ラインのヒントと初期マスだけを満たす解の数を調べ、見つけた解（終了盤面）を表示します。'
+      : '開始盤面のヒントと既知マスを満たす解の数を調べ、見つけた解（終了盤面）を表示します。'}</p>
     <div className="toolbar">
       <label>探索時間 <select value={timeMs} disabled={busy} onChange={e => setTimeMs(Number(e.target.value))}>
         <option value={0}>0 秒（打ち切り）</option><option value={500}>0.5 秒</option><option value={2000}>2 秒</option><option value={10000}>10 秒</option>
@@ -83,8 +89,26 @@ export function ValidationPanel(props: Target) {
     {error && <p role="alert">{error}</p>}
     {run && !run.trace.initialBoard && <p>この記録には開始盤面がありません。</p>}
     {report && <>
-      <p>{revision ? '適用直前の盤面' : '開始盤面'}の解数判定　{multiplicityLabel[report.multiplicity]}
+      <p>{revision ? '適用直前の盤面' : line ? 'ライン' : '開始盤面'}の解数判定　{multiplicityLabel[report.multiplicity]}
         {report.multiplicity === 'UNKNOWN' && report.solutionsFound > 0 && '（少なくとも 1 解）'}</p>
+      {!revision && report.multiplicity !== 'NOT_CHECKED' && (solutions.length > 0 ? (
+        <div data-testid="validation-solutions">
+          {report.multiplicity === 'MULTIPLE' && <p className="muted">解が 2 つ以上あります。見つけた 2 つを示します。</p>}
+          <div className="solutions">{solutions.map((rows, i) => (
+            <figure key={i} className="solution">
+              <figcaption>{solutionTitle(i)}</figcaption>
+              <div className="board-scroll">
+                <BoardView {...puzzle} columnClues={line ? [] : puzzle.columnClues} line={line} rows={rows} cellSize={settings.cellSize} label={solutionTitle(i)} />
+              </div>
+            </figure>
+          ))}</div>
+        </div>
+      ) : (
+        <p className="muted" data-testid="validation-solutions">{report.multiplicity === 'NONE'
+          ? '解がないため、終了盤面はありません。'
+          : report.solutions === undefined ? 'この検証結果には終了盤面が記録されていません。もう一度検証すると表示されます。'
+          : '探索の上限までに解が見つからなかったため、終了盤面はありません。'}</p>
+      ))}
       <p className="meta">{report.oracleVersion} · 探索 {report.nodes} 回 · 上限 {report.limits.timeMs} ms / {report.limits.maxNodes} 回
         {report.reason && ' · ' + (reasonLabel[report.reason] ?? report.reason)}</p>
       {report.cells.length > 0 && <ul>{report.cells.map((c, i) => <li key={i}>

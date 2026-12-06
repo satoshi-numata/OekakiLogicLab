@@ -75,10 +75,20 @@ public class Fixture : BoardDeductionPlugin
     await tab.locator('nav[aria-label=問題の一覧] button', { hasText: '複数解の例' }).click();
     await button('問題を検証').click();
     await panel.getByText(/開始盤面の解数判定.*複数解/).waitFor();
+    const examples = await panel.getByTestId('validation-solutions').getByRole('grid').evaluateAll(grids =>
+      grids.map(g => [...g.querySelectorAll('.cell')].map(c => (c.classList.contains('black') ? '#' : c.classList.contains('white') ? 'x' : '.')).join('')));
+    assert(examples.length === 2 && examples.sort().join() === '#xx#,x##x', 'the two example end boards of a puzzle with two solutions: ' + examples);
+    await tab.locator('nav[aria-label=問題の一覧] button', { hasText: '十字' }).click();
+    await button('問題を検証').click();
+    await panel.getByText(/開始盤面の解数判定.*一意解/).waitFor();
+    const end = panel.getByRole('grid', { name: '解（終了盤面）' });
+    assert(await end.locator('.cell.black').count() === 13 && await end.locator('.cell.unknown').count() === 0, 'the end board of a unique puzzle');
+    await tab.locator('nav[aria-label=問題の一覧] button', { hasText: '複数解の例' }).click();
     await tab.getByLabel('行ヒント').fill('2\n0');
     await tab.getByLabel('列ヒント').fill('2\n0');
     await button('問題を検証').click();
     await panel.getByText('前提盤面が矛盾（UNSAT_PRESTATE）', { exact: true }).waitFor();
+    assert((await panel.getByTestId('validation-solutions').innerText()).includes('解がないため、終了盤面はありません'), 'no end board without a solution');
     // Upgrade a genuine v1 store in a different isolated browser context. Since v7 (cell states renamed to black and
     // white) stored runs are deleted and puzzles' initial cells are renamed.
     const old = await page.context().browser().newContext();
@@ -115,6 +125,6 @@ public class Fixture : BoardDeductionPlugin
       assert(migrated.runs === 0 && migrated.states === 'black,white', 'v1 store not upgraded to v7: ' + JSON.stringify(migrated));
     } finally { await old.close(); }
     assert(errors.length === 0, errors.join('\n'));
-    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 → v7 migration (runs deleted, puzzles renamed), puzzle multiplicity and unsatisfiable clues. A13 inputs exported.';
+    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 → v7 migration (runs deleted, puzzles renamed), puzzle multiplicity, end boards and unsatisfiable clues. A13 inputs exported.';
   } finally { await ctx.close(); }
 }
