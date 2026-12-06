@@ -1,15 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData, useRun, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
-import { LabViews } from '../components/LabViews';
 import { HistoryList, LogList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
 import { cellKey, countKnown, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
 import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
 import { puzzleKindOf, type CellState, type LineupEntry, type PluginRecord } from '../types';
 
-const phaseLabels = { idle: '未開始', starting: '準備中', ready: '開始済み', running: '実行中', paused: '一時停止中', done: '終了' };
+export const phaseLabels = { idle: '未開始', starting: '準備中', ready: '開始済み', running: '実行中', paused: '一時停止中', done: '終了' };
 
-export function SolvePage({ params }: { params: URLSearchParams }) {
+/** The live run in 実験広場: choose a puzzle and run the lineup on it, step by step or to the end. */
+export function SolveView({ params }: { params: URLSearchParams }) {
   const { db, run, settings, updateSettings, navigate, executionWorker } = useApp();
   const state = useRun();
   // Line puzzles are run from the studio, by a line-unit Deduction: the solve page lists board puzzles only.
@@ -71,12 +71,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   const puzzle = state.puzzle;
   if (!puzzles) return <p className="loading">読み込み中…</p>;
   if (!puzzle || !rows) {
-    return (
-      <section className="page solve">
-        <div className="page-head"><h1>実験広場</h1><LabViews current="solve" /></div>
-        <Empty>問題がありません。<a href="#/puzzles">問題を作成</a>してください。</Empty>
-      </section>
-    );
+    return <Empty>問題がありません。<a href="#/puzzles">問題を作成</a>してください。</Empty>;
   }
 
   const busy = state.busy;
@@ -104,10 +99,8 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   };
 
   return (
-    <section className="page solve">
-      <div className="page-head">
-        <h1>実験広場</h1>
-        <LabViews current="solve" />
+    <div className="editor-pane solve">
+      <div className="lab-puzzle">
         <label className="inline">
           <span>問題</span>
           <select value={puzzle.id} onChange={e => choosePuzzle(e.target.value)} disabled={busy} aria-label="問題を選択">
@@ -159,7 +152,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
               {state.computeMs !== null && trace ? ` · 計算 ${state.computeMs.toFixed(1)} ms` : ''}
               {state.startRows ? ' · 開始盤面を編集済み' : ''}
             </p>
-            {state.savedRunId && <p className="saved">記録を保存しました。<a href={`#/runs?id=${state.savedRunId}`}>記録を開く</a></p>}
+            {state.savedRunId && <p className="saved">記録を保存しました。<a href={`#/lab?run=${state.savedRunId}`}>記録を開く</a></p>}
             {state.error && <p className="error" role="alert">{state.error}</p>}
             {finished && trace?.termination && revision === last && <TerminationView termination={trace.termination} />}
             {trace && revision === last && <LogList logs={trace.logs} title={last > 0 ? '最後の手のあとのログ' : 'ログ'} />}
@@ -211,7 +204,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
           {trace && <StatisticsTable statistics={state.statistics} />}
         </aside>
       </div>
-    </section>
+    </div>
   );
 }
 

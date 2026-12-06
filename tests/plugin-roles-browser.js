@@ -39,7 +39,7 @@ async page => {
       public override CompletionStatus Check(IReadOnlyBoard board)
         => board[1,1] == CellState.Black ? CompletionStatus.Contradiction : CompletionStatus.Incomplete;
     }`);
-    await go('solve');
+    await go('lab');
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
     const judge = tab.getByRole('combobox', { name: '完成判定', exact: true });
     const strategy = tab.getByRole('combobox', { name: '選択戦略', exact: true });

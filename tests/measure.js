@@ -8,7 +8,7 @@ async page => {
   try {
     const tab = await context.newPage();
     const start = Date.now();
-    await tab.goto(page.url().split('#')[0] + '#/solve');
+    await tab.goto(page.url().split('#')[0] + '#/lab');
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     const readyMs = Date.now() - start;
     const lengths = await Promise.all(responses.map(async r => Number(await r.headerValue('content-length') || 0)));

@@ -32,11 +32,11 @@ public class Fixture : BoardDeductionPlugin
 }`);
     await button('ビルド').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'));
-    await go('solve');
+    await go('lab');
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
     await button('実行').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=run-status]')?.textContent.includes('STALLED'));
-    await go('runs');
+    await tab.getByRole('link', { name: '記録を開く' }).click();
     const panel = tab.getByRole('region', { name: '正当性の検証' });
     await panel.getByText('未検証（NOT_CHECKED）').waitFor();
     assert(validatorRequests.length === 0, 'validator was loaded during inference');
@@ -62,7 +62,7 @@ public class Fixture : BoardDeductionPlugin
     await panel.getByText('未検証（NOT_CHECKED）').waitFor();
     await button('開始盤面を検証').click();
     await panel.getByText('適合解あり（SAT）', { exact: true }).waitFor();
-    await go('solve');
+    await go('lab');
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
     if (await button('リセット').isEnabled()) await button('リセット').click();
     await button('実行').click();
@@ -121,7 +121,7 @@ public class Fixture : BoardDeductionPlugin
         open.onerror = () => reject(open.error);
         open.onsuccess = () => { open.result.close(); resolve(); };
       }), record);
-      await previous.goto(page.url().split('#')[0] + '#/runs');
+      await previous.goto(page.url().split('#')[0] + '#/lab');
       await previous.waitForFunction(() => window.__lab?.db, null, { timeout: 30000 });
       const migrated = await previous.evaluate(async () => ({
         runs: (await window.__lab.db.all('runs')).length,
@@ -155,7 +155,7 @@ public class Fixture : BoardDeductionPlugin
         open.onerror = () => reject(open.error);
         open.onsuccess = () => { open.result.close(); resolve(); };
       }), record);
-      await previous.goto(page.url().split('#')[0] + '#/runs');
+      await previous.goto(page.url().split('#')[0] + '#/lab');
       await previous.waitForFunction(() => window.__lab?.db, null, { timeout: 30000 });
       const migrated = {
         runs: await previous.evaluate(async () => (await window.__lab.db.all('runs')).length),

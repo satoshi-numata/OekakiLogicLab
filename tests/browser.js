@@ -37,7 +37,7 @@ async page => {
     const errors = [];
     tab.on('pageerror', e => errors.push(String(e)));
     const start = Date.now();
-    await tab.goto(url + '#/solve');
+    await tab.goto(url + '#/lab');
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     return { tab, errors, readyMs: Date.now() - start };
   }
@@ -68,20 +68,14 @@ async page => {
     const pages = await tab.locator('nav[aria-label=ページ] a').allTextContents();
     check('the page tabs are 問題の作成, プラグインの開発, 実験広場 and 設定 (推論 and 記録 are one tab)',
       JSON.stringify(pages) === JSON.stringify(['問題の作成', 'プラグインの開発', '実験広場', '設定']), pages);
-    // 実験広場 switches between its two views; the page tab stays current on both.
-    const labState = () => tab.evaluate(() => ({
-      tab: document.querySelector('nav[aria-label=ページ] a[aria-current=page]')?.textContent,
-      view: document.querySelector('nav[aria-label=実験広場の表示] a[aria-current=page]')?.textContent, hash: location.hash,
+    // 実験広場 is one screen: the list starts with 推論 (the live run, shown beside it), then the saved runs.
+    const lab = await tab.evaluate(() => ({
+      tab: document.querySelector('nav[aria-label=ページ] a[aria-current=page]')?.textContent, hash: location.hash,
+      live: document.querySelector('.lab-list .lab-live')?.getAttribute('aria-current'),
+      runsList: !!document.querySelector('nav[aria-label=実行記録の一覧]'), toolbar: !!document.querySelector('[role=toolbar][aria-label=推論の操作]'),
     }));
-    const onSolve = await labState();
-    await tab.getByRole('navigation', { name: '実験広場の表示' }).getByRole('link', { name: '記録' }).click();
-    await tab.getByRole('navigation', { name: '実行記録の一覧' }).waitFor();
-    const onRuns = await labState();
-    await tab.getByRole('navigation', { name: '実験広場の表示' }).getByRole('link', { name: '推論' }).click();
-    await tab.getByRole('toolbar', { name: '推論の操作' }).waitFor();
-    check('実験広場 shows 推論 and 記録 as two views of one tab',
-      onSolve.tab === '実験広場' && onSolve.view === '推論' && onRuns.tab === '実験広場' && onRuns.view === '記録' && onRuns.hash === '#/runs'
-        && (await tab.getByRole('button', { name: '実行', exact: true }).count()) === 1, { onSolve, onRuns });
+    check('実験広場 shows the live run and the list of saved runs on one screen',
+      lab.tab === '実験広場' && lab.hash === '#/lab' && lab.live === 'true' && lab.runsList && lab.toolbar, lab);
 
     // ---- Studio: plugins, completion, diagnostics, formatting, compiling --------------------------
     const editor = () => tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
@@ -224,7 +218,7 @@ async page => {
     check('test plugins compiled', true, null);
 
     // ---- Solve: lineup, steps, history, A08 code pinned at start -------------------------------
-    await go('solve');
+    await go('lab');
     const only = async (...ids) => {
       for (const box of await tab.locator('.lineup input[type=checkbox]').all()) {
         const name = await box.evaluate(el => el.closest('li').querySelector('.link').textContent);
@@ -246,7 +240,7 @@ async page => {
     await tab.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor();
     await compile(throws.replace('Throws', 'FixedCross'), 'コンパイルしました');
     check('A08 compiling during a paused run reports that the run keeps the code it started with', (await compileState()).includes('開始時のコードのまま'), await compileState());
-    await go('solve');
+    await go('lab');
     check('A08 the run names the plugins it started with', (await tab.locator('.note.pinned').innerText()).includes('FixedCross'), await tab.locator('.note.pinned').innerText());
     await button('実行').click();
     await waitStatus('SOLVED');
@@ -262,7 +256,7 @@ async page => {
     await go('settings');
     await tab.getByLabel('Worker の監視時間 (ms)').fill('4000');
     await button('設定を保存').click();
-    await go('solve');
+    await go('lab');
     await reset();
     await only('Loops');
     const start = Date.now();
@@ -279,7 +273,7 @@ async page => {
     await tab.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor();
     await compile(fixedCross, 'コンパイルしました');
     check('compiling the earlier source again gives the earlier artifact hash', (await buildOf('FixedCross')).artifactHash === fixedHash, null);
-    await go('solve');
+    await go('lab');
     await reset();
     await only('FixedCross');
     await button('実行').click();
@@ -300,7 +294,7 @@ async page => {
     await go('settings');
     await tab.getByLabel('最大手数').fill('300');
     await button('設定を保存').click();
-    await go('solve');
+    await go('lab');
     await reset();
     await only('Endless');
     await button('実行').click();
@@ -309,7 +303,7 @@ async page => {
     await go('settings');
     await tab.getByLabel('最大手数').fill('');
     await button('設定を保存').click();
-    await go('solve');
+    await go('lab');
 
     // Try: preview without changing the board.
     await reset();
@@ -340,7 +334,7 @@ async page => {
       const call = worker.call.bind(worker);
       worker.call = (...args) => { window.__execCalls++; return call(...args); };
     });
-    await go('runs');
+    await go('lab');
     await tab.locator('nav[aria-label=実行記録の一覧] button', { hasText: '解答完了' }).last().click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=replay-meta]')?.textContent.startsWith('5 / 5 手'), null, { timeout: 10000 });
     const replay = {
@@ -351,6 +345,11 @@ async page => {
     await tab.getByRole('button', { name: '最初へ' }).click();
     replay.startFilled = await tab.locator('.cell.black:not(.insight .cell)').count();
     check('A12 saved run restored after reload; replay runs no plugin', runsBefore >= 7 && replay.filled === 13 && replay.steps === 6 && replay.calls === 0 && replay.startFilled === 0, { runsBefore, ...replay });
+    // The 推論 item at the top of the list goes back to the live run on the same screen.
+    await tab.locator('.lab-list .lab-live').click();
+    await tab.getByRole('toolbar', { name: '推論の操作' }).waitFor();
+    check('the 推論 item at the top of the list goes back to the live run', (await tab.evaluate(() => location.hash)) === '#/lab'
+      && await tab.locator('[data-testid=replay-meta]').count() === 0, null);
 
     // ---- Puzzle editor ----------------------------------------------------------------------
     await go('puzzles');

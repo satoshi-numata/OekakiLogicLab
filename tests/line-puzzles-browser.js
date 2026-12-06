@@ -96,7 +96,7 @@ async page => {
       && (await tab.locator('.puzzle-kind .kind-badge').innerText()) === 'ボード', null);
 
     // ---- Line puzzles stay out of the solve page ------------------------------------------------------
-    await go('solve');
+    await go('lab');
     await tab.getByLabel('問題を選択').waitFor();
     const solveOptions = await tab.getByLabel('問題を選択').locator('option').allTextContents();
     check('the solve page lists board puzzles only',

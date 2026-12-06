@@ -6,27 +6,25 @@ import { CompilerClient, DotnetWorker, ExecutionClient } from './dotnet';
 import { setupMonaco } from './monaco';
 import { SettingsPage } from './pages/SettingsPage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
-import { RunsPage } from './pages/RunsPage';
-import { SolvePage } from './pages/SolvePage';
+import { LabPage } from './pages/LabPage';
 import { StudioPage } from './pages/StudioPage';
 import { RunController } from './run';
 import { samplePuzzles } from './samples';
 import type { Settings } from './types';
 import './app.css';
 
-const paths = ['puzzles', 'studio', 'solve', 'runs', 'settings'] as const;
-type PagePath = typeof paths[number];
-/** The page tabs. 実験広場 holds two views, 推論 (solve) and 記録 (runs), switched at the top of the page. */
-const tabs: { href: PagePath; label: string; paths: PagePath[] }[] = [
-  { href: 'puzzles', label: '問題の作成', paths: ['puzzles'] },
-  { href: 'studio', label: 'プラグインの開発', paths: ['studio'] },
-  { href: 'solve', label: '実験広場', paths: ['solve', 'runs'] },
-  { href: 'settings', label: '設定', paths: ['settings'] },
-];
+/** The page tabs. 実験広場 (lab) runs the reasoning and shows the saved runs on one screen. */
+const routes = [
+  { path: 'puzzles', label: '問題の作成' },
+  { path: 'studio', label: 'プラグインの開発' },
+  { path: 'lab', label: '実験広場' },
+  { path: 'settings', label: '設定' },
+] as const;
+type PagePath = typeof routes[number]['path'];
 
 function parseHash(): { path: PagePath; params: URLSearchParams } {
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  return { path: paths.find(p => p === path) ?? 'solve', params: new URLSearchParams(query) };
+  return { path: routes.find(r => r.path === path)?.path ?? 'lab', params: new URLSearchParams(query) };
 }
 
 /**
@@ -77,10 +75,9 @@ function App({ services, initialSettings }: { services: Services; initialSetting
   useEffect(() => { getSettings = () => settingsRef.current; }, []);
 
   const page = {
-    solve: <SolvePage params={route.params} />,
     puzzles: <PuzzlesPage params={route.params} />,
     studio: <StudioPage params={route.params} />,
-    runs: <RunsPage params={route.params} />,
+    lab: <LabPage params={route.params} />,
     settings: <SettingsPage />,
   }[route.path];
 
@@ -91,8 +88,8 @@ function App({ services, initialSettings }: { services: Services; initialSetting
           <span className="mark" aria-hidden="true" />
           <strong>Oekaki Logic Lab</strong>
           <nav aria-label="ページ">
-            {tabs.map(t => (
-              <a key={t.href} href={`#/${t.href}`} aria-current={t.paths.includes(route.path) ? 'page' : undefined}>{t.label}</a>
+            {routes.map(r => (
+              <a key={r.path} href={`#/${r.path}`} aria-current={route.path === r.path ? 'page' : undefined}>{r.label}</a>
             ))}
           </nav>
           <div className="workers">

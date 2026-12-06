@@ -43,7 +43,7 @@ public sealed class ${id} : LineDeductionPlugin
     // The same fixed answer, logging the line it was shown each call.
     await create('LineLogged', 'Log("seen " + line.Id); if (line.Id == LineRef.Column(1) && line.GetAnswer(0) == CellState.Unknown) line.SetAnswer(0, CellState.Black);');
 
-    await tab.evaluate(() => { location.hash = '#/solve'; });
+    await tab.evaluate(() => { location.hash = '#/lab'; });
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
     const only = async id => {
       for (const box of await tab.locator('.lineup input[type=checkbox]').all()) {

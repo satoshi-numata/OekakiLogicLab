@@ -255,7 +255,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
 
             <div className="toolbar">
               <button className="primary" onClick={save} disabled={parseErrors.length > 0 || !dirty}>保存</button>
-              {!isLine && <button onClick={() => confirmLeave() && navigate(`solve?puzzle=${encodeURIComponent(draft.id)}`)} disabled={draft.isNew}>推論で開く</button>}
+              {!isLine && <button onClick={() => confirmLeave() && navigate(`lab?puzzle=${encodeURIComponent(draft.id)}`)} disabled={draft.isNew}>推論で開く</button>}
               <button onClick={() => { if (confirmLeave()) open({ ...toDraft(record(draft)), id: newId('puzzle'), title: draft.title + ' のコピー', isNew: true, createdAt: now() }); }} disabled={parseErrors.length > 0}>複製</button>
               <button className="danger" onClick={remove} disabled={draft.isNew}>削除</button>
               {dirty && <span className="muted">未保存の変更があります</span>}

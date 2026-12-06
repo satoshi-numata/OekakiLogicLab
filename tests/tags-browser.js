@@ -52,7 +52,7 @@ async page => {
     public override void Deduce(IBoard board) => board.SetTag(0, 0, 0, new string('a', Board.MaxTagLength + 1));
 }`);
 
-    await tab.evaluate(() => { location.hash = '#/solve'; });
+    await tab.evaluate(() => { location.hash = '#/lab'; });
     await tab.getByLabel('問題を選択').selectOption('sample-cross');
     const only = async id => {
       for (const box of await tab.locator('.lineup input[type=checkbox]').all()) {

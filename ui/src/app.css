@@ -45,12 +45,14 @@ nav[aria-label="ページ"] a[aria-current="page"] { background: #61c8ad; color:
 
 main { padding: 18px clamp(14px, 3vw, 40px) 48px; }
 .page-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
-/* 実験広場: the switch between its two views (推論 and 記録), next to the page title. */
-.lab-views { display: inline-flex; border: 1px solid #adbfba; border-radius: 6px; overflow: hidden; }
-.lab-views a { padding: 5px 14px; font-weight: 600; font-size: 13.5px; color: #25443f; text-decoration: none; background: #fff; }
-.lab-views a + a { border-left: 1px solid #adbfba; }
-.lab-views a:hover { background: var(--soft); }
-.lab-views a[aria-current="page"] { background: var(--accent); color: #fff; }
+/* 実験広場: the list (推論 first, then the saved runs) beside the live run or a replay. */
+.lab-list .lab-live, .lab-runs > button { text-align: left; display: grid; gap: 3px; font-weight: normal; padding: 9px 11px; border-color: var(--line); }
+.lab-list .lab-live strong, .lab-runs > button strong { font-size: 14px; }
+.lab-list .lab-live small, .lab-runs > button small { color: var(--muted); font-size: 12px; }
+.lab-list .lab-live[aria-current="true"], .lab-runs > button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: #f6fbf9; }
+.lab-list-title { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.lab-runs { display: grid; gap: 4px; }
+.lab-puzzle { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .inline { display: flex; align-items: center; gap: 8px; }
 .inline span { font-size: 13px; color: var(--muted); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }
@@ -391,7 +393,6 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 
 /* runs, settings */
 .run-columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr); gap: 16px; align-items: start; }
-.runs .page-head input { min-width: 260px; }
 .cards { display: grid; gap: 14px; max-width: 980px; }
 .import-plan { border: 1px solid var(--accent); border-radius: 8px; padding: 12px 14px; background: #f6fbf9; margin-top: 10px; }
 
