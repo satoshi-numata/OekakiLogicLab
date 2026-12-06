@@ -88,7 +88,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [lineRun, setLineRun] = useState<LineRunState | null>(null);
   const [plugins, reloadPlugins] = useData(() => db.all('plugins'), []);
   const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
-  const [artifactHashes, reloadArtifacts] = useData(async () => new Set((await db.all('artifacts')).map(a => a.hash)), []);
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
   const [creatingOpen, setCreatingOpen] = useState(false);
@@ -278,24 +277,23 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     dataChanged();
   };
 
-  /** Compiles the draft. On success it becomes the plugin's code for runs, replacing the previous compile. */
+  /**
+   * Compiles the draft, even when it has not changed since the last compile. On success it becomes the plugin's code
+   * for runs, replacing the previous compile. The result is shown at the top of the コード診断 tab, which opens.
+   */
   const compile = async () => {
     const model = currentModel();
     if (!selected || !model) return;
-    const source = model.getValue();
-    const sourceHash = await sha256(source);
-    const built = (await db.get('plugins', selected.id))?.build;
-    if (built && built.sourceHash === sourceHash && built.apiVersion === PLUGIN_API_VERSION && artifactHashes?.has(built.artifactHash)) {
-      setCompileState({ kind: 'ok', message: '前回のコンパイルからソースは変わっていません。' });
-      return;
-    }
+    patchLayout({ tab: 'diagnostics', bottomCollapsed: false });
     setCompileState({ kind: 'busy', message: 'コンパイル中…' });
+    const source = model.getValue();
     try {
+      const sourceHash = await sha256(source);
+      const built = (await db.get('plugins', selected.id))?.build;
       const result = await compiler.build(source, assemblyName(selected.id, sourceHash));
       if (!model.isDisposed() && model.getValue() === source) setMarkers(model, result.markers);
       setMarkerList(result.markers);
       if (result.status === 'compile') {
-        patchLayout({ tab: 'diagnostics', bottomCollapsed: false });
         const kept = built ? '実行には前回コンパイルしたコードが使われます。' : 'まだ実行には使えません。';
         setCompileState({ kind: 'error', message: `コンパイルエラーがあります。${kept}`, markers: result.markers });
         return;
@@ -337,7 +335,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       if (result.role === 'deduction' && !settings.lineup.some(e => e.pluginId === selected.id))
         await updateSettings({ lineup: [...settings.lineup, { pluginId: selected.id, enabled: true }] });
       reloadPlugins();
-      reloadArtifacts();
       dataChanged();
       const pinned = run.active ? '（実行中の推論は開始時のコードのまま続きます）' : '';
       setCompileState({ kind: 'ok', message: `コンパイルしました。${pinned}${describeError}` });
@@ -535,9 +532,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   )}
                   <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                 </div>
-                <div className={`compile-state ${compileState.kind}`} role="status" data-testid="compile-state">
-                  {compileState.kind === 'idle' ? null : compileState.message}
-                </div>
               </div>
 
               <Divider
@@ -564,6 +558,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <div className="bottom-body" role="tabpanel" id="studio-bottom-panel" aria-labelledby={`tab-${tab}`}>
                     {tab === 'diagnostics' && (
                       <div className="diagnostics" data-testid="diagnostics" aria-label="コード診断">
+                        <p className={`compile-state ${compileState.kind}`} role="status" data-testid="compile-state">
+                          {compileState.kind === 'idle' ? null : compileState.message}
+                        </p>
                         <p className="muted">{markers === null ? '解析中…' : `エラー ${errors} · 警告 ${warnings}`}</p>
                         {markers !== null && markers.length === 0 && <p className="ok">エラー・警告なし</p>}
                         {markers?.map((m, i) => (

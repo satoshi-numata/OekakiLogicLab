@@ -158,8 +158,17 @@ async page => {
     timings.compileMs = await compile(null, 'コンパイルしました');
     const firstBuild = await buildOf('Scratch');
     check('formatted source compiles; the plugin keeps that compile as its code', firstBuild?.source === formatted && firstBuild.artifactHash.startsWith('sha256:'), await compileState());
-    timings.compileSameMs = await compile(null, 'ソースは変わっていません');
-    check('compiling unchanged source keeps the same compile', (await buildOf('Scratch')).compiledAt === firstBuild.compiledAt, await compileState());
+    check('the compile result is shown in the コード診断 tab, not under the editor',
+      await tab.locator('#studio-bottom-panel [data-testid=diagnostics] [data-testid=compile-state]').count() === 1
+        && await tab.locator('.code [data-testid=compile-state]').count() === 0, await compileState());
+    // Compiling unchanged source compiles again, and opens the folded panel on the コード診断 tab to show the result.
+    await tab.getByRole('button', { name: '下の欄を折りたたむ' }).click();
+    timings.compileAgainMs = await compile(null, 'コンパイルしました');
+    const again = await buildOf('Scratch');
+    check('compiling unchanged source compiles again: a new compile of the same artifact, shown in the reopened コード診断 tab',
+      again.compiledAt !== firstBuild.compiledAt && again.artifactHash === firstBuild.artifactHash
+        && await tab.getByRole('tab', { name: /^コード診断/ }).getAttribute('aria-selected') === 'true' && !(await compileState()).includes('変わっていません'),
+      { again: again.compiledAt, first: firstBuild.compiledAt, state: await compileState() });
     check('there are no versions: no version tab under the editor', await tab.getByRole('tab', { name: /^版/ }).count() === 0
       && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('コード診断'), null);
 

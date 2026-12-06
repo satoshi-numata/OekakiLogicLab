@@ -339,8 +339,9 @@ async page => {
     check('there is no file bar above the editor; the editor itself names the open file',
       fileBars === 0 && (await tab.locator('.studio-center h2').count()) === 0 && editorLabel.includes('DeepOne.cs'), { fileBars, editorLabel });
     const idleState = await tab.locator('[data-testid=compile-state]');
-    check('before compiling, the status line under the editor is empty and takes no room',
-      (await idleState.innerText()) === '' && (await idleState.boundingBox()).height === 0, await idleState.innerText());
+    check('before compiling, the compile result line in the コード診断 tab is empty and takes no room',
+      (await idleState.innerText()) === '' && (await idleState.boundingBox()).height === 0
+        && await tab.locator('[data-testid=diagnostics] [data-testid=compile-state]').count() === 1, await idleState.innerText());
     const draftOf = id => tab.evaluate(id => new Promise((ok, fail) => {
       const open = indexedDB.open('oekaki-logic-lab');
       open.onerror = () => fail(open.error);
@@ -410,7 +411,7 @@ async page => {
     await tab.keyboard.insertText(lineSource.replace('"このプラグインの特徴"', '"テスト用の説明"'));
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
     await button('コンパイル').click();
-    // The status line still says the first compile succeeded, so wait for the stored compile to change.
+    // Wait for the stored compile to change.
     for (let i = 0; i < 300 && (await pluginOf('LineSample')).build.description !== 'テスト用の説明'; i++) await tab.waitForTimeout(200);
     const tooltip = await explorer.locator('[data-plugin-id="LineSample"]').getAttribute('title');
     check('the row tooltip shows what Describe() returns', tooltip.includes('テスト用の説明'), tooltip);
