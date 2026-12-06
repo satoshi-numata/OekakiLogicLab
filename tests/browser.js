@@ -105,7 +105,7 @@ async page => {
       if (source) await setSource(source);
       await waitClean();
       const start = Date.now();
-      await button('コンパイル').click();
+      await button('ビルド').click();
       await tab.waitForFunction(t => document.querySelector('[data-testid=compile-state]')?.textContent.includes(t), expected, { timeout: 60000 });
       return Date.now() - start;
     };
@@ -149,7 +149,7 @@ async page => {
       shown === 'results' && tripled.trim() === (await result.innerText()).trim()
         && all.includes('CS0029') && /エラー \d+ · 警告 \d+/.test(all) && !all.includes('Oekaki Logic Lab') && !all.includes('"text"'),
       { shown, tripled, all });
-    await button('コンパイル').click();
+    await button('ビルド').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
     check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('Scratch')) === undefined && (await compileState()).includes('コンパイルエラーがあります') && !(await compileState()).includes('実行'), await compileState());
     const messy = plugin('Scratch', 'for(var i=0;i<board.Width;i++){var c=board[i,0];}');
@@ -173,18 +173,26 @@ async page => {
     check('the compile result is shown in the コンパイル結果 tab, not under the editor',
       await tab.locator('#studio-bottom-panel [data-testid=diagnostics] [data-testid=compile-state]').count() === 1
         && await tab.locator('.code [data-testid=compile-state]').count() === 0, await compileState());
-    // Compiling unchanged source compiles again, and opens the folded panel on the コンパイル結果 tab to show the result.
+    // The button is ビルド, with Cmd/Ctrl+B. Building unchanged source compiles again, and opens the folded panel on
+    // the コンパイル結果 tab to show the result.
+    const buildButton = button('ビルド');
+    check('the build button is labelled ビルド and shows its shortcut', (await buildButton.innerText()).replace(/\s+/g, ' ').trim() === `ビルド ${mod === 'Meta' ? '⌘B' : 'Ctrl+B'}`
+      && await button('コンパイル').count() === 0, await buildButton.innerText());
     await tab.getByRole('button', { name: '下の欄を折りたたむ' }).click();
-    timings.compileAgainMs = await compile(null, 'コンパイルしました');
+    await editor().focus();
+    const againStart = Date.now();
+    await tab.keyboard.press(mod + '+b');
+    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
+    timings.compileAgainMs = Date.now() - againStart;
     const again = await buildOf('Scratch');
-    check('compiling unchanged source compiles again: a new compile of the same artifact, shown in the reopened コンパイル結果 tab',
+    check('Cmd/Ctrl+B in the editor builds unchanged source again: a new compile of the same artifact, shown in the reopened コンパイル結果 tab',
       again.compiledAt !== firstBuild.compiledAt && again.artifactHash === firstBuild.artifactHash
         && await tab.getByRole('tab', { name: /^コンパイル結果/ }).getAttribute('aria-selected') === 'true' && !(await compileState()).includes('変わっていません'),
       { again: again.compiledAt, first: firstBuild.compiledAt, state: await compileState() });
     // A compile first deletes the previous one: when it fails, the plugin has no compiled code and cannot run.
     await setSource(plugin('Scratch', 'int count = "text";'));
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CS0029'), null, { timeout: 30000 });
-    await button('コンパイル').click();
+    await button('ビルド').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
     const dropped = { build: await buildOf('Scratch'), artifact: await tab.evaluate(h => window.__lab.db.get('artifacts', h).then(a => !!a), again.artifactHash) };
     check('a failed compile deletes the previous compile and its code, and says nothing about running', dropped.build === undefined && dropped.artifact === false
@@ -380,7 +388,7 @@ async page => {
     await o.evaluate(() => { location.hash = '#/studio?id=FixedCross'; });
     await o.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor({ timeout: 10000 });
     await o.waitForFunction(() => document.documentElement.dataset.compiler === 'ready', null, { timeout: 90000 });
-    await o.getByRole('button', { name: 'コンパイル', exact: true }).click();
+    await o.getByRole('button', { name: 'ビルド', exact: true }).click();
     await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     const rebuilt = await o.evaluate(async () => ({ build: (await window.__lab.db.get('plugins', 'FixedCross')).build, artifacts: (await window.__lab.db.all('artifacts')).length }));
     check('A15 compiling an imported plugin rebuilds its recorded artifact hash', rebuilt.build.artifactHash === fixedHash && rebuilt.artifacts === 1, rebuilt);

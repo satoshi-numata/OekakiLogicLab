@@ -33,7 +33,7 @@ public sealed class ${id} : LineDeductionPlugin
     }
 }
 `);
-      await button('コンパイル').click();
+      await button('ビルド').click();
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
     // Fixed answers for the 2 × 2 sample: (1, 0) is black, written from column 2; the other one writes past the end of

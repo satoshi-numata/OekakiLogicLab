@@ -27,7 +27,7 @@ async page => {
       await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
       await tab.keyboard.press('ControlOrMeta+a');
       await tab.keyboard.insertText('using OekakiLogic.Api;\n' + source);
-      await button('コンパイル').click();
+      await button('ビルド').click();
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
     // Marks the two ends of each row once: "L" on layer 0 at the left end, "R" on layer 1 at the right end. Row 3 also

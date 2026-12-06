@@ -30,7 +30,7 @@ public class Fixture : BoardDeductionPlugin
         board.SetAnswer(0, 0, CellState.Black, "fixed claim");
     }
 }`);
-    await button('コンパイル').click();
+    await button('ビルド').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'));
     await go('solve');
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');

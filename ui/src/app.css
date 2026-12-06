@@ -440,3 +440,4 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 .solutions { display: flex; flex-wrap: wrap; gap: 16px; margin: 8px 0; }
 .solution { margin: 0; }
 .solution figcaption { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+.primary kbd { background: transparent; color: inherit; border-color: rgba(255, 255, 255, 0.55); opacity: 0.85; margin-left: 2px; }

@@ -189,8 +189,8 @@ async page => {
     check('choosing a tab reopens the panel on that tab', await tab.locator('#studio-bottom-panel [data-testid=diagnostics]').count() === 1, null);
     const bottomTabs = await tab.getByRole('tab').allInnerTexts();
     const actions = await tab.locator('.code .actions button').allInnerTexts();
-    check('the bottom panel has no プラグイン情報 tab, and コンパイル has no 補完 or 調べる button beside it',
-      !bottomTabs.some(t => t.includes('プラグイン情報')) && !actions.some(t => /補完|調べる/.test(t)) && actions.includes('コンパイル'), { bottomTabs, actions });
+    check('the bottom panel has no プラグイン情報 tab, and ビルド has no 補完 or 調べる button beside it',
+      !bottomTabs.some(t => t.includes('プラグイン情報')) && !actions.some(t => /補完|調べる/.test(t)) && await button('ビルド').count() === 1, { bottomTabs, actions });
 
     const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout.v2')));
     await tab.reload();
@@ -392,7 +392,7 @@ async page => {
     const diagnosticsTab = tab.getByRole('tab', { name: /^コンパイル結果/ });
     if ((await diagnosticsTab.getAttribute('aria-selected')) !== 'true') await diagnosticsTab.click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
-    await button('コンパイル').click();
+    await button('ビルド').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     const lineBuild = await tab.evaluate(() => new Promise(ok => {
       const open = indexedDB.open('oekaki-logic-lab');
@@ -410,7 +410,7 @@ async page => {
     await tab.keyboard.press(`${mod}+a`);
     await tab.keyboard.insertText(lineSource.replace('"このプラグインの特徴"', '"テスト用の説明"'));
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
-    await button('コンパイル').click();
+    await button('ビルド').click();
     // Wait for the stored compile to change.
     for (let i = 0; i < 300 && (await pluginOf('LineSample')).build?.description !== 'テスト用の説明'; i++) await tab.waitForTimeout(200);
     const tooltip = await explorer.locator('[data-plugin-id="LineSample"]').getAttribute('title');
@@ -421,7 +421,7 @@ async page => {
     await tab.keyboard.press(`${mod}+a`);
     await tab.keyboard.insertText(lineSource.replace('class LineSample', 'class Renamed'));
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
-    await button('コンパイル').click();
+    await button('ビルド').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('クラス名'), null, { timeout: 60000 });
     const mismatch = await tab.locator('[data-testid=compile-state]').innerText();
     const droppedBuild = (await pluginOf('LineSample')).build;

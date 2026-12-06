@@ -111,7 +111,7 @@ public sealed class ${id} : LineDeductionPlugin
 `);
     };
     const compile = async () => {
-      await button('コンパイル').click();
+      await button('ビルド').click();
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
     const runGroup = tab.getByRole('group', { name: 'ラインの問題で実行' });

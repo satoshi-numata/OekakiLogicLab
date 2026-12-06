@@ -45,6 +45,9 @@ function loadLayout(): StudioLayout {
   }
 }
 
+/** The ビルド shortcut as this platform writes it. */
+const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘B' : 'Ctrl+B';
+
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
 /** Measures an element: pass `ref` as the element's ref; `element` is kept for pointer maths. */
@@ -122,6 +125,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   // lookup is applied: an earlier one answering late would change the cursor card while the reference scrolls.
   const lookup = useRef<(explicit: boolean) => Promise<void>>(async () => undefined);
   const lookupSeq = useRef(0);
+  /** What Cmd/Ctrl+B does: the same as pressing the ビルド button when it is enabled. */
+  const buildShortcut = useRef<() => void>(() => undefined);
   lookup.current = async (explicit: boolean) => {
     const instance = editor.current;
     const model = instance?.getModel();
@@ -196,9 +201,17 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
   // Cmd/Ctrl+S: drafts save themselves, so instead of the browser's "save page" write any pending draft now and
   // briefly say so at the editor's bottom right (as the C/C++ Playground does). Pressing again restarts the notice.
+  // Cmd/Ctrl+B presses the ビルド button, wherever the focus is on this page.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
-      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== 's') return;
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      const key = event.key.toLowerCase();
+      if (key === 'b') {
+        event.preventDefault();
+        buildShortcut.current();
+        return;
+      }
+      if (key !== 's') return;
       event.preventDefault();
       if (!editor.current?.getModel()) return;
       clearTimeout(saveTimer.current);
@@ -346,6 +359,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
     }
   };
+
+  const canBuild = compilerReady && compileState.kind !== 'busy';
+  buildShortcut.current = () => { if (canBuild) void compile(); };
 
   /** Deletes a plugin's build and its compiled code (unless another plugin's build uses the same code). */
   const dropBuild = async (id: string) => {
@@ -564,7 +580,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   )}
                 </div>
                 <div className="actions">
-                  <button className="primary" onClick={compile} disabled={!compilerReady || compileState.kind === 'busy'}>コンパイル</button>
+                  <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
+                    title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}>ビルド <kbd>{shortcutLabel}</kbd></button>
                   {kind === 'line' && (
                     <span className="line-run" role="group" aria-label="ラインの問題で実行">
                       <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => setLinePuzzleId(e.target.value)} disabled={!linePuzzles?.length}>

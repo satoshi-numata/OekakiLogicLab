@@ -21,7 +21,7 @@ async page => {
       await editor.focus();
       await tab.keyboard.press('ControlOrMeta+a');
       await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n' + code);
-      await button('コンパイル').click();
+      await button('ビルド').click();
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'));
     };
     for (const [id, x] of [['First', 0], ['Second', 1]]) {

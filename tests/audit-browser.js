@@ -25,7 +25,7 @@ async page => {
     const compileState = () => tab.locator('[data-testid=compile-state]').innerText();
     const compile = async expected => {
       await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
-      await button('コンパイル').click();
+      await button('ビルド').click();
       await tab.waitForFunction(t => document.querySelector('[data-testid=compile-state]')?.textContent.includes(t), expected, { timeout: 60000 });
     };
 
