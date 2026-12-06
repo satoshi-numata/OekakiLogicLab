@@ -27,7 +27,7 @@ public class Fixture : BoardDeductionPlugin
 {
     public override void Infer(IBoard board)
     {
-        board[0, 0] = CellState.Filled;
+        board.SetAnswer(0, 0, CellState.Filled);
         board.Explain("fixed claim");
     }
 }`);

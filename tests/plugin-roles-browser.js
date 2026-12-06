@@ -27,7 +27,7 @@ async page => {
     for (const [id, x] of [['First', 0], ['Second', 1]]) {
       await create(id, 'board', `public sealed class ${id} : BoardDeductionPlugin {
         public override void Infer(IBoard board) {
-          board[${x}, ${x}] = CellState.Filled;
+          board.SetAnswer(${x}, ${x}, CellState.Filled);
         }
       }`);
     }

@@ -11,7 +11,7 @@ public abstract class Plugin
     /// board is one step. No plugin method takes a CancellationToken; a plugin that cannot go on throws an exception.
     /// Only this version is supported: builds of earlier versions do not load and must be rewritten and compiled again.
     /// </summary>
-    public const int ApiVersion = 5;
+    public const int ApiVersion = 6;
 
     /// <summary>
     /// A short text on what this plugin does, shown in the studio and on the Solve page. The app calls it once after each

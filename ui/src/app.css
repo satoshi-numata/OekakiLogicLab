@@ -96,6 +96,7 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .clue.edge-b { border-bottom-color: var(--thick); }
 .clue.active { background: #d9eefb; color: #0b4f7a; }
 .clue.problem { background: #fde2e2; color: var(--problem); }
+.clue span.used { background: var(--changed); color: #2b1d00; border-radius: 3px; padding: 0 .2em; }
 .cell { background: #fff; border-right: 1px solid var(--grid); border-bottom: 1px solid var(--grid); position: relative; }
 .cell.edge-r { border-right: 2px solid var(--thick); }
 .cell.edge-b { border-bottom: 2px solid var(--thick); }

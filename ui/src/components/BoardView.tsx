@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
 import { cellKey, cellLabel, stateOf } from '../model';
-import type { Cell, CellState, LineRef } from '../types';
+import type { Cell, CellState, ClueRef, LineRef } from '../types';
 
 export interface Highlights {
   /** Cells set by the selected step. */
@@ -21,6 +21,8 @@ export interface Highlights {
   tagChanged?: Set<string>;
   /** The cell of the selected operation. */
   current?: string;
+  /** Clues the shown writes were drawn from (marked in the clue area). */
+  clues?: ClueRef[];
 }
 
 interface Props {
@@ -38,6 +40,22 @@ interface Props {
 
 const lineHit = (lines: LineRef[] | undefined, axis: 'row' | 'column', index: number) =>
   !!lines?.some(l => l.axis === axis && l.index === index);
+
+const clueHit = (clues: ClueRef[] | undefined, axis: 'row' | 'column', line: number, index: number) =>
+  !!clues?.some(c => c.line.axis === axis && c.line.index === line && c.index === index);
+
+const usedLabel = (clues: ClueRef[] | undefined, axis: 'row' | 'column', line: number) => {
+  const used = clues?.filter(c => c.line.axis === axis && c.line.index === line).map(c => `${c.index + 1} つ目`) ?? [];
+  return used.length ? `（元にしたヒント: ${used.join('・')}）` : '';
+};
+
+/** The numbers of a line's clues; one the shown writes were drawn from is marked. */
+function ClueNumbers({ clues, axis, line, used }: { clues: number[]; axis: 'row' | 'column'; line: number; used?: ClueRef[] }) {
+  if (!clues.length) return <span>0</span>;
+  return <>{clues.map((n, i) => clueHit(used, axis, line, i)
+    ? <span key={i} className="used" title={`この操作の元にしたヒント（${i + 1} つ目）`}>{n}</span>
+    : <span key={i}>{n}</span>)}</>;
+}
 
 export function BoardView({ width, height, rowClues, columnClues, rows, cellSize, highlights = {}, label, paint }: Props) {
   const painting = useRef<CellState | null>(null);
@@ -129,9 +147,9 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
           key={'c' + x}
           className={'clue column' + (lineHit(highlights.lines, 'column', x) ? ' active' : '') + (lineHit(highlights.problemLines, 'column', x) ? ' problem' : '') + (x % 5 === 4 && x !== width - 1 ? ' edge-r' : '')}
           style={{ gridColumn: x + 2, gridRow: 1 }}
-          aria-label={`${x + 1} 列目のヒント ${clues.length ? clues.join(' ') : '0'}`}
+          aria-label={`${x + 1} 列目のヒント ${clues.length ? clues.join(' ') : '0'}${usedLabel(highlights.clues, 'column', x)}`}
         >
-          {(clues.length ? clues : [0]).map((n, i) => <span key={i}>{n}</span>)}
+          <ClueNumbers clues={clues} axis="column" line={x} used={highlights.clues} />
         </div>
       ))}
       {rowClues.map((clues, y) => (
@@ -139,9 +157,9 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
           key={'r' + y}
           className={'clue row' + (lineHit(highlights.lines, 'row', y) ? ' active' : '') + (lineHit(highlights.problemLines, 'row', y) ? ' problem' : '') + (y % 5 === 4 && y !== height - 1 ? ' edge-b' : '')}
           style={{ gridColumn: 1, gridRow: y + 2 }}
-          aria-label={`${y + 1} 行目のヒント ${clues.length ? clues.join(' ') : '0'}`}
+          aria-label={`${y + 1} 行目のヒント ${clues.length ? clues.join(' ') : '0'}${usedLabel(highlights.clues, 'row', y)}`}
         >
-          {(clues.length ? clues : [0]).map((n, i) => <span key={i}>{n}</span>)}
+          <ClueNumbers clues={clues} axis="row" line={y} used={highlights.clues} />
         </div>
       ))}
       {cells}

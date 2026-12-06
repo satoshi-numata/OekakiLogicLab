@@ -67,7 +67,7 @@ public class OracleTests
     {
         public override void Infer(IBoard board)
         {
-            board[1, 1] = CellState.Filled;
+            board.SetAnswer(1, 1, CellState.Filled);
             board.Explain("fixed fixture");
         }
     }

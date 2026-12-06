@@ -57,20 +57,33 @@ internal sealed class WorkingBoard : IBoard
     public int Width => Start.Width;
     public int Height => Start.Height;
 
-    public CellState this[int x, int y]
-    {
-        get => Read(new Cell(x, y));
-        set => Write(new Cell(x, y), value);
-    }
+    public CellState this[int x, int y] => Read(new Cell(x, y));
 
-    public CellState this[Cell cell]
-    {
-        get => Read(cell);
-        set => Write(cell, value);
-    }
+    public CellState this[Cell cell] => Read(cell);
 
-    CellState IReadOnlyBoard.this[int x, int y] => this[x, y];
-    CellState IReadOnlyBoard.this[Cell cell] => this[cell];
+    public CellState GetAnswer(int x, int y) => Read(new Cell(x, y));
+
+    public CellState GetAnswer(Cell cell) => Read(cell);
+
+    public void SetAnswer(int x, int y, CellState state) => Write(new Cell(x, y), state, null);
+
+    public void SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex) => SetAnswer(new Cell(x, y), state, axis, clueIndex);
+
+    public void SetAnswer(Cell cell, CellState state) => Write(cell, state, null);
+
+    public void SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex)
+    {
+        Begin();
+        if (!Contains(cell)) throw Violate("write.bounds", $"{cell} は盤面（{Width} × {Height}）の外です。", cell, new ArgumentOutOfRangeException(nameof(cell), cell, $"{cell} は盤面の外です。"));
+        LineRef line = axis switch
+        {
+            Axis.Row => LineRef.Row(cell.Y),
+            Axis.Column => LineRef.Column(cell.X),
+            _ => throw Violate("write.clue", $"{cell} のヒントの向き {axis} は未定義です。Axis.Row か Axis.Column を書いてください。", cell,
+                new ArgumentOutOfRangeException(nameof(axis), axis, "未定義の Axis です。")),
+        };
+        Write(cell, state, Clue(line, clueIndex, cell));
+    }
 
     public bool Contains(Cell cell) => Start.Contains(cell);
 
@@ -154,7 +167,23 @@ internal sealed class WorkingBoard : IBoard
         return cells.TryGetValue(Index(cell), out var state) ? state : current;
     }
 
-    private void Write(Cell cell, CellState state)
+    /// <summary>The clue a write names: null for -1, otherwise an index into the clues of the line.</summary>
+    private ClueRef? Clue(LineRef line, int clueIndex, Cell? cell)
+    {
+        if (clueIndex == -1) return null;
+        var count = Start.GetLine(line).Clues.Count;
+        if ((uint)clueIndex >= (uint)count)
+        {
+            Begin();
+            throw Violate("write.clue",
+                count == 0 ? $"{Describe(line)}にはヒントがないので、ヒントの番号 {clueIndex} は書けません（-1 にしてください）。"
+                    : $"{Describe(line)}のヒントの番号 {clueIndex} はありません（0 ～ {count - 1}、対応するヒントがなければ -1）。",
+                cell, new ArgumentOutOfRangeException(nameof(clueIndex), clueIndex, $"ヒントの番号は -1 か 0 ～ {count - 1} です。"));
+        }
+        return new ClueRef(line, clueIndex);
+    }
+
+    private void Write(Cell cell, CellState state, ClueRef? clue)
     {
         Begin();
         if (!Contains(cell)) throw Violate("write.bounds", $"{cell} は盤面（{Width} × {Height}）の外です。", cell, new ArgumentOutOfRangeException(nameof(cell), cell, $"{cell} は盤面の外です。"));
@@ -170,7 +199,7 @@ internal sealed class WorkingBoard : IBoard
         if (current != CellState.Unknown)
             throw Violate("write.conflict", $"{cell} は既に {current} なので {state} にはできません。", cell, new InvalidOperationException($"{cell} は既に {current} です。"));
         cells[Index(cell)] = state;
-        operations.Add(new CellOperation(cell, state));
+        operations.Add(new CellOperation(cell, state, clue));
     }
 
     private void Begin()
@@ -197,22 +226,21 @@ internal sealed class WorkingBoard : IBoard
         public int Count => line.Length;
         public IReadOnlyList<int> Clues => line.Clues;
 
-        public CellState this[int position]
-        {
-            get => board[line.ToCell(position)];
-            set
-            {
-                if ((uint)position >= (uint)Length)
-                {
-                    board.Begin();
-                    throw board.Violate("write.bounds", $"{Describe(Id)}の位置 {position} はありません（0 ～ {Length - 1}）。", null,
-                        new ArgumentOutOfRangeException(nameof(position), position, $"位置は 0 ～ {Length - 1} です。"));
-                }
-                board[line.ToCell(position)] = value;
-            }
-        }
+        public CellState this[int position] => board[line.ToCell(position)];
 
-        CellState IReadOnlyList<CellState>.this[int position] => this[position];
+        public CellState GetAnswer(int position) => this[position];
+
+        public void SetAnswer(int position, CellState state, int clueIndex = -1)
+        {
+            if ((uint)position >= (uint)Length)
+            {
+                board.Begin();
+                throw board.Violate("write.bounds", $"{Describe(Id)}の位置 {position} はありません（0 ～ {Length - 1}）。", null,
+                    new ArgumentOutOfRangeException(nameof(position), position, $"位置は 0 ～ {Length - 1} です。"));
+            }
+            var cell = line.ToCell(position);
+            board.Write(cell, state, board.Clue(Id, clueIndex, cell));
+        }
 
         public Cell ToCell(int position) => line.ToCell(position);
 

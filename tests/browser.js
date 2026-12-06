@@ -23,7 +23,7 @@ async page => {
     {
         if (line.Axis != Axis.Row) return;
         for (var x = 0; x < line.Length; x++)
-            line[x] = Answer[line.Index][x] == '#' ? CellState.Filled : CellState.Empty;
+            line.SetAnswer(x, Answer[line.Index][x] == '#' ? CellState.Filled : CellState.Empty);
         line.Explain("test fixture row " + line.Index);
     }
 }

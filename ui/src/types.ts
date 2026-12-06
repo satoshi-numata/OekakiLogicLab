@@ -17,9 +17,12 @@ export const LAYER_COUNT = 8;
 /** A tag on one layer of one cell (null: cleared). */
 export interface TagEntry extends Cell { layer: number; tag: string | null }
 
-/** One write a plugin made during a step, in order. */
+/** A clue: the `index`-th (0-based) clue of a row or column. */
+export interface ClueRef { line: LineRef; index: number }
+
+/** One write a plugin made during a step, in order. A cell write may name the clue it was drawn from (API v6). */
 export type Operation =
-  | { op: 'cell'; x: number; y: number; state: Known }
+  | { op: 'cell'; x: number; y: number; state: Known; clue?: ClueRef | null }
   | { op: 'tag'; x: number; y: number; layer: number; tag: string | null }
   | { op: 'explain'; text: string };
 
@@ -214,7 +217,7 @@ export const defaultSettings: Settings = {
   folders: [],
 };
 
-export const PLUGIN_API_VERSION = 5;
+export const PLUGIN_API_VERSION = 6;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';

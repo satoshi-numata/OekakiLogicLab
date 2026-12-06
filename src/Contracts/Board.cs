@@ -26,23 +26,27 @@ public interface IReadOnlyLine : IReadOnlyList<CellState>
     /// <summary>position 番目（0 始まり）のマスの盤面上の座標。</summary>
     Cell ToCell(int position);
 
+    /// <summary>position 番目（0 始まり）のマスの状態（<see cref="CellState.Unknown"/> なら未確定）。添字 <c>line[position]</c> と同じ。</summary>
+    CellState GetAnswer(int position);
+
     /// <summary>position 番目のマスの、レイヤー layer（0 ～ <see cref="Board.LayerCount"/>-1）の推論タグ。なければ null。</summary>
     string? GetTag(int position, int layer);
 }
 
 /// <summary>
-/// 書き込める 1 本の行または列（LineDeductionPlugin.InferLine に渡される）。マスを黒・白に確定し、
+/// 書き込める 1 本の行または列（LineDeductionPlugin.InferLine に渡される）。<see cref="SetAnswer"/> でマスを黒・白に確定し、
 /// マスごとの推論タグを書き込める。書いた内容は呼出しが終わると盤面に反映され、一手として記録される。
 /// </summary>
 public interface ILine : IReadOnlyLine
 {
     /// <summary>
-    /// position 番目のマスの状態。代入すると確定する。未確定のマスを <see cref="CellState.Filled"/> か <see cref="CellState.Empty"/>
-    /// にするか、既に同じ値のマスに同じ値を書くことだけができる。
+    /// position 番目のマスを state（<see cref="CellState.Filled"/> か <see cref="CellState.Empty"/>）に確定する。未確定のマスを確定するか、
+    /// 既に同じ値のマスに同じ値を書くことだけができる。clueIndex には、この結論の元にしたこの行・列のヒントの番号
+    /// （<see cref="IReadOnlyLine.Clues"/> の 0 始まりの添字）を書く。既定の -1 は対応するヒントがないことを表す。
     /// </summary>
     /// <exception cref="InvalidOperationException">既に別の値に確定しているマスに書いた、または <see cref="CellState.Unknown"/> を書いた。</exception>
-    /// <exception cref="ArgumentOutOfRangeException">position が範囲外。</exception>
-    new CellState this[int position] { get; set; }
+    /// <exception cref="ArgumentOutOfRangeException">position が範囲外、または clueIndex が -1 でもヒントの番号でもない。</exception>
+    void SetAnswer(int position, CellState state, int clueIndex = -1);
 
     /// <summary>position 番目のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。</summary>
     void SetTag(int position, int layer, string? tag);
@@ -71,6 +75,12 @@ public interface IReadOnlyBoard
 
     /// <summary>cell のマスの状態。</summary>
     CellState this[Cell cell] { get; }
+
+    /// <summary>(x, y) のマスの状態（<see cref="CellState.Unknown"/> なら未確定）。添字 <c>board[x, y]</c> と同じ。</summary>
+    CellState GetAnswer(int x, int y);
+
+    /// <summary>cell のマスの状態。</summary>
+    CellState GetAnswer(Cell cell);
 
     /// <summary>y 行目。</summary>
     IReadOnlyLine GetRow(int y);
@@ -101,16 +111,26 @@ public interface IReadOnlyBoard
 }
 
 /// <summary>
-/// 書き込める盤面（BoardDeductionPlugin.Infer に渡される）。マスを黒・白に確定し、マスごとの推論タグを書き込める。
-/// 書いた内容は呼出しが終わると盤面に反映され、一手として記録される。行・列（<see cref="ILine"/>）を通して書いてもよい。
+/// 書き込める盤面（BoardDeductionPlugin.Infer に渡される）。<see cref="SetAnswer(int, int, CellState)"/> でマスを黒・白に確定し、
+/// マスごとの推論タグを書き込める。書いた内容は呼出しが終わると盤面に反映され、一手として記録される。
+/// 行・列（<see cref="ILine"/>）を通して書いてもよい。
 /// </summary>
 public interface IBoard : IReadOnlyBoard
 {
-    /// <summary>(x, y) のマスの状態。代入すると確定する（<see cref="ILine.this[int]"/> と同じ規則）。</summary>
-    new CellState this[int x, int y] { get; set; }
+    /// <summary>(x, y) のマスを state に確定する（<see cref="ILine.SetAnswer"/> と同じ規則）。対応するヒントはない。</summary>
+    void SetAnswer(int x, int y, CellState state);
 
-    /// <summary>cell のマスの状態。代入すると確定する。</summary>
-    new CellState this[Cell cell] { get; set; }
+    /// <summary>
+    /// (x, y) のマスを state に確定し、元にしたヒントを記録する。axis が <see cref="Axis.Row"/> なら y 行目、<see cref="Axis.Column"/>
+    /// なら x 列目のヒントの番号（0 始まり）を clueIndex に書く。-1 なら対応するヒントはない。
+    /// </summary>
+    void SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex);
+
+    /// <summary>cell のマスを state に確定する。対応するヒントはない。</summary>
+    void SetAnswer(Cell cell, CellState state);
+
+    /// <summary>cell のマスを state に確定し、元にした axis 方向の行・列のヒントの番号を記録する。</summary>
+    void SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex);
 
     /// <summary>y 行目。</summary>
     new ILine GetRow(int y);
@@ -214,6 +234,12 @@ public sealed class Board : IReadOnlyBoard
 
     /// <inheritdoc/>
     public CellState this[Cell cell] => this[cell.X, cell.Y];
+
+    /// <inheritdoc/>
+    public CellState GetAnswer(int x, int y) => this[x, y];
+
+    /// <inheritdoc/>
+    public CellState GetAnswer(Cell cell) => this[cell.X, cell.Y];
 
     /// <inheritdoc/>
     public IReadOnlyList<IReadOnlyLine> Rows => rows;
@@ -454,6 +480,8 @@ public sealed class Board : IReadOnlyBoard
         public IReadOnlyList<int> Clues => clues;
 
         public CellState this[int position] => board[ToCell(position)];
+
+        public CellState GetAnswer(int position) => this[position];
 
         public Cell ToCell(int position) =>
             (uint)position < (uint)length

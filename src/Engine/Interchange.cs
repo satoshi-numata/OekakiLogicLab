@@ -406,11 +406,20 @@ public static class Interchange
             writer.WriteStartObject();
             switch (operation)
             {
-                case CellOperation(var cell, var state):
+                case CellOperation(var cell, var state, var clue):
                     writer.WriteString("op", "cell");
                     writer.WriteNumber("x", cell.X);
                     writer.WriteNumber("y", cell.Y);
                     writer.WriteString("state", StateName(state));
+                    if (clue is { } c)
+                    {
+                        // The clue the plugin named: written only when there is one.
+                        writer.WriteStartObject("clue");
+                        writer.WritePropertyName("line");
+                        WriteLine(writer, c.Line);
+                        writer.WriteNumber("index", c.Index);
+                        writer.WriteEndObject();
+                    }
                     break;
                 case TagOperation(var cell, var layer, var tag):
                     writer.WriteString("op", "tag");
@@ -552,7 +561,9 @@ public static class Interchange
 
     private static Operation ReadOperation(JsonElement element) => RequiredString(element, "op") switch
     {
-        "cell" => new CellOperation(ReadCell(element), ParseState(RequiredString(element, "state"))),
+        "cell" => new CellOperation(ReadCell(element), ParseState(RequiredString(element, "state")),
+            element.TryGetProperty("clue", out var clue) && clue.ValueKind != JsonValueKind.Null
+                ? new ClueRef(ReadLine(Property(clue, "line")), RequiredInt(clue, "index")) : null),
         "tag" => new TagOperation(ReadCell(element), RequiredInt(element, "layer"), OptionalString(element, "tag")),
         "explain" => new ExplainOperation(RequiredString(element, "text")),
         var op => throw Error($"未知の操作: {op}"),

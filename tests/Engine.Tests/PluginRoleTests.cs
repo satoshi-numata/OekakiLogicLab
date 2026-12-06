@@ -6,7 +6,7 @@ public sealed class PluginRoleTests
 {
     private sealed class FixedCell(int x) : BoardDeductionPlugin
     {
-        public override void Infer(IBoard board) => board[x, x] = CellState.Filled;
+        public override void Infer(IBoard board) => board.SetAnswer(x, x, CellState.Filled);
     }
 
     /// <summary>A line-unit fixture: records the lines it is shown and writes a fixed answer (no reasoning).</summary>
@@ -45,7 +45,7 @@ public sealed class PluginRoleTests
     {
         var plugin = new LineFixture(line =>
         {
-            if (line.Id == LineRef.Column(1)) line[0] = CellState.Filled;
+            if (line.Id == LineRef.Column(1)) line.SetAnswer(0, CellState.Filled);
         });
         var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", plugin)]);
         var outcome = session.Step();
@@ -57,7 +57,7 @@ public sealed class PluginRoleTests
     [Fact]
     public void A_line_unit_plugin_can_only_address_its_own_cells()
     {
-        var outside = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line => line[2] = CellState.Filled))]);
+        var outside = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line => line.SetAnswer(2, CellState.Filled)))]);
         Assert.Equal(RunStatus.InvalidDeduction, outside.Run());
         Assert.Equal("write.bounds", outside.Termination!.Code);
         Assert.Equal([LineRef.Row(0)], outside.Termination.Lines);

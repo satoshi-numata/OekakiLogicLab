@@ -12,15 +12,19 @@ const opCell = (o: Operation) => (o.op === 'explain' ? null : cellKey(o));
 
 /**
  * Highlights for the board after `revision` steps: the step that produced it (cells it set, cells whose tags it
- * changed, the line a line-unit plugin was called on). With `operation`, only the first `operation` writes of the step
- * count, and the last of them is marked as the current one.
+ * changed, the line a line-unit plugin was called on, the clues its writes were drawn from). With `operation`, only the
+ * first `operation` writes of the step count, and the last of them is marked as the current one.
  */
 export function stepHighlights(trace: Trace | null, revision: number, operation?: number): Highlights {
   const step = trace && revision > 0 ? trace.steps[revision - 1] : undefined;
   const termination = trace && revision === trace.steps.length && operation === undefined ? trace.termination : null;
   const ops = step ? operationsOf(step).slice(0, operation) : [];
   const current = operation !== undefined && operation > 0 ? ops.slice(0, operation).reverse().find(o => o.op !== 'explain') : undefined;
+  // The clues the writes were drawn from: every one in the step, or only the current write's while stepping through it.
+  const named = operation !== undefined ? (current ? [current] : []) : ops;
+  const clues = named.flatMap(o => (o.op === 'cell' && o.clue ? [o.clue] : []));
   return {
+    clues: clues.length ? clues : undefined,
     changed: step ? new Set(ops.filter(o => o.op === 'cell').map(o => cellKey(o as Operation & { op: 'cell' }))) : undefined,
     tagChanged: step ? new Set(ops.filter(o => o.op === 'tag').map(o => cellKey(o as Operation & { op: 'tag' }))) : undefined,
     current: current ? opCell(current) ?? undefined : undefined,

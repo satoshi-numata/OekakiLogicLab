@@ -38,8 +38,8 @@ public sealed class AcceptanceTests
     {
         var fixture = new Scripted(board =>
         {
-            board[2, 2] = CellState.Filled;
-            board[0, 0] = CellState.Empty;
+            board.SetAnswer(2, 2, CellState.Filled);
+            board.SetAnswer(0, 0, CellState.Empty);
             board.Explain("fixed fixture");
         });
         var plugin = new PluginBinding("fixture.fixed", "1.2.3", fixture) { ArtifactHash = "sha256:test" };
@@ -72,7 +72,7 @@ public sealed class AcceptanceTests
         var rule = new ScriptedLine(line =>
         {
             if (line.Id != LineRef.Row(0)) return;
-            foreach (var i in expected) line[i] = CellState.Filled;
+            foreach (var i in expected) line.SetAnswer(i, CellState.Filled);
             line.Explain("A03 fixture");
         });
         var session = new ReasoningSession(Puzzles.Line10Clue7(), [new PluginBinding("fixture.a03", "0.0.1", rule)]);
@@ -100,6 +100,10 @@ public sealed class AcceptanceTests
         { "tag.layer", "clear-layer" },
         { "tag.invalid", "tag-too-long" },
         { "tag.invalid", "tag-control" },
+        { "write.clue", "clue-index" },
+        { "write.clue", "clue-negative" },
+        { "write.clue", "clue-axis" },
+        { "write.clue", "line-clue" },
     };
 
     [Theory]
@@ -108,27 +112,31 @@ public sealed class AcceptanceTests
     {
         var bad = new Scripted(board =>
         {
-            board[1, 1] = CellState.Filled;
+            board.SetAnswer(1, 1, CellState.Filled);
             board.SetTag(1, 1, 0, "ok");
             switch (kind)
             {
-                case "out-of-bounds": board[5, 0] = CellState.Filled; break;
-                case "negative": board[0, -1] = CellState.Filled; break;
-                case "line-position": board.GetRow(0)[5] = CellState.Filled; break;
+                case "out-of-bounds": board.SetAnswer(5, 0, CellState.Filled); break;
+                case "negative": board.SetAnswer(0, -1, CellState.Filled); break;
+                case "line-position": board.GetRow(0).SetAnswer(5, CellState.Filled); break;
                 case "tag-out-of-bounds": board.SetTag(5, 0, 0, "a"); break;
-                case "conflict": board[2, 2] = CellState.Empty; break;
-                case "contradictory-rewrite": board[1, 1] = CellState.Empty; break;
+                case "conflict": board.SetAnswer(2, 2, CellState.Empty); break;
+                case "contradictory-rewrite": board.SetAnswer(1, 1, CellState.Empty); break;
                 case "caught":
                     // Catching the exception does not hide the invalid write.
-                    try { board[2, 2] = CellState.Empty; } catch (InvalidOperationException) { }
+                    try { board.SetAnswer(2, 2, CellState.Empty); } catch (InvalidOperationException) { }
                     break;
-                case "unknown": board[0, 0] = CellState.Unknown; break;
-                case "undefined": board[0, 0] = (CellState)7; break;
+                case "unknown": board.SetAnswer(0, 0, CellState.Unknown); break;
+                case "undefined": board.SetAnswer(0, 0, (CellState)7); break;
                 case "tag-layer": board.SetTag(0, 0, Board.LayerCount, "a"); break;
                 case "tag-negative-layer": board.SetTag(0, 0, -1, "a"); break;
                 case "clear-layer": board.ClearTags(Board.LayerCount); break;
                 case "tag-too-long": board.SetTag(0, 0, 0, new string('a', Board.MaxTagLength + 1)); break;
                 case "tag-control": board.SetTag(0, 0, 0, "a\nb"); break;
+                case "clue-index": board.SetAnswer(0, 0, CellState.Empty, Axis.Row, 1); break; // row 1 has one clue
+                case "clue-negative": board.SetAnswer(0, 0, CellState.Empty, Axis.Column, -2); break;
+                case "clue-axis": board.SetAnswer(0, 0, CellState.Empty, (Axis)5, 0); break;
+                case "line-clue": board.GetColumn(0).SetAnswer(0, CellState.Empty, 1); break;
                 default: throw new ArgumentException(kind);
             }
         });
@@ -154,12 +162,12 @@ public sealed class SchedulingTests
         var first = new Scripted(board =>
         {
             log.Add("A");
-            if (board[0, 0] == CellState.Filled) board[1, 0] = CellState.Filled;
+            if (board[0, 0] == CellState.Filled) board.SetAnswer(1, 0, CellState.Filled);
         });
         var second = new Scripted(board =>
         {
             log.Add("B");
-            board[0, 0] = CellState.Filled;
+            board.SetAnswer(0, 0, CellState.Filled);
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("a", first), Bind.Fixture("b", second)]);
 
@@ -176,9 +184,9 @@ public sealed class SchedulingTests
         var plugin = new Scripted(board =>
         {
             board.Explain("first");
-            board[0, 0] = CellState.Empty;
+            board.SetAnswer(0, 0, CellState.Empty);
             board.SetTag(0, 1, 2, "1");
-            board.GetColumn(4)[0] = CellState.Empty;
+            board.GetColumn(4).SetAnswer(0, CellState.Empty);
             board.Explain("second");
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
@@ -197,10 +205,10 @@ public sealed class SchedulingTests
     {
         var plugin = new Scripted(board =>
         {
-            board[2, 2] = CellState.Filled; // known before the call
-            board[2, 1] = CellState.Filled;
-            board[2, 1] = CellState.Filled; // set by this call already
-            board[2, 2] = CellState.Filled;
+            board.SetAnswer(2, 2, CellState.Filled); // known before the call
+            board.SetAnswer(2, 1, CellState.Filled);
+            board.SetAnswer(2, 1, CellState.Filled); // set by this call already
+            board.SetAnswer(2, 2, CellState.Filled);
             board.SetTag(0, 0, 0, "a");
             board.SetTag(0, 0, 0, "a");
             board.SetTag(1, 0, 0, null); // no tag there
@@ -218,7 +226,7 @@ public sealed class SchedulingTests
         var seen = new List<string?>();
         var plugin = new Scripted(board =>
         {
-            board[0, 0] = CellState.Empty;
+            board.SetAnswer(0, 0, CellState.Empty);
             board.GetRow(1).SetTag(3, 4, "t");
             seen.Add(board.GetRow(0)[0].ToString());
             seen.Add(board.GetColumn(0)[0].ToString());
@@ -258,7 +266,7 @@ public sealed class SchedulingTests
         var plugin = new ScriptedLine(line =>
         {
             lines.Add(line.Id);
-            if (line.Id == LineRef.Row(0) || line.Id == LineRef.Row(4)) line[0] = CellState.Empty;
+            if (line.Id == LineRef.Row(0) || line.Id == LineRef.Row(4)) line.SetAnswer(0, CellState.Empty);
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [new PluginBinding("fixture.line", "0.0.1", plugin)]);
         Assert.Equal(RunStatus.Stalled, session.Run());
@@ -267,6 +275,103 @@ public sealed class SchedulingTests
         Assert.Equal(1 + 5 + 10, plugin.Calls);
         Assert.Equal(lines.Take(6), [LineRef.Row(0), LineRef.Row(0), LineRef.Row(1), LineRef.Row(2), LineRef.Row(3), LineRef.Row(4)]);
         Assert.Equal(3, session.Statistics[0].Calls);
+    }
+}
+
+/// <summary>SetAnswer records the clue a conclusion was drawn from. The fixtures name fixed clues; they do not reason.</summary>
+public sealed class ClueTests
+{
+    [Fact]
+    public void A_line_records_the_clue_index_it_was_given_and_none_by_default()
+    {
+        var rule = new ScriptedLine(line =>
+        {
+            if (line.Id != LineRef.Row(0)) return;
+            line.SetAnswer(3, CellState.Filled, 0);
+            line.SetAnswer(4, CellState.Filled);
+        });
+        var step = new ReasoningSession(Puzzles.Line10Clue7(), [Bind.Fixture("line", rule)]).Step().Step!;
+        var cells = step.Operations.OfType<CellOperation>().ToArray();
+        Assert.Equal(new ClueRef(LineRef.Row(0), 0), cells[0].Clue);
+        Assert.Null(cells[1].Clue);
+    }
+
+    [Fact]
+    public void A_board_names_the_row_or_the_column_of_the_clue()
+    {
+        var rule = new Scripted(board =>
+        {
+            board.SetAnswer(2, 0, CellState.Filled, Axis.Row, 0);
+            board.SetAnswer(new Cell(2, 1), CellState.Filled, Axis.Column, 0);
+            board.SetAnswer(0, 0, CellState.Empty, Axis.Row, -1);
+            board.SetAnswer(new Cell(1, 0), CellState.Empty);
+        });
+        var step = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("board", rule)]).Step().Step!;
+        Assert.Equal(
+            [new ClueRef(LineRef.Row(0), 0), new ClueRef(LineRef.Column(2), 0), null, null],
+            step.Operations.OfType<CellOperation>().Select(o => o.Clue));
+    }
+
+    [Fact]
+    public void A_line_without_clues_takes_no_clue_index()
+    {
+        var rule = new ScriptedLine(line =>
+        {
+            if (line.Id == LineRef.Column(8)) line.SetAnswer(0, CellState.Empty, 0);
+        });
+        var session = new ReasoningSession(Puzzles.Line10Clue7(), [Bind.Fixture("none", rule)]);
+        Assert.Equal(RunStatus.InvalidDeduction, session.Run());
+        Assert.Equal("write.clue", session.Termination!.Code);
+        Assert.Contains("9 列目", session.Termination.Message);
+    }
+
+    [Fact]
+    public void GetAnswer_reads_the_same_state_as_the_indexer()
+    {
+        var board = Board.Create(Make.CrossWithCenter());
+        Assert.Equal(CellState.Filled, board.GetAnswer(2, 2));
+        Assert.Equal(board[1, 2], board.GetAnswer(new Cell(1, 2)));
+        Assert.Equal(CellState.Filled, board.GetRow(2).GetAnswer(2));
+        CellState? seen = null;
+        var rule = new Scripted(b =>
+        {
+            b.SetAnswer(0, 0, CellState.Empty);
+            seen = b.GetRow(0).GetAnswer(0);
+        });
+        new ReasoningSession(Make.CrossWithCenter(), [Bind.Fixture("read", rule)]).Step();
+        Assert.Equal(CellState.Empty, seen);
+    }
+
+    [Fact]
+    public void Clues_survive_the_trace_and_are_omitted_when_there_is_none()
+    {
+        var rule = new Scripted(board =>
+        {
+            board.SetAnswer(2, 0, CellState.Filled, Axis.Column, 0);
+            board.SetAnswer(0, 0, CellState.Empty);
+        });
+        var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("trace", rule)], new EngineOptions { MaxSteps = 1 });
+        session.Run();
+        var json = Interchange.SerializeTrace(session.ToTrace());
+        var operations = System.Text.Json.Nodes.JsonNode.Parse(json)!["steps"]![0]!["operations"]!.AsArray();
+        Assert.Equal("""{"line":{"axis":"column","index":2},"index":0}""", operations[0]!["clue"]!.ToJsonString());
+        Assert.Null(operations[1]!["clue"]);
+        var read = Interchange.ParseTrace(json).Steps[0].Operations.OfType<CellOperation>().Select(o => o.Clue);
+        Assert.Equal([new ClueRef(LineRef.Column(2), 0), null], read);
+    }
+
+    [Theory]
+    [InlineData("row", 1, 0)] // row 2 does not pass through (2, 0)
+    [InlineData("column", 2, 1)] // column 3 has one clue
+    public void Replay_rejects_a_clue_that_is_not_on_the_cell_s_lines(string axis, int index, int clue)
+    {
+        var rule = new Scripted(board => board.SetAnswer(2, 0, CellState.Filled, Axis.Row, 0));
+        var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("bad", rule)], new EngineOptions { MaxSteps = 1 });
+        session.Run();
+        var node = System.Text.Json.Nodes.JsonNode.Parse(Interchange.SerializeTrace(session.ToTrace()))!;
+        node["steps"]![0]!["operations"]![0]!["clue"] = System.Text.Json.Nodes.JsonNode.Parse(
+            $$"""{"line":{"axis":"{{axis}}","index":{{index}}},"index":{{clue}}}""");
+        Assert.Throws<ReplayException>(() => Interchange.ParseTrace(node.ToJsonString()));
     }
 }
 
@@ -483,7 +588,7 @@ public sealed class TerminationTests
 
         var late = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("late", new Scripted(board =>
         {
-            board[0, 0] = CellState.Empty;
+            board.SetAnswer(0, 0, CellState.Empty);
             board.SetTag(1, 1, 0, "a");
             throw new InvalidOperationException("late-fixture");
         }))]);
@@ -525,11 +630,11 @@ public sealed class TerminationTests
         using var stop = new CancellationTokenSource();
         var plugin = new Scripted(board =>
         {
-            board[2, 1] = CellState.Filled;
+            board.SetAnswer(2, 1, CellState.Filled);
             stop.Cancel();
-            if (kind == "next-write") board[2, 2] = CellState.Filled;
+            if (kind == "next-write") board.SetAnswer(2, 2, CellState.Filled);
             else if (kind == "caught")
-                try { board[2, 2] = CellState.Filled; } catch (OperationCanceledException) { }
+                try { board.SetAnswer(2, 2, CellState.Filled); } catch (OperationCanceledException) { }
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         Assert.Equal(RunStatus.Cancelled, session.Run(stop.Token));
@@ -556,7 +661,7 @@ public sealed class TerminationTests
         var slow = new Scripted(board =>
         {
             clock.Advance(TimeSpan.FromSeconds(3));
-            board[0, 0] = CellState.Empty;
+            board.SetAnswer(0, 0, CellState.Empty);
         });
         var options = new EngineOptions { PerCallTimeLimit = TimeSpan.FromSeconds(2) };
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("slow", slow)], options, clock);
@@ -602,7 +707,7 @@ public sealed class IsolationTests
         var plugin = new Scripted(board => kept = board);
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         Assert.Equal(RunStatus.Stalled, session.Run());
-        Assert.Throws<InvalidOperationException>(() => kept![0, 0] = CellState.Filled);
+        Assert.Throws<InvalidOperationException>(() => kept!.SetAnswer(0, 0, CellState.Filled));
         Assert.Throws<InvalidOperationException>(() => kept!.SetTag(0, 0, 0, "a"));
         Assert.Equal(25, session.Board!.UnknownCount);
         Assert.False(session.Board.HasTags);

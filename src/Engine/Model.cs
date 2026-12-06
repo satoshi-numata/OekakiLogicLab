@@ -86,8 +86,11 @@ public sealed record EngineOptions
 /// <summary>一手の中の 1 つの操作。プラグインが盤面に書き込んだ順に記録する（効果のない書込みは含めない）。</summary>
 public abstract record Operation;
 
-/// <summary>未確定のマスを黒か白に確定した。</summary>
-public sealed record CellOperation(Cell Cell, CellState State) : Operation;
+/// <summary>ヒントの参照: 行・列 Line の Index 番目（0 始まり）のヒント。</summary>
+public readonly record struct ClueRef(LineRef Line, int Index);
+
+/// <summary>未確定のマスを黒か白に確定した。Clue はプラグインが示した、結論の元にしたヒント（なければ null）。</summary>
+public sealed record CellOperation(Cell Cell, CellState State, ClueRef? Clue = null) : Operation;
 
 /// <summary>マスのレイヤーにタグを書いた（Tag が null なら消した）。</summary>
 public sealed record TagOperation(Cell Cell, int Layer, string? Tag) : Operation;

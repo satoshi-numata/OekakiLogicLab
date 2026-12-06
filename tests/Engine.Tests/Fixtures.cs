@@ -42,7 +42,7 @@ internal sealed class FixedWrites(params CellAssignment[] writes) : IDeductionPl
 {
     public void Infer(IBoard board)
     {
-        foreach (var (cell, state) in writes) board[cell] = state;
+        foreach (var (cell, state) in writes) board.SetAnswer(cell, state);
     }
 }
 
@@ -87,7 +87,7 @@ internal sealed class AnswerKey(string[] answer) : IDeductionPlugin
         for (var x = 0; x < board.Width; x++)
         {
             if (board[x, y] != CellState.Unknown) continue;
-            board[x, y] = answer[y][x] == '#' ? CellState.Filled : CellState.Empty;
+            board.SetAnswer(x, y, answer[y][x] == '#' ? CellState.Filled : CellState.Empty);
             board.Explain("answer key fixture");
             return;
         }

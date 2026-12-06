@@ -85,6 +85,19 @@ public static class Replay
                 if (!board.Contains(change.Cell) || board[change.Cell] != CellState.Unknown)
                     throw new ReplayException($"手番 {step.Number} の {change.Cell} は未確定ではないため再生できません。");
             }
+            // A clue must be one of the clues of a line through the cell.
+            foreach (var operation in step.Operations.OfType<CellOperation>())
+            {
+                if (operation.Clue is not { } clue || !board.Contains(operation.Cell)) continue;
+                var through = clue.Line.Axis switch
+                {
+                    Axis.Row => clue.Line.Index == operation.Cell.Y,
+                    Axis.Column => clue.Line.Index == operation.Cell.X,
+                    _ => false,
+                };
+                if (!through || (uint)clue.Index >= (uint)board.GetLine(clue.Line).Clues.Count)
+                    throw new ReplayException($"手番 {step.Number} の {operation.Cell} が示すヒント（{clue.Line} の {clue.Index} 番）はこのマスの行・列にありません。");
+            }
             foreach (var known in step.AlreadyKnown)
             {
                 if (!board.Contains(known.Cell) || board[known.Cell] != known.State)

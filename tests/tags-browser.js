@@ -1,4 +1,4 @@
-// Inference tags in Chrome (plugin API v5): a Deduction writes cells and tags into the board it is given, each call is
+// Inference tags in Chrome (plugin API v6): a Deduction writes cells and tags into the board it is given, each call is
 // one step, tags stay on the board, the Solve page shows them by layer, a step can be played back one operation at a
 // time, a branch keeps the tags, and a plugin that toggles a tag stalls instead of looping. The fixtures write fixed
 // marks (bookkeeping, no reasoning). Run with `playwright-cli -s=<session> run-code --filename=tests/tags-browser.js`
@@ -31,7 +31,7 @@ async page => {
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
     // Marks the two ends of each row once: "L" on layer 0 at the left end, "R" on layer 1 at the right end. Row 3 also
-    // sets its first cell black (a fixed write for the 5 × 5 cross, whose middle row is all black).
+    // sets its first cell black, naming the row's first clue (a fixed write for the 5 × 5 cross, whose middle row is all black).
     await create('TagLine', 'line', `public sealed class TagLine : LineDeductionPlugin
 {
     public override void InferLine(ILine line)
@@ -39,7 +39,7 @@ async page => {
         if (line.Axis != Axis.Row || line.GetTag(0, 0) != null) return;
         line.SetTag(0, 0, "L");
         line.SetTag(line.Length - 1, 1, "R");
-        if (line.Index == 2) line[0] = CellState.Filled;
+        if (line.Index == 2) line.SetAnswer(0, CellState.Filled, 0);
         line.Explain("mark row " + line.Index);
     }
 }`);
@@ -74,9 +74,10 @@ async page => {
     await waitStatus('STALLED');
     const trace = await lastTrace();
     check('each row that changed is one step: five tag steps, one of them also sets a cell; then it stalls',
-      trace.steps.length === 5 && trace.apiVersion === 5 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
+      trace.steps.length === 5 && trace.apiVersion === 6 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
         && trace.steps[2].operations.map(o => o.op).join() === 'tag,tag,cell,explain' && trace.steps[0].assignments.length === 0
-        && trace.steps[2].explanation === 'mark row 2', trace.steps.map(s => s.operations));
+        && trace.steps[2].explanation === 'mark row 2' && JSON.stringify(trace.steps[2].operations[2].clue) === '{"line":{"axis":"row","index":2},"index":0}'
+        && trace.steps[0].operations.every(o => o.clue === undefined), trace.steps.map(s => s.operations));
     const all = await tags();
     check('the board shows every layer by default (10 tags)', all.length === 10 && all.filter(t => t === 'L').length === 5, all);
     await layers.getByRole('button', { name: 'レイヤー 0（タグあり）' }).click();
@@ -94,22 +95,29 @@ async page => {
     await tab.locator('.steps li').nth(3).getByRole('button').click();
     const history = await tab.locator('.steps li').nth(3).innerText();
     const operations = tab.getByRole('list', { name: 'この一手の操作' });
+    const used = () => tab.locator('.clue span.used').allTextContents();
+    const stepClues = await used();
+    const usedRow = await tab.locator('.clue.row', { has: tab.locator('span.used') }).getAttribute('aria-label');
     check('the history describes a step by its cells and tags, and lists its operations',
       history.includes('黒 1 マス') && history.includes('タグ 2') && history.includes('3 行目')
         && await operations.getByRole('listitem').count() === 4, history);
+    check('the clue a cell was set from is named in the operation and marked in the clue area',
+      (await operations.getByRole('listitem').nth(2).innerText()).includes('3 行目の 1 つ目のヒントから')
+        && stepClues.join() === '5' && usedRow === '3 行目のヒント 5（元にしたヒント: 1 つ目）', { stepClues, usedRow });
     await operations.getByRole('button').first().click();
     const afterOne = { tags: (await tags()).length, current: await tab.locator('.cell.current').count(), filled: await tab.locator('.cell.filled').count(),
-      label: await tab.getByRole('grid').getAttribute('aria-label') };
+      label: await tab.getByRole('grid').getAttribute('aria-label'), clues: (await used()).length };
     await button('1 操作進む').click();
     await button('1 操作進む').click();
-    const afterThree = { tags: (await tags()).length, filled: await tab.locator('.cell.filled').count(), current: await tab.locator('.cell.current[data-x="0"][data-y="2"]').count() };
+    const afterThree = { tags: (await tags()).length, filled: await tab.locator('.cell.filled').count(), current: await tab.locator('.cell.current[data-x="0"][data-y="2"]').count(),
+      clues: (await used()).length };
     await button('1 操作戻る').click();
     await button('1 操作戻る').click();
     await button('1 操作戻る').click();
     const before = { tags: (await tags()).length, revision: await tab.locator('.revision').innerText() };
     check('a step plays back one operation at a time, forward and back',
-      afterOne.tags === 5 && afterOne.current === 1 && afterOne.filled === 0 && afterOne.label.includes('操作 1')
-        && afterThree.tags === 6 && afterThree.filled === 1 && afterThree.current === 1
+      afterOne.tags === 5 && afterOne.current === 1 && afterOne.filled === 0 && afterOne.label.includes('操作 1') && afterOne.clues === 0
+        && afterThree.tags === 6 && afterThree.filled === 1 && afterThree.current === 1 && afterThree.clues === 1
         && before.tags === 4 && before.revision.includes('操作 0'), { afterOne, afterThree, before });
 
     // ---- A branch keeps the tags ----------------------------------------------------------------

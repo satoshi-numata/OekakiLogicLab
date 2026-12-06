@@ -63,9 +63,10 @@ public sealed class ${className} : LineDeductionPlugin
         for (var i = 0; i < line.Length; i++)
         {
             // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
-            // line[i] = CellState.Empty;          // 白に確定（黒なら CellState.Filled）
-            // line.SetTag(i, 0, "1");             // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
-            // line.Explain("理由");                // 履歴に出る説明
+            // line.SetAnswer(i, CellState.Empty);     // 白に確定（黒なら CellState.Filled）
+            // line.SetAnswer(i, CellState.Filled, 0); // 1 つ目のヒント（line.Clues[0]）から黒に確定
+            // line.SetTag(i, 0, "1");                 // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
+            // line.Explain("理由");                   // 履歴に出る説明
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }
@@ -86,9 +87,10 @@ public sealed class ${className} : BoardDeductionPlugin
         foreach (var line in board.Lines)
         {
             // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
-            // line[0] = CellState.Empty;          // 白に確定（黒なら CellState.Filled）
-            // line.SetTag(0, 0, "1");             // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
-            // board.Explain("理由");               // 履歴に出る説明
+            // line.SetAnswer(0, CellState.Empty);     // 白に確定（黒なら CellState.Filled）
+            // line.SetAnswer(0, CellState.Filled, 0); // この行・列の 1 つ目のヒントから黒に確定
+            // line.SetTag(0, 0, "1");                 // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
+            // board.Explain("理由");                  // 履歴に出る説明
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }
