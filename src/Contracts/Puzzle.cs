@@ -98,7 +98,7 @@ public sealed class Puzzle
         var seen = new HashSet<Cell>();
         foreach (var (cell, state) in InitialCells)
         {
-            if (state is not (CellState.Filled or CellState.Empty))
+            if (state is not (CellState.Black or CellState.White))
                 found.Add(new("initial.state", $"初期マス {cell} の状態 {state} は使えません。黒か白を指定してください。") { Cell = cell });
             if ((uint)cell.X >= (uint)Math.Max(Width, 0) || (uint)cell.Y >= (uint)Math.Max(Height, 0))
                 found.Add(new("initial.bounds", $"初期マス {cell} は盤面の外です。") { Cell = cell });

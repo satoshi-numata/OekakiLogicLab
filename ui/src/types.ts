@@ -1,15 +1,12 @@
 // Shapes shared by the page, IndexedDB and the .NET Workers. Wire formats follow Interchange (schemaVersion 1).
 
-export type CellState = 'unknown' | 'filled' | 'empty';
-export type Known = 'filled' | 'empty';
+export type CellState = 'unknown' | 'black' | 'white';
+export type Known = 'black' | 'white';
 export type Axis = 'row' | 'column';
 
 export interface Cell { x: number; y: number }
 export interface LineRef { axis: Axis; index: number }
 export interface Assignment extends Cell { state: Known }
-
-/** Evidence as recorded by engine 0.2 (plugin API v4 and earlier), when a Deduction returned it. */
-export interface Evidence { cells: Cell[]; lines: LineRef[]; explanation: string }
 
 /** Inference-tag layers per cell (Board.LayerCount). */
 export const LAYER_COUNT = 8;
@@ -32,17 +29,15 @@ export interface StepEvent {
   afterRevision: number;
   pluginId: string;
   pluginVersion: string;
-  /** The writes in order (engine 0.3+). Older records have only assignments and evidence: see operationsOf. */
-  operations?: Operation[];
-  /** The line a line-unit plugin was called on (engine 0.3+). */
-  line?: LineRef | null;
+  /** The writes in order. */
+  operations: Operation[];
+  /** The line a line-unit plugin was called on (null for a board-unit plugin). */
+  line: LineRef | null;
   /** Cells this step set (derived from the operations). */
   assignments: Assignment[];
   alreadyKnown: Assignment[];
-  /** The Explain texts joined by newlines (engine 0.3+). */
-  explanation?: string;
-  /** Engine 0.2 only. */
-  evidence?: Evidence;
+  /** The Explain texts joined by newlines (derived from the operations). */
+  explanation: string;
 }
 
 export type RunStatus =
@@ -56,8 +51,6 @@ export interface Termination {
   code: string;
   message: string;
   pluginId: string | null;
-  /** Engine 0.2 only: which listed deduction was invalid. */
-  deductionIndex?: number | null;
   exceptionType: string | null;
   cell: Cell | null;
   lines: LineRef[];
@@ -117,12 +110,10 @@ export interface PluginStatistics {
   pluginId: string;
   calls: number;
   acceptedSteps: number;
-  /** Engine 0.2 only. */
-  examinedDeductions?: number;
   newCells: number;
-  newFilled: number;
-  /** Tag writes (including clears) in accepted steps (engine 0.3+). */
-  tagWrites?: number;
+  newBlack: number;
+  /** Tag writes (including clears) in accepted steps. */
+  tagWrites: number;
   elapsedMs: number;
 }
 
@@ -217,7 +208,7 @@ export const defaultSettings: Settings = {
   folders: [],
 };
 
-export const PLUGIN_API_VERSION = 6;
+export const PLUGIN_API_VERSION = 7;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';
@@ -268,7 +259,7 @@ export interface ExperimentDefinition {
 
 export type VerificationStatus = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';
 
-export interface PluginContribution { pluginId: string; steps: number; cells: number; filled: number }
+export interface PluginContribution { pluginId: string; steps: number; cells: number; black: number }
 
 export interface ExperimentRun {
   conditionId: string;

@@ -276,16 +276,16 @@ public static class Interchange
 
     private static string StateName(CellState state) => state switch
     {
-        CellState.Filled => "filled",
-        CellState.Empty => "empty",
+        CellState.Black => "black",
+        CellState.White => "white",
         CellState.Unknown => "unknown",
         _ => throw new ArgumentOutOfRangeException(nameof(state), state, null),
     };
 
     private static CellState ParseState(string? name) => name switch
     {
-        "filled" => CellState.Filled,
-        "empty" => CellState.Empty,
+        "black" => CellState.Black,
+        "white" => CellState.White,
         "unknown" => CellState.Unknown,
         _ => throw Error($"未知の state: {name}"),
     };
@@ -380,8 +380,8 @@ public static class Interchange
     }
 
     /// <summary>
-    /// A step: its operations in order, plus derived fields for readers (assignments, explanation) that
-    /// <see cref="ReadStep"/> ignores when operations are present.
+    /// A step: its operations in order, plus derived fields for other readers (assignments, explanation) that
+    /// <see cref="ReadStep"/> ignores: it reads the operations.
     /// </summary>
     private static void WriteStep(Utf8JsonWriter writer, Step step)
     {
@@ -550,13 +550,7 @@ public static class Interchange
             throw Error($"手番 {number} のリビジョンが手番と一致しません。");
         var known = element.TryGetProperty("alreadyKnown", out var k) ? ReadAssignments(k, "alreadyKnown") : [];
         var line = element.TryGetProperty("line", out var l) && l.ValueKind != JsonValueKind.Null ? ReadLine(l) : (LineRef?)null;
-        if (element.TryGetProperty("operations", out var operations))
-            return new Step(number, plugin, Array(operations, "operations").Select(ReadOperation).ToArray(), known) { Line = line };
-        // A step recorded before operations (engine 0.2): its assignments, then its explanation.
-        List<Operation> legacy = [.. ReadAssignments(Property(element, "assignments"), "assignments").Select(a => new CellOperation(a.Cell, a.State))];
-        if (element.TryGetProperty("evidence", out var evidence) && OptionalString(evidence, "explanation") is { Length: > 0 } explanation)
-            legacy.Add(new ExplainOperation(explanation));
-        return new Step(number, plugin, legacy, known);
+        return new Step(number, plugin, Array(Property(element, "operations"), "operations").Select(ReadOperation).ToArray(), known) { Line = line };
     }
 
     private static Operation ReadOperation(JsonElement element) => RequiredString(element, "op") switch

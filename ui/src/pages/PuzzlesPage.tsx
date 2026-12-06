@@ -255,10 +255,10 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
                 rows={board} cellSize={settings.cellSize} label={mode === 'picture' ? '下絵' : '初期マス'}
                 highlights={{ problemCells: issueCells, problemLines: issueLines }}
                 paint={mode === 'picture' ? {
-                  next: (current, secondary) => (secondary || current === 'filled' ? 'unknown' : 'filled'),
+                  next: (current, secondary) => (secondary || current === 'black' ? 'unknown' : 'black'),
                   apply: (cell, s) => setPicture(p => setCell(p, cell, s)),
                 } : {
-                  next: (current, secondary) => secondary ? (current === 'empty' ? 'unknown' : 'empty') : current === 'unknown' ? 'filled' : current === 'filled' ? 'empty' : 'unknown',
+                  next: (current, secondary) => secondary ? (current === 'white' ? 'unknown' : 'white') : current === 'unknown' ? 'black' : current === 'black' ? 'white' : 'unknown',
                   apply: (cell, s) => {
                     setDraft(d => {
                       if (!d) return d;

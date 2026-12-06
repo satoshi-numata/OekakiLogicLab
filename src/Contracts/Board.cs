@@ -40,7 +40,7 @@ public interface IReadOnlyLine : IReadOnlyList<CellState>
 public interface ILine : IReadOnlyLine
 {
     /// <summary>
-    /// position 番目のマスを state（<see cref="CellState.Filled"/> か <see cref="CellState.Empty"/>）に確定する。未確定のマスを確定するか、
+    /// position 番目のマスを state（<see cref="CellState.Black"/> か <see cref="CellState.White"/>）に確定する。未確定のマスを確定するか、
     /// 既に同じ値のマスに同じ値を書くことだけができる。clueIndex には、この結論の元にしたこの行・列のヒントの番号
     /// （<see cref="IReadOnlyLine.Clues"/> の 0 始まりの添字）を書く。既定の -1 は対応するヒントがないことを表す。
     /// </summary>
@@ -308,8 +308,8 @@ public sealed class Board : IReadOnlyBoard
             for (var x = 0; x < text.Length; x++)
                 cells[y * puzzle.Width + x] = text[x] switch
                 {
-                    '#' => CellState.Filled,
-                    'x' => CellState.Empty,
+                    '#' => CellState.Black,
+                    'x' => CellState.White,
                     '.' => CellState.Unknown,
                     var c => throw new FormatException($"({x}, {y}) の文字 '{c}' は使えません。# x . のいずれかです。"),
                 };
@@ -424,7 +424,7 @@ public sealed class Board : IReadOnlyBoard
         var next = (CellState[])cells.Clone();
         foreach (var (cell, state) in assignments)
         {
-            if (state is not (CellState.Filled or CellState.Empty))
+            if (state is not (CellState.Black or CellState.White))
                 throw new ArgumentException($"{cell} を {state} にはできません。黒か白だけを指定できます。", nameof(assignments));
             if (!Contains(cell))
                 throw new ArgumentOutOfRangeException(nameof(assignments), cell, $"{cell} は盤面の外です。");
@@ -465,8 +465,8 @@ public sealed class Board : IReadOnlyBoard
 
     private static char Symbol(CellState state) => state switch
     {
-        CellState.Filled => '#',
-        CellState.Empty => 'x',
+        CellState.Black => '#',
+        CellState.White => 'x',
         _ => '.',
     };
 

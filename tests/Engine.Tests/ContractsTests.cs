@@ -16,9 +16,9 @@ public sealed class CoordinateTests
         foreach (var line in board.Lines)
             for (var i = 0; i < line.Length; i++)
                 Assert.Equal(board[line.ToCell(i)], line[i]);
-        Assert.Equal(CellState.Empty, board.GetRow(0)[1]);
-        Assert.Equal(CellState.Empty, board.GetColumn(1)[0]);
-        Assert.Equal(CellState.Filled, board.GetColumn(4)[4]);
+        Assert.Equal(CellState.White, board.GetRow(0)[1]);
+        Assert.Equal(CellState.White, board.GetColumn(1)[0]);
+        Assert.Equal(CellState.Black, board.GetColumn(4)[4]);
     }
 
     [Fact]
@@ -41,7 +41,7 @@ public sealed class CoordinateTests
     {
         var board = Board.Parse(Puzzles.Cross5(), "#x#..\n.....\n.....\n.....\n.....");
         var row = board.GetRow(0);
-        Assert.Equal(2, row.Count(s => s == CellState.Filled));
+        Assert.Equal(2, row.Count(s => s == CellState.Black));
         Assert.Equal(new Cell(3, 0), row.ToCell(3));
         Assert.Equal(new Cell(0, 3), board.GetColumn(0).ToCell(3));
     }
@@ -63,7 +63,7 @@ public sealed class CoordinateTests
         Assert.False(cleared.HasTags);
         Assert.True(cleared.HasSameTags(board));
         // Setting cells keeps the tags.
-        Assert.Equal("1", tagged.With(new CellAssignment(0, 0, CellState.Empty)).GetTag(1, 2, 0));
+        Assert.Equal("1", tagged.With(new CellAssignment(0, 0, CellState.White)).GetTag(1, 2, 0));
         Assert.Throws<ArgumentOutOfRangeException>(() => board.GetTag(0, 0, Board.LayerCount));
         Assert.Throws<ArgumentOutOfRangeException>(() => board.WithTags([new(new Cell(0, 0), -1, "a")]));
         Assert.Throws<ArgumentOutOfRangeException>(() => board.WithTags([new(new Cell(5, 0), 0, "a")]));
@@ -91,7 +91,7 @@ public sealed class BoardTests
     public void Create_applies_only_the_initial_cells()
     {
         var puzzle = new Puzzle(5, 5, Puzzles.Cross5().RowClues, Puzzles.Cross5().ColumnClues,
-            [new CellAssignment(2, 2, CellState.Filled), new CellAssignment(0, 0, CellState.Empty)]);
+            [new CellAssignment(2, 2, CellState.Black), new CellAssignment(0, 0, CellState.White)]);
         var board = Board.Create(puzzle);
         Assert.Equal("x....\n.....\n..#..\n.....\n.....", board.ToString());
         Assert.Equal(23, board.UnknownCount);
@@ -102,7 +102,7 @@ public sealed class BoardTests
     public void With_returns_a_new_board_and_leaves_the_original_unchanged()
     {
         var before = Board.Create(Puzzles.Cross5());
-        var after = before.With([new CellAssignment(1, 0, CellState.Empty), new CellAssignment(2, 0, CellState.Filled)]);
+        var after = before.With([new CellAssignment(1, 0, CellState.White), new CellAssignment(2, 0, CellState.Black)]);
         Assert.Equal(".....", before.ToRows()[0]);
         Assert.Equal(".x#..", after.ToRows()[0]);
         Assert.Same(before.Puzzle, after.Puzzle);
@@ -113,14 +113,14 @@ public sealed class BoardTests
     [Fact]
     public void With_rejects_non_monotone_changes_without_partial_application()
     {
-        var board = Board.Create(Puzzles.Cross5()).With(new CellAssignment(0, 0, CellState.Filled));
+        var board = Board.Create(Puzzles.Cross5()).With(new CellAssignment(0, 0, CellState.Black));
         Assert.Throws<InvalidOperationException>(() =>
-            board.With([new CellAssignment(1, 1, CellState.Filled), new CellAssignment(0, 0, CellState.Empty)]));
+            board.With([new CellAssignment(1, 1, CellState.Black), new CellAssignment(0, 0, CellState.White)]));
         Assert.Throws<ArgumentException>(() => board.With(new CellAssignment(1, 1, CellState.Unknown)));
-        Assert.Throws<ArgumentOutOfRangeException>(() => board.With(new CellAssignment(5, 0, CellState.Empty)));
+        Assert.Throws<ArgumentOutOfRangeException>(() => board.With(new CellAssignment(5, 0, CellState.White)));
         Assert.Equal("#....", board.ToRows()[0]);
         Assert.Equal(".....", board.ToRows()[1]);
-        Assert.Equal(CellState.Filled, board.With(new CellAssignment(0, 0, CellState.Filled))[0, 0]);
+        Assert.Equal(CellState.Black, board.With(new CellAssignment(0, 0, CellState.Black))[0, 0]);
     }
 
     [Fact]
@@ -140,7 +140,7 @@ public sealed class BoardTests
     {
         var row = new List<int> { 1 };
         var rows = new List<IEnumerable<int>> { row };
-        var initial = new List<CellAssignment> { new(0, 0, CellState.Filled) };
+        var initial = new List<CellAssignment> { new(0, 0, CellState.Black) };
         var puzzle = new Puzzle(1, 1, rows, [[1]], initial);
         row.Add(9);
         rows.Add([3]);
@@ -164,9 +164,9 @@ public sealed class PuzzleValidationTests
         { "clue.value", new Puzzle(2, 1, [[-1]], [[], []]) },
         { "clue.length", new Puzzle(3, 1, [[2, 1]], [[1], [1], [1]]) },
         { "clues.total", new Puzzle(2, 2, [[1], [1]], [[1], []]) },
-        { "initial.bounds", new Puzzle(1, 1, [[1]], [[1]], [new CellAssignment(1, 0, CellState.Filled)]) },
+        { "initial.bounds", new Puzzle(1, 1, [[1]], [[1]], [new CellAssignment(1, 0, CellState.Black)]) },
         { "initial.state", new Puzzle(1, 1, [[1]], [[1]], [new CellAssignment(0, 0, CellState.Unknown)]) },
-        { "initial.duplicate", new Puzzle(1, 1, [[1]], [[1]], [new CellAssignment(0, 0, CellState.Filled), new CellAssignment(0, 0, CellState.Filled)]) },
+        { "initial.duplicate", new Puzzle(1, 1, [[1]], [[1]], [new CellAssignment(0, 0, CellState.Black), new CellAssignment(0, 0, CellState.Black)]) },
     };
 
     [Theory]

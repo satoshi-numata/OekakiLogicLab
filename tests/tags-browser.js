@@ -1,4 +1,4 @@
-// Inference tags in Chrome (plugin API v6): a Deduction writes cells and tags into the board it is given, each call is
+// Inference tags in Chrome (plugin API v7): a Deduction writes cells and tags into the board it is given, each call is
 // one step, tags stay on the board, the Solve page shows them by layer, a step can be played back one operation at a
 // time, a branch keeps the tags, and a plugin that toggles a tag stalls instead of looping. The fixtures write fixed
 // marks (bookkeeping, no reasoning). Run with `playwright-cli -s=<session> run-code --filename=tests/tags-browser.js`
@@ -39,7 +39,7 @@ async page => {
         if (line.Axis != Axis.Row || line.GetTag(0, 0) != null) return;
         line.SetTag(0, 0, "L");
         line.SetTag(line.Length - 1, 1, "R");
-        if (line.Index == 2) line.SetAnswer(0, CellState.Filled, 0);
+        if (line.Index == 2) line.SetAnswer(0, CellState.Black, 0);
         line.Explain("mark row " + line.Index);
     }
 }`);
@@ -74,7 +74,7 @@ async page => {
     await waitStatus('STALLED');
     const trace = await lastTrace();
     check('each row that changed is one step: five tag steps, one of them also sets a cell; then it stalls',
-      trace.steps.length === 5 && trace.apiVersion === 6 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
+      trace.steps.length === 5 && trace.apiVersion === 7 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
         && trace.steps[2].operations.map(o => o.op).join() === 'tag,tag,cell,explain' && trace.steps[0].assignments.length === 0
         && trace.steps[2].explanation === 'mark row 2' && JSON.stringify(trace.steps[2].operations[2].clue) === '{"line":{"axis":"row","index":2},"index":0}'
         && trace.steps[0].operations.every(o => o.clue === undefined), trace.steps.map(s => s.operations));
@@ -105,11 +105,11 @@ async page => {
       (await operations.getByRole('listitem').nth(2).innerText()).includes('3 行目の 1 つ目のヒントから')
         && stepClues.join() === '5' && usedRow === '3 行目のヒント 5（元にしたヒント: 1 つ目）', { stepClues, usedRow });
     await operations.getByRole('button').first().click();
-    const afterOne = { tags: (await tags()).length, current: await tab.locator('.cell.current').count(), filled: await tab.locator('.cell.filled').count(),
+    const afterOne = { tags: (await tags()).length, current: await tab.locator('.cell.current').count(), filled: await tab.locator('.cell.black').count(),
       label: await tab.getByRole('grid').getAttribute('aria-label'), clues: (await used()).length };
     await button('1 操作進む').click();
     await button('1 操作進む').click();
-    const afterThree = { tags: (await tags()).length, filled: await tab.locator('.cell.filled').count(), current: await tab.locator('.cell.current[data-x="0"][data-y="2"]').count(),
+    const afterThree = { tags: (await tags()).length, filled: await tab.locator('.cell.black').count(), current: await tab.locator('.cell.current[data-x="0"][data-y="2"]').count(),
       clues: (await used()).length };
     await button('1 操作戻る').click();
     await button('1 操作戻る').click();

@@ -27,7 +27,7 @@ async page => {
     for (const [id, x] of [['First', 0], ['Second', 1]]) {
       await create(id, 'board', `public sealed class ${id} : BoardDeductionPlugin {
         public override void Infer(IBoard board) {
-          board.SetAnswer(${x}, ${x}, CellState.Filled);
+          board.SetAnswer(${x}, ${x}, CellState.Black);
         }
       }`);
     }
@@ -37,7 +37,7 @@ async page => {
     }`);
     await create('Judge', 'completion', `public sealed class Judge : CompletionPlugin {
       public override CompletionStatus Check(IReadOnlyBoard board)
-        => board[1,1] == CellState.Filled ? CompletionStatus.Contradiction : CompletionStatus.Incomplete;
+        => board[1,1] == CellState.Black ? CompletionStatus.Contradiction : CompletionStatus.Incomplete;
     }`);
     await go('solve');
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');

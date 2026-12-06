@@ -3,7 +3,7 @@
 // Type-only imports keep this module loadable by Node's type stripping.
 import type { Assignment, CellState, LineRef, Operation, RunStatus, StepEvent, TagEntry, Termination, Trace } from './types';
 
-export const symbolOf = (state: CellState) => (state === 'filled' ? '#' : state === 'empty' ? 'x' : '.');
+export const symbolOf = (state: CellState) => (state === 'black' ? '#' : state === 'white' ? 'x' : '.');
 
 export function emptyRows(width: number, height: number): string[] {
   return Array.from({ length: height }, () => '.'.repeat(width));
@@ -40,18 +40,14 @@ export function hostTermination(status: RunStatus, code: string, message: string
 
 // ---- Steps as operations, and tags ----------------------------------------------------------
 
-/** A step's writes in order. A step recorded by engine 0.2 becomes its assignments, then its explanation. */
-export function operationsOf(step: StepEvent): Operation[] {
-  if (step.operations) return step.operations;
-  const cells: Operation[] = step.assignments.map(a => ({ op: 'cell', x: a.x, y: a.y, state: a.state }));
-  return step.evidence?.explanation ? [...cells, { op: 'explain', text: step.evidence.explanation }] : cells;
-}
+/** A step's writes in order. */
+export const operationsOf = (step: StepEvent): Operation[] => step.operations;
 
-/** A step's explanation (its Explain texts, or the evidence of an engine 0.2 step). */
-export const explanationOf = (step: StepEvent) => step.explanation ?? step.evidence?.explanation ?? '';
+/** A step's explanation (its Explain texts joined by newlines). */
+export const explanationOf = (step: StepEvent) => step.explanation;
 
-/** The lines to highlight for a step: the line a line-unit plugin was called on, or an engine 0.2 step's evidence lines. */
-export const linesOf = (step: StepEvent): LineRef[] => (step.line ? [step.line] : step.evidence?.lines ?? []);
+/** The lines to highlight for a step: the line a line-unit plugin was called on. */
+export const linesOf = (step: StepEvent): LineRef[] => (step.line ? [step.line] : []);
 
 /** Tags by cell and layer: key "x,y,layer". */
 export type TagMap = Map<string, string>;

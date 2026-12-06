@@ -8,7 +8,7 @@ import { build } from 'esbuild';
 import { finalRowsOf, summarizeTrace } from '../ui/src/experiment/analysis.ts';
 import { boardAt, countKnown, hostTermination, isTerminal } from '../ui/src/trace.ts';
 import {
-  assemblyName, buildsFromVersions, codeId, importWrites, planBackupImport, refOf, upgradePlugin, upgradeSettings,
+  assemblyName, buildsFromVersions, codeId, importWrites, planBackupImport, refOf, upgradeCellStates, upgradePlugin, upgradeSettings,
 } from '../ui/src/builds.ts';
 import { allFolders, classNameError, declaredClass, folderNameError, renameInSettings, simpleName, upgradeIds } from '../ui/src/files.ts';
 
@@ -18,16 +18,16 @@ const trace = (steps, initialBoard = ['..', '..']) => ({
   schemaVersion: 1, strategy: 'priority-restart-v1', engineVersion: '0.2.0', apiVersion: 2,
   puzzle: { width: 2, height: 2, rowClues: [[1], [1]], columnClues: [[1], [1]], initialCells: [] },
   plugins: [{ pluginId: 'p', version: '1', artifactHash: 'sha256:p' }],
-  limits: { maxSteps: null, maxDeductionsPerCall: 100000, perCallMs: null, runMs: null },
+  limits: { maxSteps: null, perCallMs: null, runMs: null },
   initialBoard, status: 'STALLED', termination: null,
   steps: steps.map((assignments, i) => ({
     stepIndex: i + 1, beforeRevision: i, afterRevision: i + 1, pluginId: 'p', pluginVersion: '1',
-    assignments, alreadyKnown: [], evidence: { cells: [], lines: [], explanation: 'fixture' },
+    line: null, operations: assignments.map(a => ({ op: 'cell', ...a })), assignments, alreadyKnown: [], explanation: 'fixture',
   })),
 });
 
 test('the board view and the experiment statistics replay a trace the same way', () => {
-  const t = trace([[{ x: 0, y: 0, state: 'filled' }, { x: 1, y: 0, state: 'empty' }], [{ x: 1, y: 1, state: 'filled' }]], ['..', 'x.']);
+  const t = trace([[{ x: 0, y: 0, state: 'black' }, { x: 1, y: 0, state: 'white' }], [{ x: 1, y: 1, state: 'black' }]], ['..', 'x.']);
   assert.deepEqual(finalRowsOf(t), boardAt(t, t.steps.length));
   assert.deepEqual(finalRowsOf(t), ['#x', 'x#']);
   assert.equal(summarizeTrace(t).known, countKnown(['#x', 'x#']));
@@ -72,7 +72,7 @@ test('numbered versions become one build per plugin: the latest', () => {
 });
 
 const backup = (extra = {}) => ({
-  format: 'oekaki-logic-lab-backup', schemaVersion: 3, exportedAt: 't',
+  format: 'oekaki-logic-lab-backup', schemaVersion: 4, exportedAt: 't',
   puzzles: [], plugins: [], runs: [], settings: null, ...extra,
 });
 
@@ -91,7 +91,7 @@ test('a backup with numbered versions (schemaVersion 1) is read with each plugin
   const old = { ...backup({ plugins: [{ id: 'human.p', draft: 'd', latestVersion: 2 }], settings: { lineup: [{ pluginId: 'human.p', version: '2', enabled: true }], completion: null, strategy: null } }),
     schemaVersion: 1, pluginVersions: [version('human.p', 1), version('human.p', 2, 'class Two {}')] };
   const plan = await planBackupImport(JSON.stringify(old), lookupFrom({}));
-  assert.equal(plan.backup.schemaVersion, 3);
+  assert.equal(plan.backup.schemaVersion, 4);
   assert.equal(plan.backup.plugins[0].build.source, 'class Two {}');
   assert.equal('pluginVersions' in plan.backup, false);
   // The dotted ID becomes the compiled class (A) in the folder "human"; the settings follow.
@@ -155,8 +155,23 @@ test('a running experiment is imported as paused', async () => {
   const experiment = { id: 'e', state: 'running', runs: [], definition: { conditions: [] } };
   const plan = await planBackupImport(JSON.stringify(backup({ experiments: [experiment] })), lookupFrom({}));
   assert.equal(importWrites(plan, false).find(w => w.store === 'experiments').value.state, 'paused');
-  const old = await planBackupImport(JSON.stringify(backup()), lookupFrom({})); // older backups have no experiments
+  const old = await planBackupImport(JSON.stringify({ ...backup(), experiments: undefined }), lookupFrom({})); // older backups have no experiments
   assert.equal(old.counts.experiments, 0);
+});
+
+test('a backup from before black and white (schemaVersion 3) keeps its puzzles, renamed, and leaves out runs and experiments', async () => {
+  const puzzle = { id: 'p', width: 2, height: 1, rowClues: [[1]], columnClues: [[1], []],
+    initialCells: [{ x: 0, y: 0, state: 'filled' }, { x: 1, y: 0, state: 'empty' }] };
+  const old = { ...backup({ puzzles: [puzzle], runs: [{ id: 'r', trace: { steps: [] } }], experiments: [{ id: 'e', state: 'done', runs: [], definition: { conditions: [] } }] }), schemaVersion: 3 };
+  const plan = await planBackupImport(JSON.stringify(old), lookupFrom({}));
+  assert.deepEqual(plan.backup.puzzles[0].initialCells.map(c => c.state), ['black', 'white']);
+  assert.deepEqual(plan.counts, { puzzles: 1, plugins: 0, runs: 0, experiments: 0 });
+  assert.deepEqual(plan.dropped, { runs: 1, experiments: 1 });
+  assert.deepEqual(importWrites(plan, false).map(w => w.store), ['puzzles']);
+  // A current backup is taken as it is.
+  const current = await planBackupImport(JSON.stringify(backup({ runs: [{ id: 'r', trace: { steps: [] } }] })), lookupFrom({}));
+  assert.deepEqual([current.counts.runs, current.dropped.runs], [1, 0]);
+  assert.deepEqual(upgradeCellStates({ initialCells: [{ x: 0, y: 0, state: 'black' }] }).initialCells[0].state, 'black');
 });
 
 // ---- Run controller (bundled) ---------------------------------------------------------------------

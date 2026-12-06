@@ -88,7 +88,7 @@ export function ValidationPanel(props: Target) {
       <p className="meta">{report.oracleVersion} · 探索 {report.nodes} 回 · 上限 {report.limits.timeMs} ms / {report.limits.maxNodes} 回
         {report.reason && ' · ' + (reasonLabel[report.reason] ?? report.reason)}</p>
       {report.cells.length > 0 && <ul>{report.cells.map((c, i) => <li key={i}>
-        {cellLabel(c)}を{c.state === 'filled' ? '黒' : '白'}　{verdictLabel[c.status]}（{c.status}）
+        {cellLabel(c)}を{c.state === 'black' ? '黒' : '白'}　{verdictLabel[c.status]}（{c.status}）
         {c.witness !== null && <button onClick={() => setOpenWitness(openWitness === c.witness ? null : c.witness)}>
           {openWitness === c.witness ? '反例を閉じる' : '反例を見る'}</button>}
       </li>)}</ul>}

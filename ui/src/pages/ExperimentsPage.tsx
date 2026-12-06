@@ -303,7 +303,7 @@ function PluginTable({ summary, pluginOrder }: { summary: ExperimentSummary; plu
   const totals = pluginOrder.map(id => {
     const list = summary.conditions.flatMap(s => s.contributions.filter(c => c.pluginId === id));
     const sum = (f: (c: typeof list[number]) => number) => list.reduce((a, c) => a + f(c), 0);
-    return { id, steps: sum(c => c.steps), cells: sum(c => c.cells), filled: sum(c => c.filled), calls: sum(c => c.calls), elapsed: sum(c => c.elapsedMs) };
+    return { id, steps: sum(c => c.steps), cells: sum(c => c.cells), black: sum(c => c.black), calls: sum(c => c.calls), elapsed: sum(c => c.elapsedMs) };
   });
   return (
     <table className="stats">
@@ -311,7 +311,7 @@ function PluginTable({ summary, pluginOrder }: { summary: ExperimentSummary; plu
       <thead><tr><th>プラグイン</th><th>呼出し</th><th>採用</th><th>採用率</th><th>新マス</th><th>黒</th><th>白</th><th>マス/手</th><th>時間</th></tr></thead>
       <tbody>{totals.map(t => (
         <tr key={t.id}><td><span className="key" style={{ background: pluginColor(pluginOrder.indexOf(t.id)) }} />{t.id}</td>
-          <td>{t.calls}</td><td>{t.steps}</td><td>{t.calls ? pct(t.steps / t.calls, 1) : '—'}</td><td>{t.cells}</td><td>{t.filled}</td><td>{t.cells - t.filled}</td>
+          <td>{t.calls}</td><td>{t.steps}</td><td>{t.calls ? pct(t.steps / t.calls, 1) : '—'}</td><td>{t.cells}</td><td>{t.black}</td><td>{t.cells - t.black}</td>
           <td>{t.steps ? (t.cells / t.steps).toFixed(1) : '—'}</td><td>{t.elapsed.toFixed(0)} ms</td></tr>
       ))}</tbody>
     </table>

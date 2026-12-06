@@ -87,7 +87,7 @@ internal sealed class AnswerKey(string[] answer) : IDeductionPlugin
         for (var x = 0; x < board.Width; x++)
         {
             if (board[x, y] != CellState.Unknown) continue;
-            board.SetAnswer(x, y, answer[y][x] == '#' ? CellState.Filled : CellState.Empty);
+            board.SetAnswer(x, y, answer[y][x] == '#' ? CellState.Black : CellState.White);
             board.Explain("answer key fixture");
             return;
         }
@@ -109,12 +109,12 @@ internal sealed class ManualTime : TimeProvider
 internal static class Make
 {
     public static CellAssignment[] Fill(params (int X, int Y)[] cells) =>
-        [.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.Filled))];
+        [.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.Black))];
 
     public static CellAssignment[] Blank(params (int X, int Y)[] cells) =>
-        [.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.Empty))];
+        [.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.White))];
 
     /// <summary>Cross5 with its center already black.</summary>
     public static Puzzle CrossWithCenter() =>
-        new(5, 5, Puzzles.Cross5().RowClues, Puzzles.Cross5().ColumnClues, [new CellAssignment(2, 2, CellState.Filled)]);
+        new(5, 5, Puzzles.Cross5().RowClues, Puzzles.Cross5().ColumnClues, [new CellAssignment(2, 2, CellState.Black)]);
 }

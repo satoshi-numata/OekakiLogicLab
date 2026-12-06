@@ -3,7 +3,6 @@ import { cellKey, cellLabel, describeOperation, describeStep, explanationOf, lin
 import type { TagMap } from '../trace';
 import { LAYER_COUNT, type Operation, type PluginStatistics, type StepEvent, type Termination, type Trace } from '../types';
 import type { Highlights } from './BoardView';
-import { keySet } from './BoardView';
 
 /** Which tags the board shows: one layer, every layer, or none. */
 export type TagView = number | 'all' | 'none';
@@ -28,7 +27,6 @@ export function stepHighlights(trace: Trace | null, revision: number, operation?
     changed: step ? new Set(ops.filter(o => o.op === 'cell').map(o => cellKey(o as Operation & { op: 'cell' }))) : undefined,
     tagChanged: step ? new Set(ops.filter(o => o.op === 'tag').map(o => cellKey(o as Operation & { op: 'tag' }))) : undefined,
     current: current ? opCell(current) ?? undefined : undefined,
-    evidence: step?.evidence ? keySet(step.evidence.cells) : undefined,
     lines: step ? linesOf(step) : undefined,
     problemCells: termination?.cell ? new Set([cellKey(termination.cell)]) : undefined,
     problemLines: termination ? [...termination.lines, ...termination.puzzleIssues.flatMap(i => (i.line ? [i.line] : []))] : undefined,
@@ -149,12 +147,11 @@ export function StepDetail({ step, title = '選択中の一手', operation, onSe
       <p className="explanation">{explanationOf(step) || '（説明なし）'}</p>
       <dl>
         <dt>確定</dt>
-        <dd>{step.assignments.map(a => `${cellLabel(a)}=${a.state === 'filled' ? '黒' : '白'}`).join('、') || 'なし'}</dd>
+        <dd>{step.assignments.map(a => `${cellLabel(a)}=${a.state === 'black' ? '黒' : '白'}`).join('、') || 'なし'}</dd>
         <dt>タグ</dt>
         <dd>{tags.length ? `${tags.length} 件の書込み` : 'なし'}</dd>
         {step.alreadyKnown.length > 0 && <><dt>既知（進捗に数えない）</dt><dd>{step.alreadyKnown.length} マス</dd></>}
-        {lines.length > 0 && <><dt>{step.line ? '呼ばれた行・列' : '根拠の行・列'}</dt><dd>{lines.map(lineLabel).join('、')}</dd></>}
-        {step.evidence && step.evidence.cells.length > 0 && <><dt>根拠のマス</dt><dd>{step.evidence.cells.map(cellLabel).join('、')}</dd></>}
+        {lines.length > 0 && <><dt>呼ばれた行・列</dt><dd>{lines.map(lineLabel).join('、')}</dd></>}
       </dl>
       <h4>操作（{ops.length}）</h4>
       <ol className="operations" aria-label="この一手の操作">
@@ -180,7 +177,7 @@ export function TerminationView({ termination }: { termination: Termination }) {
       <p>{termination.message}</p>
       <dl>
         <dt>コード</dt><dd><code>{termination.code}</code></dd>
-        {termination.pluginId && <><dt>プラグイン</dt><dd>{termination.pluginId}{termination.deductionIndex != null ? `（${termination.deductionIndex + 1} 件目の推論）` : ''}</dd></>}
+        {termination.pluginId && <><dt>プラグイン</dt><dd>{termination.pluginId}</dd></>}
         {termination.exceptionType && <><dt>例外</dt><dd><code>{termination.exceptionType}</code></dd></>}
         {termination.cell && <><dt>マス</dt><dd>{cellLabel(termination.cell)}</dd></>}
         {termination.lines.length > 0 && <><dt>行・列</dt><dd>{termination.lines.map(lineLabel).join('、')}</dd></>}
@@ -201,8 +198,8 @@ export function StatisticsTable({ statistics }: { statistics: PluginStatistics[]
       <tbody>
         {statistics.map(s => (
           <tr key={s.pluginId}>
-            <td>{s.pluginId}</td><td>{s.calls}</td><td>{s.acceptedSteps}</td><td>{s.tagWrites ?? '—'}</td>
-            <td>{s.newCells}</td><td>{s.newFilled}</td><td>{s.elapsedMs.toFixed(1)} ms</td>
+            <td>{s.pluginId}</td><td>{s.calls}</td><td>{s.acceptedSteps}</td><td>{s.tagWrites}</td>
+            <td>{s.newCells}</td><td>{s.newBlack}</td><td>{s.elapsedMs.toFixed(1)} ms</td>
           </tr>
         ))}
       </tbody>

@@ -156,7 +156,7 @@ public sealed class ReasoningSession
             var changes = step.Changes;
             stats.AcceptedSteps++;
             stats.NewCells += changes.Count;
-            stats.NewFilled += changes.Count(a => a.State == CellState.Filled);
+            stats.NewBlack += changes.Count(a => a.State == CellState.Black);
             stats.TagWrites += step.Operations.Count(o => o is TagOperation);
             if (changes.Count > 0) tagStates.Clear();
             tagStates.Add(TagState(Board));

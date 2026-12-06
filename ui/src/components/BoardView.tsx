@@ -97,7 +97,7 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
       if (highlights.tagChanged?.has(key)) classes.push('tag-changed');
       if (highlights.current === key) classes.push('current');
       const tag = highlights.tags?.get(key);
-      const stateText = state === 'filled' ? '黒' : state === 'empty' ? '白' : '未確定';
+      const stateText = state === 'black' ? '黒' : state === 'white' ? '白' : '未確定';
       const mark = highlights.overlay?.get(key);
       cells.push(
         <div
@@ -106,7 +106,7 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
           data-x={x}
           data-y={y}
           role="gridcell"
-          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'filled' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}${tag ? ` タグ ${tag.title}` : ''}`}
+          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'black' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}${tag ? ` タグ ${tag.title}` : ''}`}
           title={[mark?.title, tag && `タグ ${tag.title}`].filter(Boolean).join('\n') || undefined}
           style={{ gridColumn: x + 2, gridRow: y + 2 }}
         >

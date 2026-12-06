@@ -27,7 +27,7 @@ public class Fixture : BoardDeductionPlugin
 {
     public override void Infer(IBoard board)
     {
-        board.SetAnswer(0, 0, CellState.Filled);
+        board.SetAnswer(0, 0, CellState.Black);
         board.Explain("fixed claim");
     }
 }`);
@@ -53,8 +53,8 @@ public class Fixture : BoardDeductionPlugin
     assert(await panel.locator('[aria-label=反例の盤面]').count() === 0, 'witness visible before reveal');
     await button('反例を見る').click();
     const witness = panel.locator('[aria-label=反例の盤面]');
-    assert(await witness.locator('.cell.filled').count() === 2 &&
-      await witness.locator('.cell.empty[data-x="0"][data-y="0"]').count() === 1, 'invalid counterexample');
+    assert(await witness.locator('.cell.black').count() === 2 &&
+      await witness.locator('.cell.white[data-x="0"][data-y="0"]').count() === 1, 'invalid counterexample');
     await tab.reload();
     await panel.getByText('反例あり（REFUTED）', { exact: true }).first().waitFor();
     assert(await witness.count() === 0, 'witness disclosure persisted');
@@ -80,7 +80,8 @@ public class Fixture : BoardDeductionPlugin
     await tab.getByLabel('列ヒント').fill('2\n0');
     await button('問題を検証').click();
     await panel.getByText('前提盤面が矛盾（UNSAT_PRESTATE）', { exact: true }).waitFor();
-    // Upgrade a genuine v1 store in a different isolated browser context.
+    // Upgrade a genuine v1 store in a different isolated browser context. Since v7 (cell states renamed to black and
+    // white) stored runs are deleted and puzzles' initial cells are renamed.
     const old = await page.context().browser().newContext();
     try {
       const previous = await old.newPage();
@@ -98,20 +99,23 @@ public class Fixture : BoardDeductionPlugin
             const store = db.createObjectStore(name, { keyPath });
             if (name === 'pluginVersions') store.createIndex('pluginId', 'pluginId');
             if (name === 'runs') { store.createIndex('puzzleId', 'puzzleId'); store.put(record); }
+            if (name === 'puzzles') store.put({ id: 'old-puzzle', title: 'old', width: 2, height: 1, rowClues: [[1]], columnClues: [[1], []],
+              initialCells: [{ x: 0, y: 0, state: 'filled' }, { x: 1, y: 0, state: 'empty' }], source: { kind: 'original', license: null },
+              tags: [], createdAt: 't', updatedAt: 't' });
           }
         };
         open.onerror = () => reject(open.error);
         open.onsuccess = () => { open.result.close(); resolve(); };
       }), record);
       await previous.goto(page.url().split('#')[0] + '#/runs');
-      await previous.getByText('未検証（NOT_CHECKED）').waitFor();
-      assert(await previous.getByLabel('記録のメモ').inputValue() === record.note, 'lost old note');
-      await previous.getByRole('button', { name: '第 1 手を検証' }).click();
-      await previous.getByRole('status').getByText('反例あり（REFUTED）').waitFor();
-      const migrated = await previous.evaluate(id => window.__lab.db.get('runs', id), record.id);
-      assert(JSON.stringify(migrated.trace) === JSON.stringify(record.trace) && migrated.note === record.note, 'changed v1 trace');
+      await previous.waitForFunction(() => window.__lab?.db, null, { timeout: 30000 });
+      const migrated = await previous.evaluate(async () => ({
+        runs: (await window.__lab.db.all('runs')).length,
+        states: (await window.__lab.db.get('puzzles', 'old-puzzle'))?.initialCells.map(c => c.state).join(),
+      }));
+      assert(migrated.runs === 0 && migrated.states === 'black,white', 'v1 store not upgraded to v7: ' + JSON.stringify(migrated));
     } finally { await old.close(); }
     assert(errors.length === 0, errors.join('\n'));
-    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 migration, puzzle multiplicity and unsatisfiable clues. A13 inputs exported.';
+    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 → v7 migration (runs deleted, puzzles renamed), puzzle multiplicity and unsatisfiable clues. A13 inputs exported.';
   } finally { await ctx.close(); }
 }

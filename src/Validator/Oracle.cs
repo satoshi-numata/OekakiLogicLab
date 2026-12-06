@@ -45,10 +45,10 @@ public static class Oracle
         Dictionary<string, int> witnessIds = [];
         foreach (var (cell, state) in claims)
         {
-            if (!board.Contains(cell) || state is not (CellState.Filled or CellState.Empty))
+            if (!board.Contains(cell) || state is not (CellState.Black or CellState.White))
                 throw new ArgumentException("検証する割当の座標または状態が不正です。");
             var index = cell.Y * board.Width + cell.X;
-            var opposite = state == CellState.Filled ? 'x' : '#';
+            var opposite = state == CellState.Black ? 'x' : '#';
             int? witness = null;
             string status = baseStatus;
             if (baseStatus == "SAT")
@@ -78,7 +78,7 @@ public static class Oracle
                 }
                 else status = multiplicity == "UNIQUE" || board[cell] != CellState.Unknown || reason == null ? "PROVEN" : "UNKNOWN";
             }
-            cells.Add(new(cell.X, cell.Y, state == CellState.Filled ? "filled" : "empty", status, witness));
+            cells.Add(new(cell.X, cell.Y, state == CellState.Black ? "black" : "white", status, witness));
         }
         string overall = baseStatus;
         if (cells.Count > 0 && baseStatus == "SAT")

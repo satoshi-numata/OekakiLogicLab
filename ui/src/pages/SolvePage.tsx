@@ -129,12 +129,12 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
               rows={rows} cellSize={settings.cellSize} highlights={editing ? {} : highlights}
               label={`${puzzle.title} の盤面（${revision} 手目${operation !== undefined ? `・操作 ${operation}` : ''}）`}
               paint={editing ? {
-                next: (current, secondary) => secondary ? (current === 'empty' ? 'unknown' : 'empty') : current === 'unknown' ? 'filled' : current === 'filled' ? 'empty' : 'unknown',
+                next: (current, secondary) => secondary ? (current === 'white' ? 'unknown' : 'white') : current === 'unknown' ? 'black' : current === 'black' ? 'white' : 'unknown',
                 apply: (cell, s) => run.reset(setCell(run.startBoard()!, cell, s)),
               } : undefined}
             />
           </div>
-          <p className="legend"><span className="sw filled" />黒 <span className="sw empty" />白（×） <span className="sw changed" />この手で確定 <span className="sw tag-changed" />この手でタグを変更 <span className="sw preview" />試行プレビュー</p>
+          <p className="legend"><span className="sw black" />黒 <span className="sw white" />白（×） <span className="sw changed" />この手で確定 <span className="sw tag-changed" />この手でタグを変更 <span className="sw preview" />試行プレビュー</p>
           <TagLayerPicker view={tagView} used={layersInUse} onChange={setTagView} />
         </div>
 

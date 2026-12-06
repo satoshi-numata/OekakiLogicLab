@@ -72,11 +72,11 @@ public static partial class CompilerService
             : d.Id == "CS0115" && InferWithToken().IsMatch(d.GetMessage())
             ? "プラグインのメソッド（Infer・InferLine・Check・SelectNext）は CancellationToken を受け取りません。引数から除いてください。続けられない問題が起きたときは例外（InvalidOperationException など）を投げます。"
             : d.Id == "CS0115" && ReadOnlyInfer().IsMatch(d.GetMessage())
-            ? "Deduction は推論を返さず、渡された盤面に書き込みます。public override void InferLine(ILine line)（ライン単位）か public override void Infer(IBoard board)（ボード単位）と書き、line.SetAnswer(i, CellState.Filled) のように確定し、line.SetTag(i, layer, \"1\") でタグを書きます。"
+            ? "Deduction は推論を返さず、渡された盤面に書き込みます。public override void InferLine(ILine line)（ライン単位）か public override void Infer(IBoard board)（ボード単位）と書き、line.SetAnswer(i, CellState.Black) のように確定し、line.SetTag(i, layer, \"1\") でタグを書きます。"
             : d.Id is "CS0246" && DeductionTypes().IsMatch(d.GetMessage())
             ? "Deduction と Evidence はなくなりました。推論は渡された盤面（IBoard・ILine）に直接書き込み、説明は Explain(\"…\") で書きます。"
             : d.Id == "CS0200" && CellIndexer().IsMatch(d.GetMessage())
-            ? "添字（line[i]・board[x, y]）は読むだけです。マスを確定するときは line.SetAnswer(i, CellState.Filled) か board.SetAnswer(x, y, CellState.Filled) と書きます。元にしたヒントがあれば、その番号も渡せます（line.SetAnswer(i, CellState.Filled, 0)、board.SetAnswer(x, y, CellState.Filled, Axis.Row, 0)）。"
+            ? "添字（line[i]・board[x, y]）は読むだけです。マスを確定するときは line.SetAnswer(i, CellState.Black) か board.SetAnswer(x, y, CellState.Black) と書きます。元にしたヒントがあれば、その番号も渡せます（line.SetAnswer(i, CellState.Black, 0)、board.SetAnswer(x, y, CellState.Black, Axis.Row, 0)）。"
             : d.GetMessage();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(IReadOnlyBoard|IReadOnlyList<CellState>|IReadOnlyLine|IBoard|ILine)\.this\[")]

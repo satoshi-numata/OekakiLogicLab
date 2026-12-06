@@ -36,12 +36,12 @@ export function indexRuns(runs: ExperimentRun[]): Map<string, ExperimentRun> {
 /** Per-plugin contribution counted from the accepted steps of a trace. */
 export function contributionsOf(trace: Trace): PluginContribution[] {
   const byId = new Map<string, PluginContribution>();
-  for (const p of trace.plugins) if ((p.role ?? 'deduction') === 'deduction') byId.set(p.pluginId, { pluginId: p.pluginId, steps: 0, cells: 0, filled: 0 });
+  for (const p of trace.plugins) if ((p.role ?? 'deduction') === 'deduction') byId.set(p.pluginId, { pluginId: p.pluginId, steps: 0, cells: 0, black: 0 });
   for (const step of trace.steps) {
-    const c = byId.get(step.pluginId) ?? { pluginId: step.pluginId, steps: 0, cells: 0, filled: 0 };
+    const c = byId.get(step.pluginId) ?? { pluginId: step.pluginId, steps: 0, cells: 0, black: 0 };
     c.steps++;
     c.cells += step.assignments.length;
-    c.filled += step.assignments.filter(a => a.state === 'filled').length;
+    c.black += step.assignments.filter(a => a.state === 'black').length;
     byId.set(step.pluginId, c);
   }
   return [...byId.values()];
@@ -127,7 +127,7 @@ function summarizeCondition(condition: Condition, runs: ExperimentRun[], expecte
   const byStatus: Partial<Record<RunStatus, number>> = {};
   const verification = { proven: 0, refuted: 0, unknown: 0, unsat: 0, notChecked: 0 };
   const contributions = new Map<string, ContributionTotal>(condition.deductions.map(p =>
-    [p.pluginId, { pluginId: p.pluginId, steps: 0, cells: 0, filled: 0, calls: 0, tagWrites: 0, elapsedMs: 0 }]));
+    [p.pluginId, { pluginId: p.pluginId, steps: 0, cells: 0, black: 0, calls: 0, tagWrites: 0, elapsedMs: 0 }]));
   let verifiedSolved = 0;
   let steps = 0;
   let cells = 0;
@@ -146,8 +146,8 @@ function summarizeCondition(condition: Condition, runs: ExperimentRun[], expecte
       default: verification.notChecked++;
     }
     for (const c of run.contributions) {
-      const total = contributions.get(c.pluginId) ?? { pluginId: c.pluginId, steps: 0, cells: 0, filled: 0, calls: 0, tagWrites: 0, elapsedMs: 0 };
-      total.steps += c.steps; total.cells += c.cells; total.filled += c.filled;
+      const total = contributions.get(c.pluginId) ?? { pluginId: c.pluginId, steps: 0, cells: 0, black: 0, calls: 0, tagWrites: 0, elapsedMs: 0 };
+      total.steps += c.steps; total.cells += c.cells; total.black += c.black;
       cells += c.cells;
       contributions.set(c.pluginId, total);
     }
@@ -344,7 +344,7 @@ export function runsCsv(definition: ExperimentDefinition, runs: ExperimentRun[])
   const header = [
     'condition_id', 'condition_label', 'baseline', 'deductions', 'puzzle_id', 'puzzle_title', 'puzzle_hash', 'width', 'height',
     'status', 'outcome', 'code', 'steps', 'initial_known', 'known', 'total', 'known_rate', 'compute_ms', 'verification',
-    'condition_hash', 'trace_hash', ...plugins.flatMap(id => [id + ':steps', id + ':cells', id + ':filled']),
+    'condition_hash', 'trace_hash', ...plugins.flatMap(id => [id + ':steps', id + ':cells', id + ':black']),
   ];
   const rows = runs.map(r => {
     const c = conditions.get(r.conditionId);
@@ -358,7 +358,7 @@ export function runsCsv(definition: ExperimentDefinition, runs: ExperimentRun[])
       ...plugins.flatMap(id => {
         const x = contribution.get(id);
         const enabled = c?.deductions.some(d => d.pluginId === id);
-        return enabled ? [x?.steps ?? 0, x?.cells ?? 0, x?.filled ?? 0] as unknown[] : ['', '', ''];
+        return enabled ? [x?.steps ?? 0, x?.cells ?? 0, x?.black ?? 0] as unknown[] : ['', '', ''];
       }),
     ];
   });

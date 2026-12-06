@@ -125,6 +125,9 @@ export function DataPage() {
             <div className="import-plan" role="dialog" aria-label="取り込みの確認">
               <h3>取り込みの確認</h3>
               <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・実行記録 {plan.counts.runs}・実験 {plan.counts.experiments} 件（{plan.backup.exportedAt} に書き出し）</p>
+              {(plan.dropped.runs > 0 || plan.dropped.experiments > 0) && (
+                <p className="warn">古い形式のバックアップなので、実行記録 {plan.dropped.runs} 件・実験 {plan.dropped.experiments} 件は取り込みません（マスの状態の名前が black・white に変わる前の記録です）。問題の初期マスは新しい名前に直して取り込みます。</p>
+              )}
               {plan.conflicts.length > 0 ? <p className="warn">既存と ID が重なるものが {plan.conflicts.length} 件あります（例: {plan.conflicts.slice(0, 3).map(c => c.key).join('、')}）。</p> : <p>既存のデータとの重複はありません。</p>}
               {plan.backup.settings && <label className="check"><input type="checkbox" checked={withSettings} onChange={e => setWithSettings(e.target.checked)} /> 実行の制限・表示設定も取り込む</label>}
               <div className="toolbar">

@@ -6,7 +6,7 @@ namespace OekakiLogic.Engine;
 public static class EngineInfo
 {
     /// <summary>エンジンの版。意味が変わる変更で上げる。</summary>
-    public const string Version = "0.3.0";
+    public const string Version = "0.4.0";
 
     /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
     public const string Strategy = "priority-restart-v1";
@@ -177,7 +177,7 @@ public sealed class PluginStatistics(string pluginId)
     public int NewCells { get; internal set; }
 
     /// <summary>そのうち黒の数。</summary>
-    public int NewFilled { get; internal set; }
+    public int NewBlack { get; internal set; }
 
     /// <summary>タグの書込み（消去を含む）の数。</summary>
     public int TagWrites { get; internal set; }

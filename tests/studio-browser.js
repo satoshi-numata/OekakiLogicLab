@@ -382,7 +382,7 @@ async page => {
         && (await lineRow.getAttribute('title')).includes('Deduction（ライン単位）'),
       { lineHint, linePreview });
     const lineGuide = await tab.locator('.ref-guide').innerText();
-    check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('line.SetTag(i, layer') && lineGuide.includes('line.SetAnswer(i, CellState.Empty)'), lineGuide.slice(0, 300));
+    check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('line.SetTag(i, layer') && lineGuide.includes('line.SetAnswer(i, CellState.White)'), lineGuide.slice(0, 300));
     await token('InferLine').click();
     await cursorTitle('LineDeductionPlugin.InferLine');
     check('caret on InferLine resolves to LineDeductionPlugin.InferLine', (await cursorCard.innerText()).includes('ILine line'), await cursorCard.innerText());
@@ -399,8 +399,8 @@ async page => {
         get.onsuccess = () => { const b = get.result.build; ok({ unit: b.unit, role: b.role, apiVersion: b.apiVersion, description: b.description }); open.result.close(); };
       };
     }));
-    check('a compiled line Deduction is recorded as role deduction, unit line, API v6, with what Describe() returned',
-      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 6 && lineBuild.description === 'このプラグインの特徴', lineBuild);
+    check('a compiled line Deduction is recorded as role deduction, unit line, API v7, with what Describe() returned',
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 7 && lineBuild.description === 'このプラグインの特徴', lineBuild);
 
     // Describe(): the compile asks the plugin for its description and shows it in the info tab and the list.
     const lineSource = await draftOf('LineSample');
@@ -462,11 +462,11 @@ async page => {
     // Writing a cell through the indexer (API v5) is explained: the indexer only reads, SetAnswer writes.
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
-    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void InferLine(ILine line) { line[0] = CellState.Filled; }\n}\n');
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void InferLine(ILine line) { line[0] = CellState.Black; }\n}\n');
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('読むだけ'), null, { timeout: 30000 });
     const indexer = await tab.locator('[data-testid=diagnostics]').innerText();
     check('assigning through the indexer is explained: the indexer only reads, SetAnswer sets the cell (with the clue)',
-      indexer.includes('line.SetAnswer(i, CellState.Filled)') && indexer.includes('Axis.Row, 0'), indexer);
+      indexer.includes('line.SetAnswer(i, CellState.Black)') && indexer.includes('Axis.Row, 0'), indexer);
     await tab.keyboard.press(`${mod}+z`);
 
     // ---- Explorer rows and deleting from the list ----------------------------------------------------

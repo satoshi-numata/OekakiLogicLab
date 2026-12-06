@@ -27,7 +27,7 @@ public sealed class AcceptanceTests
     [Fact]
     public void A01_initial_cells_are_kept_but_not_extended()
     {
-        var puzzle = new Puzzle(5, 5, Puzzles.Cross5().RowClues, Puzzles.Cross5().ColumnClues, [new CellAssignment(2, 2, CellState.Filled)]);
+        var puzzle = new Puzzle(5, 5, Puzzles.Cross5().RowClues, Puzzles.Cross5().ColumnClues, [new CellAssignment(2, 2, CellState.Black)]);
         var session = new ReasoningSession(puzzle, []);
         Assert.Equal(RunStatus.Stalled, session.Run());
         Assert.Equal(".....\n.....\n..#..\n.....\n.....", session.Board!.ToString());
@@ -38,8 +38,8 @@ public sealed class AcceptanceTests
     {
         var fixture = new Scripted(board =>
         {
-            board.SetAnswer(2, 2, CellState.Filled);
-            board.SetAnswer(0, 0, CellState.Empty);
+            board.SetAnswer(2, 2, CellState.Black);
+            board.SetAnswer(0, 0, CellState.White);
             board.Explain("fixed fixture");
         });
         var plugin = new PluginBinding("fixture.fixed", "1.2.3", fixture) { ArtifactHash = "sha256:test" };
@@ -51,9 +51,9 @@ public sealed class AcceptanceTests
         Assert.Equal(1, step.Number);
         Assert.Equal(0, step.BeforeRevision);
         Assert.Equal(new PluginRef("fixture.fixed", "1.2.3", "sha256:test"), step.Plugin);
-        Assert.Equal<Operation>([new CellOperation(new Cell(2, 2), CellState.Filled), new CellOperation(new Cell(0, 0), CellState.Empty),
+        Assert.Equal<Operation>([new CellOperation(new Cell(2, 2), CellState.Black), new CellOperation(new Cell(0, 0), CellState.White),
             new ExplainOperation("fixed fixture")], step.Operations);
-        Assert.Equal([new CellAssignment(2, 2, CellState.Filled), new CellAssignment(0, 0, CellState.Empty)], step.Changes);
+        Assert.Equal([new CellAssignment(2, 2, CellState.Black), new CellAssignment(0, 0, CellState.White)], step.Changes);
         Assert.Empty(step.AlreadyKnown);
         Assert.Null(step.Line);
         Assert.Equal("fixed fixture", step.Explanation);
@@ -72,15 +72,15 @@ public sealed class AcceptanceTests
         var rule = new ScriptedLine(line =>
         {
             if (line.Id != LineRef.Row(0)) return;
-            foreach (var i in expected) line.SetAnswer(i, CellState.Filled);
+            foreach (var i in expected) line.SetAnswer(i, CellState.Black);
             line.Explain("A03 fixture");
         });
         var session = new ReasoningSession(Puzzles.Line10Clue7(), [new PluginBinding("fixture.a03", "0.0.1", rule)]);
         var step = session.Step().Step!;
         Assert.Equal(expected.Select(x => new Cell(x, 0)), step.Changes.Select(c => c.Cell));
-        Assert.All(step.Changes, c => Assert.Equal(CellState.Filled, c.State));
+        Assert.All(step.Changes, c => Assert.Equal(CellState.Black, c.State));
         Assert.Equal("...####...", session.Board!.ToString());
-        Assert.Equal(4, session.Board.GetRow(0).Count(s => s == CellState.Filled));
+        Assert.Equal(4, session.Board.GetRow(0).Count(s => s == CellState.Black));
         Assert.Equal(LineRef.Row(0), step.Line);
     }
 
@@ -112,19 +112,19 @@ public sealed class AcceptanceTests
     {
         var bad = new Scripted(board =>
         {
-            board.SetAnswer(1, 1, CellState.Filled);
+            board.SetAnswer(1, 1, CellState.Black);
             board.SetTag(1, 1, 0, "ok");
             switch (kind)
             {
-                case "out-of-bounds": board.SetAnswer(5, 0, CellState.Filled); break;
-                case "negative": board.SetAnswer(0, -1, CellState.Filled); break;
-                case "line-position": board.GetRow(0).SetAnswer(5, CellState.Filled); break;
+                case "out-of-bounds": board.SetAnswer(5, 0, CellState.Black); break;
+                case "negative": board.SetAnswer(0, -1, CellState.Black); break;
+                case "line-position": board.GetRow(0).SetAnswer(5, CellState.Black); break;
                 case "tag-out-of-bounds": board.SetTag(5, 0, 0, "a"); break;
-                case "conflict": board.SetAnswer(2, 2, CellState.Empty); break;
-                case "contradictory-rewrite": board.SetAnswer(1, 1, CellState.Empty); break;
+                case "conflict": board.SetAnswer(2, 2, CellState.White); break;
+                case "contradictory-rewrite": board.SetAnswer(1, 1, CellState.White); break;
                 case "caught":
                     // Catching the exception does not hide the invalid write.
-                    try { board.SetAnswer(2, 2, CellState.Empty); } catch (InvalidOperationException) { }
+                    try { board.SetAnswer(2, 2, CellState.White); } catch (InvalidOperationException) { }
                     break;
                 case "unknown": board.SetAnswer(0, 0, CellState.Unknown); break;
                 case "undefined": board.SetAnswer(0, 0, (CellState)7); break;
@@ -133,10 +133,10 @@ public sealed class AcceptanceTests
                 case "clear-layer": board.ClearTags(Board.LayerCount); break;
                 case "tag-too-long": board.SetTag(0, 0, 0, new string('a', Board.MaxTagLength + 1)); break;
                 case "tag-control": board.SetTag(0, 0, 0, "a\nb"); break;
-                case "clue-index": board.SetAnswer(0, 0, CellState.Empty, Axis.Row, 1); break; // row 1 has one clue
-                case "clue-negative": board.SetAnswer(0, 0, CellState.Empty, Axis.Column, -2); break;
-                case "clue-axis": board.SetAnswer(0, 0, CellState.Empty, (Axis)5, 0); break;
-                case "line-clue": board.GetColumn(0).SetAnswer(0, CellState.Empty, 1); break;
+                case "clue-index": board.SetAnswer(0, 0, CellState.White, Axis.Row, 1); break; // row 1 has one clue
+                case "clue-negative": board.SetAnswer(0, 0, CellState.White, Axis.Column, -2); break;
+                case "clue-axis": board.SetAnswer(0, 0, CellState.White, (Axis)5, 0); break;
+                case "line-clue": board.GetColumn(0).SetAnswer(0, CellState.White, 1); break;
                 default: throw new ArgumentException(kind);
             }
         });
@@ -162,12 +162,12 @@ public sealed class SchedulingTests
         var first = new Scripted(board =>
         {
             log.Add("A");
-            if (board[0, 0] == CellState.Filled) board.SetAnswer(1, 0, CellState.Filled);
+            if (board[0, 0] == CellState.Black) board.SetAnswer(1, 0, CellState.Black);
         });
         var second = new Scripted(board =>
         {
             log.Add("B");
-            board.SetAnswer(0, 0, CellState.Filled);
+            board.SetAnswer(0, 0, CellState.Black);
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("a", first), Bind.Fixture("b", second)]);
 
@@ -184,16 +184,16 @@ public sealed class SchedulingTests
         var plugin = new Scripted(board =>
         {
             board.Explain("first");
-            board.SetAnswer(0, 0, CellState.Empty);
+            board.SetAnswer(0, 0, CellState.White);
             board.SetTag(0, 1, 2, "1");
-            board.GetColumn(4).SetAnswer(0, CellState.Empty);
+            board.GetColumn(4).SetAnswer(0, CellState.White);
             board.Explain("second");
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         var step = session.Step().Step!;
         Assert.Equal<Operation>([
-            new ExplainOperation("first"), new CellOperation(new Cell(0, 0), CellState.Empty), new TagOperation(new Cell(0, 1), 2, "1"),
-            new CellOperation(new Cell(4, 0), CellState.Empty), new ExplainOperation("second")], step.Operations);
+            new ExplainOperation("first"), new CellOperation(new Cell(0, 0), CellState.White), new TagOperation(new Cell(0, 1), 2, "1"),
+            new CellOperation(new Cell(4, 0), CellState.White), new ExplainOperation("second")], step.Operations);
         Assert.Equal("first\nsecond", step.Explanation);
         Assert.Equal([new TagAssignment(new Cell(0, 1), 2, "1")], step.TagChanges);
         Assert.Equal("1", session.Board!.GetTag(0, 1, 2));
@@ -205,18 +205,18 @@ public sealed class SchedulingTests
     {
         var plugin = new Scripted(board =>
         {
-            board.SetAnswer(2, 2, CellState.Filled); // known before the call
-            board.SetAnswer(2, 1, CellState.Filled);
-            board.SetAnswer(2, 1, CellState.Filled); // set by this call already
-            board.SetAnswer(2, 2, CellState.Filled);
+            board.SetAnswer(2, 2, CellState.Black); // known before the call
+            board.SetAnswer(2, 1, CellState.Black);
+            board.SetAnswer(2, 1, CellState.Black); // set by this call already
+            board.SetAnswer(2, 2, CellState.Black);
             board.SetTag(0, 0, 0, "a");
             board.SetTag(0, 0, 0, "a");
             board.SetTag(1, 0, 0, null); // no tag there
         });
         var session = new ReasoningSession(Make.CrossWithCenter(), [Bind.Fixture("f", plugin)]);
         var step = session.Step().Step!;
-        Assert.Equal([new CellAssignment(2, 1, CellState.Filled)], step.Changes);
-        Assert.Equal([new CellAssignment(2, 2, CellState.Filled)], step.AlreadyKnown);
+        Assert.Equal([new CellAssignment(2, 1, CellState.Black)], step.Changes);
+        Assert.Equal([new CellAssignment(2, 2, CellState.Black)], step.AlreadyKnown);
         Assert.Equal(2, step.Operations.Count);
     }
 
@@ -226,7 +226,7 @@ public sealed class SchedulingTests
         var seen = new List<string?>();
         var plugin = new Scripted(board =>
         {
-            board.SetAnswer(0, 0, CellState.Empty);
+            board.SetAnswer(0, 0, CellState.White);
             board.GetRow(1).SetTag(3, 4, "t");
             seen.Add(board.GetRow(0)[0].ToString());
             seen.Add(board.GetColumn(0)[0].ToString());
@@ -235,7 +235,7 @@ public sealed class SchedulingTests
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         session.Step();
-        Assert.Equal(["Empty", "Empty", "t", "t"], seen);
+        Assert.Equal(["White", "White", "t", "t"], seen);
     }
 
     [Fact]
@@ -266,7 +266,7 @@ public sealed class SchedulingTests
         var plugin = new ScriptedLine(line =>
         {
             lines.Add(line.Id);
-            if (line.Id == LineRef.Row(0) || line.Id == LineRef.Row(4)) line.SetAnswer(0, CellState.Empty);
+            if (line.Id == LineRef.Row(0) || line.Id == LineRef.Row(4)) line.SetAnswer(0, CellState.White);
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [new PluginBinding("fixture.line", "0.0.1", plugin)]);
         Assert.Equal(RunStatus.Stalled, session.Run());
@@ -287,8 +287,8 @@ public sealed class ClueTests
         var rule = new ScriptedLine(line =>
         {
             if (line.Id != LineRef.Row(0)) return;
-            line.SetAnswer(3, CellState.Filled, 0);
-            line.SetAnswer(4, CellState.Filled);
+            line.SetAnswer(3, CellState.Black, 0);
+            line.SetAnswer(4, CellState.Black);
         });
         var step = new ReasoningSession(Puzzles.Line10Clue7(), [Bind.Fixture("line", rule)]).Step().Step!;
         var cells = step.Operations.OfType<CellOperation>().ToArray();
@@ -301,10 +301,10 @@ public sealed class ClueTests
     {
         var rule = new Scripted(board =>
         {
-            board.SetAnswer(2, 0, CellState.Filled, Axis.Row, 0);
-            board.SetAnswer(new Cell(2, 1), CellState.Filled, Axis.Column, 0);
-            board.SetAnswer(0, 0, CellState.Empty, Axis.Row, -1);
-            board.SetAnswer(new Cell(1, 0), CellState.Empty);
+            board.SetAnswer(2, 0, CellState.Black, Axis.Row, 0);
+            board.SetAnswer(new Cell(2, 1), CellState.Black, Axis.Column, 0);
+            board.SetAnswer(0, 0, CellState.White, Axis.Row, -1);
+            board.SetAnswer(new Cell(1, 0), CellState.White);
         });
         var step = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("board", rule)]).Step().Step!;
         Assert.Equal(
@@ -317,7 +317,7 @@ public sealed class ClueTests
     {
         var rule = new ScriptedLine(line =>
         {
-            if (line.Id == LineRef.Column(8)) line.SetAnswer(0, CellState.Empty, 0);
+            if (line.Id == LineRef.Column(8)) line.SetAnswer(0, CellState.White, 0);
         });
         var session = new ReasoningSession(Puzzles.Line10Clue7(), [Bind.Fixture("none", rule)]);
         Assert.Equal(RunStatus.InvalidDeduction, session.Run());
@@ -329,17 +329,17 @@ public sealed class ClueTests
     public void GetAnswer_reads_the_same_state_as_the_indexer()
     {
         var board = Board.Create(Make.CrossWithCenter());
-        Assert.Equal(CellState.Filled, board.GetAnswer(2, 2));
+        Assert.Equal(CellState.Black, board.GetAnswer(2, 2));
         Assert.Equal(board[1, 2], board.GetAnswer(new Cell(1, 2)));
-        Assert.Equal(CellState.Filled, board.GetRow(2).GetAnswer(2));
+        Assert.Equal(CellState.Black, board.GetRow(2).GetAnswer(2));
         CellState? seen = null;
         var rule = new Scripted(b =>
         {
-            b.SetAnswer(0, 0, CellState.Empty);
+            b.SetAnswer(0, 0, CellState.White);
             seen = b.GetRow(0).GetAnswer(0);
         });
         new ReasoningSession(Make.CrossWithCenter(), [Bind.Fixture("read", rule)]).Step();
-        Assert.Equal(CellState.Empty, seen);
+        Assert.Equal(CellState.White, seen);
     }
 
     [Fact]
@@ -347,8 +347,8 @@ public sealed class ClueTests
     {
         var rule = new Scripted(board =>
         {
-            board.SetAnswer(2, 0, CellState.Filled, Axis.Column, 0);
-            board.SetAnswer(0, 0, CellState.Empty);
+            board.SetAnswer(2, 0, CellState.Black, Axis.Column, 0);
+            board.SetAnswer(0, 0, CellState.White);
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("trace", rule)], new EngineOptions { MaxSteps = 1 });
         session.Run();
@@ -365,7 +365,7 @@ public sealed class ClueTests
     [InlineData("column", 2, 1)] // column 3 has one clue
     public void Replay_rejects_a_clue_that_is_not_on_the_cell_s_lines(string axis, int index, int clue)
     {
-        var rule = new Scripted(board => board.SetAnswer(2, 0, CellState.Filled, Axis.Row, 0));
+        var rule = new Scripted(board => board.SetAnswer(2, 0, CellState.Black, Axis.Row, 0));
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("bad", rule)], new EngineOptions { MaxSteps = 1 });
         session.Run();
         var node = System.Text.Json.Nodes.JsonNode.Parse(Interchange.SerializeTrace(session.ToTrace()))!;
@@ -512,13 +512,13 @@ public sealed class TerminationTests
         Assert.Equal(25, session.Steps.Count);
         Assert.Equal(string.Join("\n", Puzzles.Cross5Answer), session.Board!.ToString());
         Assert.Equal("solved", session.Termination!.Code);
-        Assert.Equal(13, session.Statistics[0].NewFilled);
+        Assert.Equal(13, session.Statistics[0].NewBlack);
     }
 
     [Fact]
     public void A_completed_line_that_contradicts_its_clue_stops_the_run_after_the_step()
     {
-        var wrong = new FixedWrites([.. Enumerable.Range(0, 5).Select(x => new CellAssignment(x, 0, CellState.Filled))]);
+        var wrong = new FixedWrites([.. Enumerable.Range(0, 5).Select(x => new CellAssignment(x, 0, CellState.Black))]);
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("wrong", wrong)]);
         var outcome = session.Step();
         Assert.Equal(RunStatus.Contradiction, outcome.Status);
@@ -588,7 +588,7 @@ public sealed class TerminationTests
 
         var late = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("late", new Scripted(board =>
         {
-            board.SetAnswer(0, 0, CellState.Empty);
+            board.SetAnswer(0, 0, CellState.White);
             board.SetTag(1, 1, 0, "a");
             throw new InvalidOperationException("late-fixture");
         }))]);
@@ -630,11 +630,11 @@ public sealed class TerminationTests
         using var stop = new CancellationTokenSource();
         var plugin = new Scripted(board =>
         {
-            board.SetAnswer(2, 1, CellState.Filled);
+            board.SetAnswer(2, 1, CellState.Black);
             stop.Cancel();
-            if (kind == "next-write") board.SetAnswer(2, 2, CellState.Filled);
+            if (kind == "next-write") board.SetAnswer(2, 2, CellState.Black);
             else if (kind == "caught")
-                try { board.SetAnswer(2, 2, CellState.Filled); } catch (OperationCanceledException) { }
+                try { board.SetAnswer(2, 2, CellState.Black); } catch (OperationCanceledException) { }
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         Assert.Equal(RunStatus.Cancelled, session.Run(stop.Token));
@@ -661,7 +661,7 @@ public sealed class TerminationTests
         var slow = new Scripted(board =>
         {
             clock.Advance(TimeSpan.FromSeconds(3));
-            board.SetAnswer(0, 0, CellState.Empty);
+            board.SetAnswer(0, 0, CellState.White);
         });
         var options = new EngineOptions { PerCallTimeLimit = TimeSpan.FromSeconds(2) };
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("slow", slow)], options, clock);
@@ -707,7 +707,7 @@ public sealed class IsolationTests
         var plugin = new Scripted(board => kept = board);
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         Assert.Equal(RunStatus.Stalled, session.Run());
-        Assert.Throws<InvalidOperationException>(() => kept!.SetAnswer(0, 0, CellState.Filled));
+        Assert.Throws<InvalidOperationException>(() => kept!.SetAnswer(0, 0, CellState.Black));
         Assert.Throws<InvalidOperationException>(() => kept!.SetTag(0, 0, 0, "a"));
         Assert.Equal(25, session.Board!.UnknownCount);
         Assert.False(session.Board.HasTags);
@@ -721,7 +721,7 @@ public sealed class IsolationTests
         session.Run();
         var trial = session.Try(Bind.Fixture("key", new AnswerKey(Puzzles.Cross5Answer)));
         Assert.Null(trial.Failure);
-        Assert.Equal([new CellAssignment(0, 0, CellState.Empty)], trial.Step!.Changes);
+        Assert.Equal([new CellAssignment(0, 0, CellState.White)], trial.Step!.Changes);
         Assert.Equal(1, trial.Step.Number);
         Assert.Equal(RunStatus.Stalled, session.Status);
         Assert.Empty(session.Steps);

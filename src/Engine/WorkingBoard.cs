@@ -187,8 +187,8 @@ internal sealed class WorkingBoard : IBoard
     {
         Begin();
         if (!Contains(cell)) throw Violate("write.bounds", $"{cell} は盤面（{Width} × {Height}）の外です。", cell, new ArgumentOutOfRangeException(nameof(cell), cell, $"{cell} は盤面の外です。"));
-        if (state is not (CellState.Filled or CellState.Empty))
-            throw Violate("write.state", $"{cell} を {state} にはできません。黒（Filled）か白（Empty）だけを書けます。", cell, new InvalidOperationException($"{cell} を {state} にはできません。"));
+        if (state is not (CellState.Black or CellState.White))
+            throw Violate("write.state", $"{cell} を {state} にはできません。黒（Black）か白（White）だけを書けます。", cell, new InvalidOperationException($"{cell} を {state} にはできません。"));
         var current = Read(cell);
         if (current == state)
         {
@@ -280,7 +280,7 @@ internal sealed class WorkingBoard : IBoard
 
         public override string ToString()
         {
-            var symbols = string.Concat(this.Select(s => s switch { CellState.Filled => '#', CellState.Empty => 'x', _ => '.' }));
+            var symbols = string.Concat(this.Select(s => s switch { CellState.Black => '#', CellState.White => 'x', _ => '.' }));
             return $"{Id} [{string.Join(" ", Clues)}] {symbols}";
         }
     }

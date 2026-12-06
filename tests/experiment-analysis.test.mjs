@@ -151,38 +151,39 @@ test('traces: summaries, unknown cells, canonical JSON and CSV escaping', () => 
     schemaVersion: 1, strategy: 's', engineVersion: 'e', apiVersion: 2,
     puzzle: { width: 3, height: 1, rowClues: [[1]], columnClues: [[1], [], []], initialCells: [] },
     plugins: [ref('a'), ref('b')], limits: {}, initialBoard: ['..x'], status: 'STALLED', termination: { code: 'stalled' },
-    steps: [{ stepIndex: 1, pluginId: 'b', pluginVersion: '1', assignments: [{ x: 0, y: 0, state: 'filled' }], alreadyKnown: [], evidence: { cells: [], lines: [], explanation: '' } }],
+    steps: [{ stepIndex: 1, pluginId: 'b', pluginVersion: '1', line: null, operations: [{ op: 'cell', x: 0, y: 0, state: 'black' }],
+      assignments: [{ x: 0, y: 0, state: 'black' }], alreadyKnown: [], explanation: '' }],
   };
   const s = summarizeTrace(trace);
   assert.deepEqual(s.finalRows, ['#.x']);
   assert.equal(s.initialKnown, 1);
   assert.equal(s.known, 2);
-  assert.deepEqual(s.contributions, [{ pluginId: 'a', steps: 0, cells: 0, filled: 0 }, { pluginId: 'b', steps: 1, cells: 1, filled: 1 }]);
+  assert.deepEqual(s.contributions, [{ pluginId: 'a', steps: 0, cells: 0, black: 0 }, { pluginId: 'b', steps: 1, cells: 1, black: 1 }]);
   const freq = unknownFrequency([{ finalRows: ['#.x'] }, { finalRows: ['..x'] }, { finalRows: null }], 3, 1);
   assert.deepEqual(freq, { counts: [[1, 2, 0]], runs: 2 });
   assert.equal(canonicalJson({ b: 1, a: [{ d: null, c: 'x' }], u: undefined }), '{"a":[{"c":"x","d":null}],"b":1}');
   const def = definition('compare', [{ id: 'c1', label: 'x, "quoted"', deductions: [ref('a')], baseline: true }], [puzzle('p')]);
   const csv = runsCsv(def, [run('c1', 'p', 'SOLVED')]).split('\n');
   assert.match(csv[1], /^c1,"x, ""quoted""",1,a,p,P,/);
-  assert.ok(csv[0].endsWith('a:steps,a:cells,a:filled,b:steps,b:cells,b:filled,c:steps,c:cells,c:filled'));
+  assert.ok(csv[0].endsWith('a:steps,a:cells,a:black,b:steps,b:cells,b:black,c:steps,c:cells,c:black'));
   assert.ok(csv[1].endsWith(',0,0,0,,,,,,'), 'plugins outside the condition are blank, not zero');
 });
 
-test('replay: operations in order, tags, partway through a step, and steps recorded before operations', async () => {
-  const { explanationOf, linesOf, operationsOf, snapshotAt, tagEntries, usedLayers } = await import('../ui/src/trace.ts');
+test('replay: operations in order, tags and partway through a step', async () => {
+  const { explanationOf, linesOf, snapshotAt, tagEntries, usedLayers } = await import('../ui/src/trace.ts');
   const step = (stepIndex, operations, extra = {}) => ({
     stepIndex, beforeRevision: stepIndex - 1, afterRevision: stepIndex, pluginId: 'a', pluginVersion: '1', line: null, operations,
     assignments: operations.filter(o => o.op === 'cell').map(({ x, y, state }) => ({ x, y, state })), alreadyKnown: [],
     explanation: operations.filter(o => o.op === 'explain').map(o => o.text).join('\n'), ...extra,
   });
   const trace = {
-    schemaVersion: 1, strategy: 's', engineVersion: '0.3.0', apiVersion: 5,
+    schemaVersion: 1, strategy: 's', engineVersion: '0.4.0', apiVersion: 7,
     puzzle: { width: 3, height: 1, rowClues: [[1]], columnClues: [[1], [], []], initialCells: [] },
     plugins: [ref('a')], limits: {}, initialBoard: ['...'], initialTags: [{ x: 2, y: 0, layer: 1, tag: 'start' }],
     status: 'STALLED', termination: null,
     steps: [
       step(1, [{ op: 'tag', x: 0, y: 0, layer: 0, tag: '1' }, { op: 'explain', text: 'left' }, { op: 'tag', x: 0, y: 0, layer: 1, tag: '1' }]),
-      step(2, [{ op: 'cell', x: 0, y: 0, state: 'filled' }, { op: 'tag', x: 0, y: 0, layer: 0, tag: null }, { op: 'cell', x: 1, y: 0, state: 'empty' }],
+      step(2, [{ op: 'cell', x: 0, y: 0, state: 'black' }, { op: 'tag', x: 0, y: 0, layer: 0, tag: null }, { op: 'cell', x: 1, y: 0, state: 'white' }],
         { line: { axis: 'row', index: 0 } }),
     ],
   };
@@ -197,12 +198,5 @@ test('replay: operations in order, tags, partway through a step, and steps recor
   assert.deepEqual([...usedLayers(snapshotAt(trace, 2).tags)], [1]);
   assert.equal(explanationOf(trace.steps[0]), 'left');
   assert.deepEqual(linesOf(trace.steps[1]), [{ axis: 'row', index: 0 }]);
-
-  // A step of engine 0.2 (plugin API v4): assignments and evidence, no operations.
-  const old = { stepIndex: 1, pluginId: 'a', pluginVersion: '1', assignments: [{ x: 1, y: 0, state: 'filled' }], alreadyKnown: [],
-    evidence: { cells: [], lines: [{ axis: 'column', index: 1 }], explanation: 'old' } };
-  assert.deepEqual(operationsOf(old), [{ op: 'cell', x: 1, y: 0, state: 'filled' }, { op: 'explain', text: 'old' }]);
-  assert.equal(explanationOf(old), 'old');
-  assert.deepEqual(linesOf(old), [{ axis: 'column', index: 1 }]);
-  assert.deepEqual(snapshotAt({ ...trace, initialTags: undefined, steps: [old] }, 1).rows, ['.#.']);
+  assert.deepEqual(linesOf(trace.steps[0]), []);
 });

@@ -38,8 +38,8 @@ public sealed class ${id} : LineDeductionPlugin
     };
     // Fixed answers for the 2 × 2 sample: (1, 0) is black, written from column 2; the other one writes past the end of
     // row 1 (a line of two cells has no position 2).
-    await create('LineFixed', 'if (line.Id == LineRef.Column(1)) { line.SetAnswer(0, CellState.Filled); line.Explain("fixed"); }');
-    await create('LineOutside', 'if (line.Id == LineRef.Row(0)) line.SetAnswer(2, CellState.Filled);');
+    await create('LineFixed', 'if (line.Id == LineRef.Column(1)) { line.SetAnswer(0, CellState.Black); line.Explain("fixed"); }');
+    await create('LineOutside', 'if (line.Id == LineRef.Row(0)) line.SetAnswer(2, CellState.Black);');
 
     await tab.evaluate(() => { location.hash = '#/solve'; });
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
@@ -60,7 +60,7 @@ public sealed class ${id} : LineDeductionPlugin
     check('a line-unit Deduction runs in the Worker: its answer from column 2 is accepted, then it stalls',
       fixed.steps.length === 1 && step.pluginId === 'LineFixed' && step.assignments.length === 1
         && step.assignments[0].x === 1 && step.assignments[0].y === 0 && step.line.axis === 'column' && step.line.index === 1
-        && step.operations.length === 2 && step.explanation === 'fixed' && fixed.apiVersion === 6
+        && step.operations.length === 2 && step.explanation === 'fixed' && fixed.apiVersion === 7
         && (fixed.plugins.find(p => p.pluginId === 'LineFixed')?.role ?? 'deduction') === 'deduction',
       { steps: fixed.steps, plugins: fixed.plugins, apiVersion: fixed.apiVersion });
 

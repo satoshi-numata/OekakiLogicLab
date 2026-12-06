@@ -2,15 +2,15 @@ using System;
 
 namespace OekakiLogic.Api;
 
-/// <summary>マスの状態。推論中の正常な遷移は <see cref="Unknown"/> から <see cref="Filled"/> または <see cref="Empty"/> への一方向だけ。</summary>
+/// <summary>マスの状態。推論中の正常な遷移は <see cref="Unknown"/> から <see cref="Black"/> または <see cref="White"/> への一方向だけ。</summary>
 public enum CellState : byte
 {
     /// <summary>未確定。</summary>
     Unknown = 0,
-    /// <summary>黒（塗る）。</summary>
-    Filled = 1,
-    /// <summary>白（塗らない、× で表示）。</summary>
-    Empty = 2,
+    /// <summary>黒（塗ると決めたマス）。</summary>
+    Black = 1,
+    /// <summary>白（塗らないと決めたマス。画面では × で表示）。</summary>
+    White = 2,
 }
 
 /// <summary>行か列か。</summary>
@@ -50,7 +50,7 @@ public readonly record struct LineRef(Axis Axis, int Index)
     public override string ToString() => Axis == Axis.Row ? $"row {Index}" : $"column {Index}";
 }
 
-/// <summary>1 マスへの確定。State は <see cref="CellState.Filled"/> か <see cref="CellState.Empty"/>。</summary>
+/// <summary>1 マスへの確定。State は <see cref="CellState.Black"/> か <see cref="CellState.White"/>。</summary>
 public readonly record struct CellAssignment(Cell Cell, CellState State)
 {
     /// <summary>座標を直接指定して作る。</summary>

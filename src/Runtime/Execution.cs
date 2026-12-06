@@ -206,7 +206,7 @@ public static partial class ExecutionService
             ["calls"] = s.Calls,
             ["acceptedSteps"] = s.AcceptedSteps,
             ["newCells"] = s.NewCells,
-            ["newFilled"] = s.NewFilled,
+            ["newBlack"] = s.NewBlack,
             ["tagWrites"] = s.TagWrites,
             ["elapsedMs"] = s.Elapsed.TotalMilliseconds,
         }).ToArray()),

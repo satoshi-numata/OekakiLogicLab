@@ -26,10 +26,10 @@ public static class ClueCheck
         var run = 0;
         for (var i = 0; i <= line.Length; i++)
         {
-            var state = i < line.Length ? line[i] : CellState.Empty;
+            var state = i < line.Length ? line[i] : CellState.White;
             if (state == CellState.Unknown)
                 throw new InvalidOperationException($"{line.Id} には未確定のマスがあります。");
-            if (state == CellState.Filled)
+            if (state == CellState.Black)
             {
                 run++;
                 continue;

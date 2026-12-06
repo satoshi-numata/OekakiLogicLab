@@ -7,7 +7,7 @@ public class OracleTests
 {
     private static readonly SearchLimits Ample = new(10_000, 2_000_000);
     private static Board Two() => Board.Create(new Puzzle(2, 2, [[1], [1]], [[1], [1]]));
-    private static CellAssignment Black(int x, int y) => new(x, y, CellState.Filled);
+    private static CellAssignment Black(int x, int y) => new(x, y, CellState.Black);
 
     [Fact]
     public void A03_four_recorded_black_cells_of_the_length_seven_run_are_proven()
@@ -25,7 +25,7 @@ public class OracleTests
     public void Multiple_solutions_can_still_force_a_specific_cell()
     {
         var board = Board.Create(new Puzzle(3, 2, [[1], [1]], [[1], [1], []]));
-        var report = Oracle.Check(board, [new(2, 1, CellState.Empty), Black(0, 0)], Ample);
+        var report = Oracle.Check(board, [new(2, 1, CellState.White), Black(0, 0)], Ample);
         Assert.Equal("MULTIPLE", report.Multiplicity);
         Assert.Equal(new[] { "PROVEN", "REFUTED" }, report.Cells.Select(c => c.Status));
         Assert.Equal("REFUTED", report.Status);
@@ -67,7 +67,7 @@ public class OracleTests
     {
         public override void Infer(IBoard board)
         {
-            board.SetAnswer(1, 1, CellState.Filled);
+            board.SetAnswer(1, 1, CellState.Black);
             board.Explain("fixed fixture");
         }
     }

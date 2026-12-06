@@ -5,13 +5,13 @@ import {
   type RunRecord, type Settings, type Trace, type ValidationReport,
 } from './types';
 import {
-  BACKUP_FORMAT, buildsFromVersions, importWrites, planBackupImport, upgradePlugin, upgradeSettings,
+  BACKUP_FORMAT, buildsFromVersions, importWrites, planBackupImport, upgradeCellStates, upgradePlugin, upgradeSettings,
   type Backup, type ImportPlan, type LegacyVersion,
 } from './builds';
 import { renameInSettings, upgradeIds } from './files';
 
 export const DB_NAME = 'oekaki-logic-lab';
-export const DB_VERSION = 6;
+export const DB_VERSION = 7;
 
 export interface Stores {
   puzzles: PuzzleRecord;
@@ -53,7 +53,9 @@ export class Database {
       const open = indexedDB.open(name, DB_VERSION);
       open.onupgradeneeded = event => {
         const db = open.result;
-        // Migrations run by old version and only add structure, so existing data is never dropped.
+        // Migrations run by old version. Only v7 drops data, as agreed when the cell states were renamed.
+        // v7: cell states are "black" and "white" (were "filled" and "empty"). Puzzles' initial cells are renamed;
+        // runs and experiments are deleted (their traces use the old states and an older plugin API).
         // v6: a plugin's ID is its class name (also its file name) and it has a folder of its own. Dotted IDs
         // ("human.edge-fill") become class names with the other parts as the folder; settings follow the new IDs.
         // v5: plugins keep one build (the last compile) instead of numbered versions. Each plugin gets its latest
@@ -89,6 +91,14 @@ export class Database {
             const versions = tx.objectStore('pluginVersions').getAll();
             versions.onsuccess = () => upgrade(buildsFromVersions(versions.result as LegacyVersion[]));
           }
+        }
+        if (event.oldVersion < 7) {
+          const tx = open.transaction!;
+          tx.objectStore('runs').clear();
+          tx.objectStore('experiments').clear();
+          const puzzles = tx.objectStore('puzzles');
+          const all = puzzles.getAll();
+          all.onsuccess = () => { for (const puzzle of all.result as PuzzleRecord[]) puzzles.put(upgradeCellStates(puzzle)); };
         }
       };
       open.onsuccess = () => resolve(new Database(open.result));
@@ -184,7 +194,7 @@ export { BACKUP_FORMAT, type Backup, type ImportPlan } from './builds';
 export async function exportBackup(db: Database): Promise<Backup> {
   return {
     format: BACKUP_FORMAT,
-    schemaVersion: 3,
+    schemaVersion: 4,
     exportedAt: new Date().toISOString(),
     puzzles: await db.all('puzzles'),
     plugins: await db.all('plugins'),

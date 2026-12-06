@@ -84,7 +84,7 @@ export function cluesFromPicture(rows: boolean[][]): { rowClues: number[][]; col
 
 // ---- Boards ---------------------------------------------------------------------------------
 
-export const stateOf = (symbol: string): CellState => (symbol === '#' ? 'filled' : symbol === 'x' ? 'empty' : 'unknown');
+export const stateOf = (symbol: string): CellState => (symbol === '#' ? 'black' : symbol === 'x' ? 'white' : 'unknown');
 
 export function initialRows(puzzle: PuzzleBody): string[] {
   return applyAssignments(emptyRows(puzzle.width, puzzle.height), puzzle.initialCells);
@@ -104,7 +104,7 @@ export const cellLabel = (c: Cell) => `列${c.x + 1}・行${c.y + 1}`;
 export const clueLabel = (c: ClueRef) => `${lineLabel(c.line)}の ${c.index + 1} つ目のヒント`;
 
 export function describeStep(step: StepEvent): string {
-  const filled = step.assignments.filter(a => a.state === 'filled').length;
+  const filled = step.assignments.filter(a => a.state === 'black').length;
   const empty = step.assignments.length - filled;
   const tags = operationsOf(step).filter(o => o.op === 'tag').length;
   const parts = [];
@@ -116,7 +116,7 @@ export function describeStep(step: StepEvent): string {
 
 /** A step's operation in words, for the history. */
 export function describeOperation(o: Operation): string {
-  if (o.op === 'cell') return `${cellLabel(o)} を${o.state === 'filled' ? '黒' : '白'}に確定${o.clue ? `（${clueLabel(o.clue)}から）` : ''}`;
+  if (o.op === 'cell') return `${cellLabel(o)} を${o.state === 'black' ? '黒' : '白'}に確定${o.clue ? `（${clueLabel(o.clue)}から）` : ''}`;
   if (o.op === 'tag') return o.tag === null ? `${cellLabel(o)} のレイヤー ${o.layer} のタグを消す` : `${cellLabel(o)} のレイヤー ${o.layer} にタグ「${o.tag}」`;
   return `説明: ${o.text}`;
 }
@@ -163,7 +163,7 @@ export function readPuzzleJson(text: string): Omit<PuzzleRecord, 'createdAt' | '
     rowClues: clues(data.rowClues, 'rowClues'),
     columnClues: clues(data.columnClues, 'columnClues'),
     initialCells: initial.map((c: Assignment) => {
-      if (c.state !== 'filled' && c.state !== 'empty') throw new Error('initialCells の state は filled か empty です。');
+      if (c.state !== 'black' && c.state !== 'white') throw new Error('initialCells の state は black か white です。');
       return { x: ints(c.x, 'x'), y: ints(c.y, 'y'), state: c.state };
     }),
     source: data.source && typeof data.source.kind === 'string' ? data.source : null,

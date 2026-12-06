@@ -65,7 +65,7 @@ public class PropertyTests
         var expected = family.Select(p => p.Text).Where(text => !text.Where((c, i) => start[i] != '.' && start[i] != c).Any()).ToArray();
         var board = Board.Parse(new Puzzle(w, h, puzzle.Rows, puzzle.Columns), Enumerable.Range(0, h).Select(y => start.Substring(y * w, w)));
         var claims = Enumerable.Range(0, w * h).SelectMany(i => new[] {
-            new CellAssignment(i % w, i / w, CellState.Filled), new CellAssignment(i % w, i / w, CellState.Empty)
+            new CellAssignment(i % w, i / w, CellState.Black), new CellAssignment(i % w, i / w, CellState.White)
         }).ToArray();
         var r = Oracle.Check(board, claims, new(10000, 2_000_000));
         var context = $"{example}, clues={puzzle.ClueKey}, start={start}";
@@ -73,7 +73,7 @@ public class PropertyTests
         Assert.Null(r.Reason);
         foreach (var c in r.Cells)
         {
-            var opposite = c.State == "filled" ? 'x' : '#';
+            var opposite = c.State == "black" ? 'x' : '#';
             var index = c.Y * w + c.X;
             var status = expected.Length == 0 ? "UNSAT_PRESTATE" : expected.Any(text => text[index] == opposite) ? "REFUTED" : "PROVEN";
             Assert.True(status == c.Status, context);

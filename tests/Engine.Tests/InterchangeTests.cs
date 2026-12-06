@@ -23,12 +23,12 @@ public sealed class InterchangeTests
     [Fact]
     public void Puzzles_round_trip()
     {
-        var puzzle = new Puzzle(3, 2, [[1, 1], []], [[1], [], [1]], [new CellAssignment(1, 0, CellState.Empty)]);
+        var puzzle = new Puzzle(3, 2, [[1, 1], []], [[1], [], [1]], [new CellAssignment(1, 0, CellState.White)]);
         var document = new PuzzleDocument(puzzle) { PuzzleId = "t", Title = "題", Source = new("original", "CC0", "memo", "me"), Tags = ["a", "b"] };
         var json = Interchange.SerializePuzzle(document);
         var back = Interchange.ParsePuzzle(json);
         Assert.Equal(json, Interchange.SerializePuzzle(back));
-        Assert.Equal([new CellAssignment(1, 0, CellState.Empty)], back.Puzzle.InitialCells);
+        Assert.Equal([new CellAssignment(1, 0, CellState.White)], back.Puzzle.InitialCells);
         Assert.Equal(document.Tags, back.Tags);
     }
 
@@ -60,7 +60,7 @@ public sealed class InterchangeTests
     [InlineData("""{"schemaVersion":1,"width":"1","height":1,"rowClues":[[]],"columnClues":[[]]}""")]
     [InlineData("""{"schemaVersion":1,"width":1,"height":1,"rowClues":[[1.5]],"columnClues":[[]]}""")]
     [InlineData("""{"schemaVersion":1,"width":1,"height":1,"rowClues":[1],"columnClues":[[]]}""")]
-    [InlineData("""{"schemaVersion":1,"width":1,"height":1,"rowClues":[[]],"columnClues":[[]],"initialCells":[{"x":0,"y":0,"state":"black"}]}""")]
+    [InlineData("""{"schemaVersion":1,"width":1,"height":1,"rowClues":[[]],"columnClues":[[]],"initialCells":[{"x":0,"y":0,"state":"filled"}]}""")]
     public void Malformed_json_is_rejected(string json)
     {
         Assert.Throws<InterchangeFormatException>(() => Interchange.ParsePuzzle(json));
@@ -82,7 +82,7 @@ public sealed class InterchangeTests
         Assert.Equal(session.Board!.ToString(), back.FinalBoard!.ToString());
         Assert.Contains("\"strategy\": \"priority-restart-v1\"", json);
         Assert.Contains("\"status\": \"LIMIT_REACHED\"", json);
-        Assert.Contains("\"state\": \"empty\"", json);
+        Assert.Contains("\"state\": \"white\"", json);
     }
 
     [Fact]

@@ -71,13 +71,24 @@ export function upgradeSettings<T extends Partial<Settings>>(settings: T): T {
 
 export const BACKUP_FORMAT = 'oekaki-logic-lab-backup';
 
+/**
+ * A puzzle stored before the cell states were renamed (DB v7, backup schemaVersion 4): its initial cells said
+ * "filled" and "empty", now "black" and "white". Other states are kept as they are.
+ */
+export function upgradeCellStates<P extends { initialCells?: { state: string }[] }>(puzzle: P): P {
+  if (!Array.isArray(puzzle.initialCells)) return puzzle;
+  const renamed: Record<string, string> = { filled: 'black', empty: 'white' };
+  return { ...puzzle, initialCells: puzzle.initialCells.map(c => (c.state in renamed ? { ...c, state: renamed[c.state] } : c)) };
+}
+
 export interface Backup {
   format: typeof BACKUP_FORMAT;
   /**
-   * 3: plugins are named by class and have a folder. 2 (read only): plugins carry their build, named by dotted IDs.
-   * 1 (read only): numbered versions in `pluginVersions`.
+   * 4: cell states are "black" and "white". 3 (read only): states were "filled" and "empty"; plugins are named by
+   * class and have a folder. 2 (read only): plugins carry their build, named by dotted IDs. 1 (read only): numbered
+   * versions in `pluginVersions`.
    */
-  schemaVersion: 3;
+  schemaVersion: 4;
   exportedAt: string;
   puzzles: PuzzleRecord[];
   plugins: PluginRecord[];
@@ -93,6 +104,8 @@ export interface ImportPlan {
   /** Existing records with the same ID. Overwritten only on request. */
   conflicts: { store: ImportStore; key: string }[];
   counts: Record<ImportStore, number>;
+  /** Run and experiment records of an older backup (schemaVersion 1–3) that are not imported: their traces use the old cell states. */
+  dropped: { runs: number; experiments: number };
 }
 
 export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
@@ -100,7 +113,9 @@ export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
 /**
  * Checks the shape of a backup and compares it with the stored records. `lookup` reads the current record.
  * Older backups are converted: in schemaVersion 1 each plugin gets its latest version as its build, and before
- * schemaVersion 3 dotted IDs become class names and folders (the backup's settings follow; runs keep their IDs).
+ * schemaVersion 3 dotted IDs become class names and folders (the backup's settings follow). Before schemaVersion 4
+ * the puzzles' initial cells are renamed to black and white, and runs and experiments are left out (their traces
+ * were recorded with the old cell states).
  * Imported code is never compiled or run here.
  */
 export async function planBackupImport(
@@ -109,8 +124,8 @@ export async function planBackupImport(
 ): Promise<ImportPlan> {
   if (text.length > MAX_IMPORT_BYTES) throw new Error('バックアップが大きすぎます（上限 50 MB）。');
   const data = JSON.parse(text) as Omit<Backup, 'schemaVersion'> & { schemaVersion: number; pluginVersions?: LegacyVersion[] };
-  if (data?.format !== BACKUP_FORMAT || ![1, 2, 3].includes(data.schemaVersion))
-    throw new Error('このアプリのバックアップ（schemaVersion 1〜3）ではありません。');
+  if (data?.format !== BACKUP_FORMAT || ![1, 2, 3, 4].includes(data.schemaVersion))
+    throw new Error('このアプリのバックアップ（schemaVersion 1〜4）ではありません。');
   for (const name of ['puzzles', 'plugins', 'runs'] as const) {
     if (!Array.isArray(data[name])) throw new Error(`${name} が配列ではありません。`);
   }
@@ -129,14 +144,16 @@ export async function planBackupImport(
   if (!plugins.every(p => p.build === undefined || ['source', 'sourceHash', 'artifactHash', 'entryType'].every(k => has(p.build, k))))
     throw new Error('コンパイル済みプラグインの形式が不正です。');
   if (!data.runs.every(r => has(r, 'id') && Array.isArray(r.trace?.steps))) throw new Error('実行記録の形式が不正です。');
-  const experiments = data.experiments ?? [];
+  const old = data.schemaVersion < 4;
+  const experiments = old ? [] : data.experiments ?? [];
   if (!Array.isArray(experiments) || !experiments.every(e => has(e, 'id') && Array.isArray(e.runs) && Array.isArray(e.definition?.conditions)))
     throw new Error('実験の形式が不正です。');
   const validRole = (role: unknown) => role === undefined || role === 'deduction' || role === 'completion' || role === 'strategy';
   if (!plugins.every(p => validRole(p.role) && validRole(p.build?.role))) throw new Error('未知のプラグインの種類があります。');
 
   const backup: Backup = {
-    format: BACKUP_FORMAT, schemaVersion: 3, exportedAt: data.exportedAt, puzzles: data.puzzles, plugins, runs: data.runs, experiments,
+    format: BACKUP_FORMAT, schemaVersion: 4, exportedAt: data.exportedAt,
+    puzzles: old ? data.puzzles.map(upgradeCellStates) : data.puzzles, plugins, runs: old ? [] : data.runs, experiments,
     settings: data.settings ? renameInSettings(upgradeSettings(data.settings), upgraded.renamed, upgraded.folders) : null,
   };
   const stores: ImportStore[] = ['puzzles', 'plugins', 'runs', 'experiments'];
@@ -147,7 +164,8 @@ export async function planBackupImport(
     if (duplicate !== undefined) throw new Error(`${store} に ${duplicate} が複数あります。`);
     for (const key of keys) if (await lookup(store, key)) conflicts.push({ store, key });
   }
-  return { backup, conflicts, counts: Object.fromEntries(stores.map(s => [s, (backup[s] ?? []).length])) as Record<ImportStore, number> };
+  const dropped = old ? { runs: data.runs.length, experiments: Array.isArray(data.experiments) ? data.experiments.length : 0 } : { runs: 0, experiments: 0 };
+  return { backup, conflicts, counts: Object.fromEntries(stores.map(s => [s, (backup[s] ?? []).length])) as Record<ImportStore, number>, dropped };
 }
 
 /**
