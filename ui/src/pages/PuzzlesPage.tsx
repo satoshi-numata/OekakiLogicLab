@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Empty, Field, useApp, useData, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
 import {
-  applyAssignments, cellKey, clueText, cluesFromPicture, download, emptyRows, fileSafe, formatTime, newId, now, parseClueText,
+  applyAssignments, cellKey, clueText, cluesFromPicture, emptyRows, formatTime, newId, now, parseClueText,
   puzzleJson, readFile, readPuzzleJson, setCell,
 } from '../model';
 import { puzzleKindLabels, puzzleKindOf, type Assignment, type PuzzleIssue, type PuzzleKind, type PuzzleRecord } from '../types';
@@ -221,6 +221,30 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
               </Field>
             </div>}
 
+            <details className="picture" open={pictureOpen} onToggle={e => setPictureOpen(e.currentTarget.open)}>
+              <summary>絵を描いてヒントを作る</summary>
+              {pictureOpen && <>
+              <div className="toolbar">
+                <span className="muted">クリック・ドラッグで黒を塗る（右クリックで消す）。絵は保存されず、ヒントだけが問題になります。</span>
+                <button onClick={() => {
+                  const { rowClues, columnClues } = cluesFromPicture(picture.map(r => [...r].map(c => c === '#')));
+                  change(isLine ? { rowText: clueText(rowClues) } : { rowText: clueText(rowClues), columnText: clueText(columnClues) });
+                }}>絵からヒントを作る</button>
+                <button onClick={() => setPicture(emptyRows(draft.width, draft.height))}>絵を消す</button>
+              </div>
+              <div className="board-scroll">
+                <BoardView
+                  width={draft.width} height={draft.height} rowClues={parsedRows.clues} columnClues={parsedColumns.clues} line={isLine}
+                  rows={picture} cellSize={settings.cellSize} label="下絵"
+                  paint={{
+                    next: (current, secondary) => (secondary || current === 'black' ? 'unknown' : 'black'),
+                    apply: (cell, s) => setPicture(p => setCell(p, cell, s)),
+                  }}
+                />
+              </div>
+              </>}
+            </details>
+
             <section className="initial-cells" aria-labelledby="initial-cells-title">
               <h3 id="initial-cells-title">初期マス</h3>
               <p className="muted">問題の一部として最初から確定しているマスです。推論の開始盤面に使われます。クリックで 未確定 → 黒 → 白、右クリックで白と未確定を切り替えます。</p>
@@ -256,36 +280,12 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
             <div className="toolbar">
               <button className="primary" onClick={save} disabled={parseErrors.length > 0 || !dirty}>保存</button>
               {!isLine && <button onClick={() => confirmLeave() && navigate(`solve?puzzle=${encodeURIComponent(draft.id)}`)} disabled={draft.isNew}>推論で開く</button>}
-              <button onClick={() => download(fileSafe(draft.title || draft.id) + '.puzzle.json', puzzleJson(record(draft)))} disabled={parseErrors.length > 0}>JSON を書き出す</button>
               <button onClick={() => { if (confirmLeave()) open({ ...toDraft(record(draft)), id: newId('puzzle'), title: draft.title + ' のコピー', isNew: true, createdAt: now() }); }} disabled={parseErrors.length > 0}>複製</button>
               <button className="danger" onClick={remove} disabled={draft.isNew}>削除</button>
               {dirty && <span className="muted">未保存の変更があります</span>}
             </div>
 
             {json && issues?.length === 0 && <ValidationPanel key={json} puzzle={record(draft)} json={json} />}
-            <details className="picture" open={pictureOpen} onToggle={e => setPictureOpen(e.currentTarget.open)}>
-              <summary>絵を描いてヒントを作る</summary>
-              {pictureOpen && <>
-              <div className="toolbar">
-                <span className="muted">クリック・ドラッグで黒を塗る（右クリックで消す）。絵は保存されず、ヒントだけが問題になります。</span>
-                <button onClick={() => {
-                  const { rowClues, columnClues } = cluesFromPicture(picture.map(r => [...r].map(c => c === '#')));
-                  change(isLine ? { rowText: clueText(rowClues) } : { rowText: clueText(rowClues), columnText: clueText(columnClues) });
-                }}>絵からヒントを作る</button>
-                <button onClick={() => setPicture(emptyRows(draft.width, draft.height))}>絵を消す</button>
-              </div>
-              <div className="board-scroll">
-                <BoardView
-                  width={draft.width} height={draft.height} rowClues={parsedRows.clues} columnClues={parsedColumns.clues} line={isLine}
-                  rows={picture} cellSize={settings.cellSize} label="下絵"
-                  paint={{
-                    next: (current, secondary) => (secondary || current === 'black' ? 'unknown' : 'black'),
-                    apply: (cell, s) => setPicture(p => setCell(p, cell, s)),
-                  }}
-                />
-              </div>
-              </>}
-            </details>
           </div>
         ) : (
           <Empty>左の一覧から問題を選ぶか、新規作成してください。</Empty>

@@ -43,16 +43,20 @@ async page => {
       tooLong.includes('clue.length') && tooLong.includes('ラインの長さは 5'), tooLong);
     await tab.getByLabel('ラインのヒント', { exact: true }).fill('3');
     await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
-    // The initial cells are shown at once, right below the clues: no tab to choose, and no source or license fields.
+    // Right below the clues: the folded 絵を描いてヒントを作る, then the initial cells, shown at once. No tabs, no source
+    // or license fields, and no JSON export button.
     const layout = await tab.evaluate(() => {
       const clue = document.querySelector('[aria-label="ラインのヒント"]').closest('label, .field');
-      const initial = document.querySelector('section.initial-cells');
+      const picture = document.querySelector('details.picture');
       return {
-        tabs: document.querySelectorAll('.editor-pane [role=tab]').length, next: clue?.nextElementSibling === initial,
+        tabs: document.querySelectorAll('.editor-pane [role=tab]').length, picture: clue?.nextElementSibling === picture,
+        initial: picture?.nextElementSibling === document.querySelector('section.initial-cells'),
         source: document.querySelector('.editor-pane').textContent.includes('出典'),
       };
     });
-    check('the initial cells sit right below the clues, with no tabs and no source or license fields', layout.tabs === 0 && layout.next && !layout.source, layout);
+    check('below the clues come 絵を描いてヒントを作る and then the initial cells; no tabs, source or license fields',
+      layout.tabs === 0 && layout.picture && layout.initial && !layout.source, layout);
+    check('there is no JSON export button for a puzzle', await button('JSON を書き出す').count() === 0, null);
     await tab.locator('section.initial-cells .cell[data-x="2"][data-y="0"]').click();
     const lineBoard = {
       cells: await tab.locator('.board .cell').count(), columnClues: await tab.locator('.board .clue.column').count(),
