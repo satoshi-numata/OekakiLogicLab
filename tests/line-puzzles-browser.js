@@ -140,6 +140,9 @@ public sealed class ${id} : LineDeductionPlugin
     };
     check('next to Compile, a line-unit Deduction offers the line puzzles and a Run button that waits for a compile',
       before.options.some(o => o.startsWith('L5（長さ 5 · ヒント 3）')) && before.disabled && before.title.includes('コンパイル'), before);
+    const runBox = await runGroup.getByRole('button', { name: '実行', exact: true }).boundingBox();
+    const editorTop = (await tab.locator('.code .monaco').boundingBox()).y;
+    check('the line puzzle and 実行 sit with ビルド in the bar above the editor', runBox.y + runBox.height <= editorTop, { runBox, editorTop });
     await compile();
     await runGroup.getByLabel('ラインの問題').selectOption({ label: 'L5（長さ 5 · ヒント 3）' });
     await runLine();

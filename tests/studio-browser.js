@@ -196,6 +196,9 @@ async page => {
     const actions = await tab.locator('.code .actions button').allInnerTexts();
     check('the bottom panel has no プラグイン情報 tab, and ビルド has no 補完 or 調べる button beside it',
       !bottomTabs.some(t => t.includes('プラグイン情報')) && !actions.some(t => /補完|調べる/.test(t)) && await button('ビルド').count() === 1, { bottomTabs, actions });
+    const buildBox = await button('ビルド').boundingBox();
+    const editorBox = await tab.locator('.code .monaco').boundingBox();
+    check('ビルド is in a bar above the editor', buildBox.y + buildBox.height <= editorBox.y && buildBox.x >= editorBox.x - 1, { buildBox, editorBox });
 
     const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout.v2')));
     await tab.reload();

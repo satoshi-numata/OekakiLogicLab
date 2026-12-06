@@ -568,17 +568,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
           {selected ? (
             <>
               <div className="code">
-                <div className="editor-area">
-                  <div ref={host} className="monaco" />
-                  {savedNotice > 0 && (
-                    <div key={savedNotice} className="save-notice" role="status" aria-live="polite" onAnimationEnd={() => setSavedNotice(0)}>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.8 2.8L16.5 9.5" />
-                      </svg>
-                      <span>下書きは自動保存されています</span>
-                    </div>
-                  )}
-                </div>
                 <div className="actions">
                   <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
                     title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}>ビルド <kbd>{shortcutLabel}</kbd></button>
@@ -594,6 +583,17 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                     </span>
                   )}
                   <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
+                </div>
+                <div className="editor-area">
+                  <div ref={host} className="monaco" />
+                  {savedNotice > 0 && (
+                    <div key={savedNotice} className="save-notice" role="status" aria-live="polite" onAnimationEnd={() => setSavedNotice(0)}>
+                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.8 2.8L16.5 9.5" />
+                      </svg>
+                      <span>下書きは自動保存されています</span>
+                    </div>
+                  )}
                 </div>
               </div>
 

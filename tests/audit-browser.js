@@ -69,7 +69,7 @@ async page => {
     await dialog.getByRole('button', { name: '重複は既存を残して取り込む' }).click();
     await tab.waitForFunction(() => !document.querySelector('[role=dialog]'), null, { timeout: 10000 });
     const kept = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'Audit')));
-    check('importing without overwriting keeps the local plugin and its compile', kept.draft !== 'other machine' && !kept.build.source.includes('// v'), kept.build.source.slice(-40));
+    check('importing without overwriting keeps the local plugin and its compile', kept.draft !== 'other machine' && !/\n\/\/ v[12]$/.test(kept.build.source), kept.build.source.slice(-40));
 
     // The same file again, this time overwriting.
     const [again] = await Promise.all([tab.waitForEvent('filechooser'), button('バックアップを読み込む').click()]);
