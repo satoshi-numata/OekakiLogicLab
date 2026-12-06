@@ -431,7 +431,7 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 }
 
 /* Studio: running a line-unit Deduction on a line puzzle. */
-.line-run { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.line-run { display: inline-flex; align-items: center; gap: 6px; }
 .line-run select { max-width: 280px; }
 .line-run-result { display: grid; gap: 6px; }
 .line-run-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
@@ -448,3 +448,42 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 .solution { margin: 0; }
 .solution figcaption { font-size: 13px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
 .primary kbd { background: transparent; color: inherit; border-color: rgba(255, 255, 255, 0.55); opacity: 0.85; margin-left: 2px; }
+
+/* The jump menu at the left of the editor's toolbar (as in the C/C++ Playground): the caret's item, and a list to jump to. */
+.jump-menu { position: relative; flex: 0 1 auto; min-width: 0; max-width: 45%; }
+.jump-menu-btn {
+  display: flex; align-items: center; gap: 4px; max-width: 100%; min-width: 8rem; padding: 3px 4px 3px 8px;
+  border: 1px solid var(--line); border-radius: 4px; background: var(--soft); color: var(--ink); font-weight: normal; font-size: 13px;
+}
+.jump-menu-btn:disabled { color: var(--muted); }
+.jump-menu-btn svg { flex: none; color: var(--muted); }
+.jump-menu-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: left; }
+.jump-menu-popup {
+  position: absolute; top: calc(100% + 4px); left: 0; z-index: 40; display: flex; flex-direction: column;
+  min-width: max(100%, 16rem); width: max-content; max-width: min(480px, 70vw); max-height: min(400px, 60vh);
+  background: var(--panel); border: 1px solid var(--line); border-radius: 6px; box-shadow: 0 10px 24px rgba(28, 49, 54, 0.18);
+  font-size: 13px; overflow: hidden;
+}
+.jump-menu-filter { flex: none; margin: 6px; padding: 4px 8px; border-radius: 4px; }
+.jump-menu-filter:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.jump-menu-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0; padding: 0 0 4px; list-style: none; }
+.jump-menu-empty { margin: 0; padding: 4px 12px 10px; color: var(--muted); }
+/* Members of a type are indented. */
+.jump-menu-item {
+  display: flex; align-items: baseline; gap: 1rem; position: relative; color: var(--ink); white-space: nowrap; cursor: pointer;
+  padding: 5px 12px 5px calc(1.6rem + var(--jump-menu-depth, 0) * 1rem);
+}
+.jump-menu-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* What the item is (関数, 変数 …), small at the right. */
+.jump-menu-item-kind { margin-left: auto; color: var(--muted); font-size: 11px; }
+/* TODO, FIXME and MARK comments: the kind in colour; MARK (and #region) in bold as a section heading. */
+.jump-menu-item[data-comment="TODO"] .jump-menu-item-kind { color: var(--accent); }
+.jump-menu-item[data-comment="FIXME"] .jump-menu-item-kind { color: var(--warn); }
+.jump-menu-item[data-comment="MARK"] .jump-menu-item-label, .jump-menu-item[data-comment="#region"] .jump-menu-item-label { font-weight: 600; }
+/* MARK: - separators (not items). */
+.jump-menu-separator { height: 0; margin: 4px 0; border-top: 1px solid var(--line); }
+.jump-menu-item.active, .jump-menu-item:hover { background: var(--soft); }
+/* The item the caret is in. */
+.jump-menu-item[aria-selected="true"]::before { content: "✓"; position: absolute; left: 0.55rem; color: var(--accent); }
+/* The toolbar: the jump menu at the left, the build and run buttons at the right. */
+.actions .toolbar-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }

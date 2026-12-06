@@ -47,7 +47,7 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 dotnet test --project tests/Validator.Tests # 検証器・全列挙照合
 dotnet test --project tests/Engine.Tests          # ネイティブテスト
 npm run check                           # TypeScript の型検査
-node --test tests/trace.test.mjs tests/audit-regression.test.mjs # 履歴の再生、コンパイル記録・取込・実行制御の単体テスト
+node --test tests/trace.test.mjs tests/audit-regression.test.mjs tests/outline.test.mjs # 履歴の再生、コンパイル記録・取込・実行制御、ジャンプメニューの一覧の単体テスト
 npm run build                           # dist/ を再生成（NuGet はロックファイル固定）
 npm start                               # http://127.0.0.1:38471/
 ```

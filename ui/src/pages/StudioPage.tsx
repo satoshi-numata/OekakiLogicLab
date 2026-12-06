@@ -14,6 +14,7 @@ import { allFolders, fileName, simpleName } from '../files';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
+import { JumpMenu } from '../components/JumpMenu';
 import { resolve } from '../reference/apiReference';
 
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
@@ -45,8 +46,10 @@ function loadLayout(): StudioLayout {
   }
 }
 
-/** The ビルド shortcut as this platform writes it. */
-const shortcutLabel = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘B' : 'Ctrl+B';
+/** The ビルド and 実行 shortcuts as this platform writes them. */
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+const shortcutLabel = isMac ? '⌘B' : 'Ctrl+B';
+const runShortcutLabel = isMac ? '⌘↩' : 'Ctrl+Enter';
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
 
@@ -127,6 +130,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const lookupSeq = useRef(0);
   /** What Cmd/Ctrl+B does: the same as pressing the ビルド button when it is enabled. */
   const buildShortcut = useRef<() => void>(() => undefined);
+  /** What Cmd/Ctrl+Return does: presses the 実行 button when it is enabled; null when there is no 実行 button. */
+  const runShortcut = useRef<(() => void) | null>(null);
+  /** The editor, for the jump menu (which follows its model, content and caret). */
+  const [editorInstance, setEditorInstance] = useState<monaco.editor.IStandaloneCodeEditor | null>(null);
   lookup.current = async (explicit: boolean) => {
     const instance = editor.current;
     const model = instance?.getModel();
@@ -177,6 +184,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     if (!host.current) return;
     const instance = monaco.editor.create(host.current, { ...editorOptions, ariaLabel: 'C# プラグインエディタ', model: null });
     editor.current = instance;
+    setEditorInstance(instance);
     const owned = models.current;
     let cursorTimer: number | undefined;
     instance.addAction({
@@ -196,16 +204,24 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       for (const model of owned.values()) model.dispose();
       owned.clear();
       editor.current = null;
+      setEditorInstance(null);
     };
   }, [selected !== null]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Cmd/Ctrl+S: drafts save themselves, so instead of the browser's "save page" write any pending draft now and
   // briefly say so at the editor's bottom right (as the C/C++ Playground does). Pressing again restarts the notice.
-  // Cmd/Ctrl+B presses the ビルド button, wherever the focus is on this page.
+  // Cmd/Ctrl+B presses the ビルド button, wherever the focus is on this page. Cmd/Ctrl+Return presses the 実行 button
+  // (line-unit Deductions only); there it is kept from the editor, which would otherwise insert a line below.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
       const key = event.key.toLowerCase();
+      if (key === 'enter' && runShortcut.current && !event.isComposing) {
+        event.preventDefault();
+        event.stopPropagation();
+        runShortcut.current();
+        return;
+      }
       if (key === 'b') {
         event.preventDefault();
         buildShortcut.current();
@@ -529,6 +545,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     : !chosenLine ? '「問題」でラインの問題を作成してください。'
     : run.active ? '推論の実行中は使えません（実行を終えるかリセットしてください）。'
     : !executionReady ? '実行 Worker を準備中です。' : '';
+  const canRun = !lineBlocked && shownLineRun?.kind !== 'busy';
+  runShortcut.current = selected && kind === 'line' ? () => { if (canRun) void runLine(); } : null;
 
   return (
     <section className="page studio">
@@ -569,20 +587,25 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
             <>
               <div className="code">
                 <div className="actions">
-                  <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
-                    title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}>ビルド <kbd>{shortcutLabel}</kbd></button>
-                  {kind === 'line' && (
-                    <span className="line-run" role="group" aria-label="ラインの問題で実行">
-                      <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => setLinePuzzleId(e.target.value)} disabled={!linePuzzles?.length}>
-                        {linePuzzles?.length
-                          ? linePuzzles.map(p => <option key={p.id} value={p.id}>{p.title}（長さ {p.width} · ヒント {p.rowClues[0]?.join(' ') || '0'}）</option>)
-                          : <option value="">ラインの問題がありません</option>}
-                      </select>
-                      <button onClick={runLine} disabled={!!lineBlocked || shownLineRun?.kind === 'busy'}
-                        title={lineBlocked || '前回コンパイルしたコードで、選んだラインの問題を解きます。結果は下の「実行結果」タブに出ます'}>実行</button>
-                    </span>
-                  )}
-                  <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
+                  <JumpMenu editor={editorInstance} />
+                  <span className="toolbar-end">
+                    <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
+                    {kind === 'line' && (
+                      <span className="line-run" role="group" aria-label="ラインの問題で実行">
+                        <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => setLinePuzzleId(e.target.value)} disabled={!linePuzzles?.length}>
+                          {linePuzzles?.length
+                            ? linePuzzles.map(p => <option key={p.id} value={p.id}>{p.title}（長さ {p.width} · ヒント {p.rowClues[0]?.join(' ') || '0'}）</option>)
+                            : <option value="">ラインの問題がありません</option>}
+                        </select>
+                        <button onClick={runLine} disabled={!canRun} aria-label="実行" aria-keyshortcuts="Meta+Enter Control+Enter"
+                          title={lineBlocked || `前回コンパイルしたコードで、選んだラインの問題を解きます。結果は下の「実行結果」タブに出ます（${runShortcutLabel}）`}>
+                          実行 <kbd>{runShortcutLabel}</kbd>
+                        </button>
+                      </span>
+                    )}
+                    <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
+                      title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}>ビルド <kbd>{shortcutLabel}</kbd></button>
+                  </span>
                 </div>
                 <div className="editor-area">
                   <div ref={host} className="monaco" />
