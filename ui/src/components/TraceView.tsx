@@ -7,7 +7,18 @@ import type { Highlights } from './BoardView';
 /** Which tags the board shows: one layer, every layer, or none. */
 export type TagView = number | 'all' | 'none';
 
-const opCell = (o: Operation) => (o.op === 'explain' ? null : cellKey(o));
+/** The reasons of the writes by cell; a cell written more than once with different reasons gets one line each. */
+function reasonsByCell(ops: Operation[]): Map<string, string> | undefined {
+  const byCell = new Map<string, string[]>();
+  for (const o of ops) {
+    if (!o.reason) continue;
+    const key = cellKey(o);
+    const list = byCell.get(key) ?? [];
+    if (!list.includes(o.reason)) list.push(o.reason);
+    byCell.set(key, list);
+  }
+  return byCell.size ? new Map([...byCell].map(([key, list]) => [key, list.join('\n')])) : undefined;
+}
 
 /**
  * Highlights for the board after `revision` steps: the step that produced it (cells it set, cells whose tags it
@@ -18,15 +29,16 @@ export function stepHighlights(trace: Trace | null, revision: number, operation?
   const step = trace && revision > 0 ? trace.steps[revision - 1] : undefined;
   const termination = trace && revision === trace.steps.length && operation === undefined ? trace.termination : null;
   const ops = step ? operationsOf(step).slice(0, operation) : [];
-  const current = operation !== undefined && operation > 0 ? ops.slice(0, operation).reverse().find(o => o.op !== 'explain') : undefined;
+  const current = operation !== undefined && operation > 0 ? ops[ops.length - 1] : undefined;
   // The clues the writes were drawn from: every one in the step, or only the current write's while stepping through it.
   const named = operation !== undefined ? (current ? [current] : []) : ops;
   const clues = named.flatMap(o => (o.op === 'cell' && o.clue ? [o.clue] : []));
   return {
+    reasons: step ? reasonsByCell(ops) : undefined,
     clues: clues.length ? clues : undefined,
-    changed: step ? new Set(ops.filter(o => o.op === 'cell').map(o => cellKey(o as Operation & { op: 'cell' }))) : undefined,
-    tagChanged: step ? new Set(ops.filter(o => o.op === 'tag').map(o => cellKey(o as Operation & { op: 'tag' }))) : undefined,
-    current: current ? opCell(current) ?? undefined : undefined,
+    changed: step ? new Set(ops.filter(o => o.op === 'cell').map(cellKey)) : undefined,
+    tagChanged: step ? new Set(ops.filter(o => o.op === 'tag').map(cellKey)) : undefined,
+    current: current ? cellKey(current) : undefined,
     lines: step ? linesOf(step) : undefined,
     problemCells: termination?.cell ? new Set([cellKey(termination.cell)]) : undefined,
     problemLines: termination ? [...termination.lines, ...termination.puzzleIssues.flatMap(i => (i.line ? [i.line] : []))] : undefined,
@@ -144,7 +156,7 @@ export function StepDetail({ step, title = '選択中の一手', operation, onSe
   return (
     <section className="detail" aria-label={title}>
       <h3>{title}: #{step.stepIndex} · {step.pluginId}</h3>
-      <p className="explanation">{explanationOf(step) || '（説明なし）'}</p>
+      <p className="explanation">{explanationOf(step) || '（理由の記録なし）'}</p>
       <dl>
         <dt>確定</dt>
         <dd>{step.assignments.map(a => `${cellLabel(a)}=${a.state === 'black' ? '黒' : '白'}`).join('、') || 'なし'}</dd>

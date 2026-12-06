@@ -41,8 +41,7 @@ async page => {
         for (var y = ${from}; y <= ${to}; y++) {
           var row = board.GetRow(y);
           if (!row.Contains(CellState.Unknown)) continue;
-          for (var x = 0; x < 5; x++) row.SetAnswer(x, Answer[y][x] == '#' ? CellState.Black : CellState.White);
-          board.Explain("test fixture row " + y);
+          for (var x = 0; x < 5; x++) row.SetAnswer(x, Answer[y][x] == '#' ? CellState.Black : CellState.White, reason: "test fixture row " + y);
           return;
         }
       }

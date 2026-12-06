@@ -116,9 +116,10 @@ export function describeStep(step: StepEvent): string {
 
 /** A step's operation in words, for the history. */
 export function describeOperation(o: Operation): string {
-  if (o.op === 'cell') return `${cellLabel(o)} を${o.state === 'black' ? '黒' : '白'}に確定${o.clue ? `（${clueLabel(o.clue)}から）` : ''}`;
-  if (o.op === 'tag') return o.tag === null ? `${cellLabel(o)} のレイヤー ${o.layer} のタグを消す` : `${cellLabel(o)} のレイヤー ${o.layer} にタグ「${o.tag}」`;
-  return `説明: ${o.text}`;
+  const what = o.op === 'cell'
+    ? `${cellLabel(o)} を${o.state === 'black' ? '黒' : '白'}に確定${o.clue ? `（${clueLabel(o.clue)}から）` : ''}`
+    : o.tag === null ? `${cellLabel(o)} のレイヤー ${o.layer} のタグを消す` : `${cellLabel(o)} のレイヤー ${o.layer} にタグ「${o.tag}」`;
+  return o.reason ? `${what} — ${o.reason}` : what;
 }
 
 // ---- Puzzle JSON (design document 13.2) -----------------------------------------------------

@@ -38,9 +38,8 @@ public sealed class AcceptanceTests
     {
         var fixture = new Scripted(board =>
         {
-            board.SetAnswer(2, 2, CellState.Black);
-            board.SetAnswer(0, 0, CellState.White);
-            board.Explain("fixed fixture");
+            board.SetAnswer(2, 2, CellState.Black, "fixed fixture");
+            board.SetAnswer(0, 0, CellState.White, "fixed fixture");
         });
         var plugin = new PluginBinding("fixture.fixed", "1.2.3", fixture) { ArtifactHash = "sha256:test" };
         var session = new ReasoningSession(Puzzles.Cross5(), [plugin]);
@@ -51,8 +50,8 @@ public sealed class AcceptanceTests
         Assert.Equal(1, step.Number);
         Assert.Equal(0, step.BeforeRevision);
         Assert.Equal(new PluginRef("fixture.fixed", "1.2.3", "sha256:test"), step.Plugin);
-        Assert.Equal<Operation>([new CellOperation(new Cell(2, 2), CellState.Black), new CellOperation(new Cell(0, 0), CellState.White),
-            new ExplainOperation("fixed fixture")], step.Operations);
+        Assert.Equal<Operation>([new CellOperation(new Cell(2, 2), CellState.Black, null, "fixed fixture"),
+            new CellOperation(new Cell(0, 0), CellState.White, null, "fixed fixture")], step.Operations);
         Assert.Equal([new CellAssignment(2, 2, CellState.Black), new CellAssignment(0, 0, CellState.White)], step.Changes);
         Assert.Empty(step.AlreadyKnown);
         Assert.Null(step.Line);
@@ -72,8 +71,7 @@ public sealed class AcceptanceTests
         var rule = new ScriptedLine(line =>
         {
             if (line.Id != LineRef.Row(0)) return;
-            foreach (var i in expected) line.SetAnswer(i, CellState.Black);
-            line.Explain("A03 fixture");
+            foreach (var i in expected) line.SetAnswer(i, CellState.Black, reason: "A03 fixture");
         });
         var session = new ReasoningSession(Puzzles.Line10Clue7(), [new PluginBinding("fixture.a03", "0.0.1", rule)]);
         var step = session.Step().Step!;
@@ -183,21 +181,23 @@ public sealed class SchedulingTests
     {
         var plugin = new Scripted(board =>
         {
-            board.Explain("first");
-            board.SetAnswer(0, 0, CellState.White);
-            board.SetTag(0, 1, 2, "1");
+            board.SetAnswer(0, 0, CellState.White, "first");
+            board.SetTag(0, 1, 2, "1", "first");
             board.GetColumn(4).SetAnswer(0, CellState.White);
-            board.Explain("second");
+            board.GetRow(4).SetTag(0, 0, "2", "second");
+            board.SetAnswer(4, 4, CellState.White, "");
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         var step = session.Step().Step!;
         Assert.Equal<Operation>([
-            new ExplainOperation("first"), new CellOperation(new Cell(0, 0), CellState.White), new TagOperation(new Cell(0, 1), 2, "1"),
-            new CellOperation(new Cell(4, 0), CellState.White), new ExplainOperation("second")], step.Operations);
+            new CellOperation(new Cell(0, 0), CellState.White, null, "first"), new TagOperation(new Cell(0, 1), 2, "1", "first"),
+            new CellOperation(new Cell(4, 0), CellState.White), new TagOperation(new Cell(0, 4), 0, "2", "second"),
+            new CellOperation(new Cell(4, 4), CellState.White)], step.Operations);
+        // The step's explanation lists each reason once, in the order written; an empty reason is none.
         Assert.Equal("first\nsecond", step.Explanation);
-        Assert.Equal([new TagAssignment(new Cell(0, 1), 2, "1")], step.TagChanges);
+        Assert.Equal([new TagAssignment(new Cell(0, 1), 2, "1"), new TagAssignment(new Cell(0, 4), 0, "2")], step.TagChanges);
         Assert.Equal("1", session.Board!.GetTag(0, 1, 2));
-        Assert.Equal(1, session.Statistics[0].TagWrites);
+        Assert.Equal(2, session.Statistics[0].TagWrites);
     }
 
     [Fact]
@@ -347,17 +347,27 @@ public sealed class ClueTests
     {
         var rule = new Scripted(board =>
         {
-            board.SetAnswer(2, 0, CellState.Black, Axis.Column, 0);
+            board.SetAnswer(2, 0, CellState.Black, Axis.Column, 0, "column 3");
             board.SetAnswer(0, 0, CellState.White);
+            board.SetTag(1, 0, 0, "t", "tagged");
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("trace", rule)], new EngineOptions { MaxSteps = 1 });
         session.Run();
         var json = Interchange.SerializeTrace(session.ToTrace());
         var operations = System.Text.Json.Nodes.JsonNode.Parse(json)!["steps"]![0]!["operations"]!.AsArray();
         Assert.Equal("""{"line":{"axis":"column","index":2},"index":0}""", operations[0]!["clue"]!.ToJsonString());
+        Assert.Equal("column 3", (string?)operations[0]!["reason"]);
         Assert.Null(operations[1]!["clue"]);
-        var read = Interchange.ParseTrace(json).Steps[0].Operations.OfType<CellOperation>().Select(o => o.Clue);
-        Assert.Equal([new ClueRef(LineRef.Column(2), 0), null], read);
+        Assert.Null(operations[1]!["reason"]);
+        Assert.Equal("tagged", (string?)operations[2]!["reason"]);
+        var read = Interchange.ParseTrace(json).Steps[0];
+        Assert.Equal([new ClueRef(LineRef.Column(2), 0), null], read.Operations.OfType<CellOperation>().Select(o => o.Clue));
+        Assert.Equal(["column 3", null, "tagged"], read.Operations.Select(o => o.Reason));
+
+        // Engine 0.4 recorded explanations as operations of their own; reading leaves them out.
+        var old = System.Text.Json.Nodes.JsonNode.Parse(json)!;
+        old["steps"]![0]!["operations"]!.AsArray().Add(System.Text.Json.Nodes.JsonNode.Parse("""{"op":"explain","text":"old"}"""));
+        Assert.Equal(3, Interchange.ParseTrace(old.ToJsonString()).Steps[0].Operations.Count);
     }
 
     [Theory]
@@ -794,7 +804,7 @@ public sealed class HistoryTests
         steps.RemoveAt(0);
         Assert.Throws<ReplayException>(() => Replay.Apply(trace.InitialBoard!, steps));
         steps = [.. trace.Steps];
-        steps[0] = steps[0] with { Operations = [new ExplainOperation("nothing")] };
+        steps[0] = steps[0] with { Operations = [] };
         Assert.Throws<ReplayException>(() => Replay.Apply(trace.InitialBoard!, steps));
         steps[0] = steps[0] with { Operations = [new TagOperation(new Cell(0, 0), 0, null)] };
         Assert.Throws<ReplayException>(() => Replay.Apply(trace.InitialBoard!, steps));

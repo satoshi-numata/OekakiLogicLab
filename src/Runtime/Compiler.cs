@@ -64,7 +64,8 @@ public static partial class CompilerService
     /// <summary>
     /// Says what to write instead of only "inaccessible" (DeductionPlugin cannot be inherited directly), "no suitable
     /// method found to override" (no plugin method takes a CancellationToken; Infer and InferLine take a writable board
-    /// or line), "type not found" (Deduction and Evidence are gone) or "indexer is read only" (cells are set with SetAnswer).
+    /// or line), "type not found" (Deduction and Evidence are gone), "indexer is read only" (cells are set with SetAnswer) or
+    /// "no member Explain" (reasons go with each write).
     /// </summary>
     private static string Explain(Diagnostic d) =>
         d.Id is "CS0122" or "CS1729" && DirectDeductionBase().IsMatch(d.GetMessage())
@@ -74,10 +75,15 @@ public static partial class CompilerService
             : d.Id == "CS0115" && ReadOnlyInfer().IsMatch(d.GetMessage())
             ? "Deduction は推論を返さず、渡された盤面に書き込みます。public override void InferLine(ILine line)（ライン単位）か public override void Infer(IBoard board)（ボード単位）と書き、line.SetAnswer(i, CellState.Black) のように確定し、line.SetTag(i, layer, \"1\") でタグを書きます。"
             : d.Id is "CS0246" && DeductionTypes().IsMatch(d.GetMessage())
-            ? "Deduction と Evidence はなくなりました。推論は渡された盤面（IBoard・ILine）に直接書き込み、説明は Explain(\"…\") で書きます。"
+            ? "Deduction と Evidence はなくなりました。推論は渡された盤面（IBoard・ILine）に直接書き込みます。理由は SetAnswer・SetTag の最後の引数 reason に書きます。"
             : d.Id == "CS0200" && CellIndexer().IsMatch(d.GetMessage())
             ? "添字（line[i]・board[x, y]）は読むだけです。マスを確定するときは line.SetAnswer(i, CellState.Black) か board.SetAnswer(x, y, CellState.Black) と書きます。元にしたヒントがあれば、その番号も渡せます（line.SetAnswer(i, CellState.Black, 0)、board.SetAnswer(x, y, CellState.Black, Axis.Row, 0)）。"
+            : d.Id == "CS1061" && ExplainCall().IsMatch(d.GetMessage())
+            ? "Explain はなくなりました。理由は書込みごとに、SetAnswer・SetTag の最後の引数 reason に書きます（例: line.SetAnswer(i, CellState.Black, 0, \"両端からの重なり\")、ヒントの番号がなければ line.SetAnswer(i, CellState.White, reason: \"…\")）。"
             : d.GetMessage();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"'(IBoard|ILine)'.*'Explain'")]
+    private static partial System.Text.RegularExpressions.Regex ExplainCall();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(IReadOnlyBoard|IReadOnlyList<CellState>|IReadOnlyLine|IBoard|ILine)\.this\[")]
     private static partial System.Text.RegularExpressions.Regex CellIndexer();

@@ -6,7 +6,7 @@ namespace OekakiLogic.Engine;
 public static class EngineInfo
 {
     /// <summary>エンジンの版。意味が変わる変更で上げる。</summary>
-    public const string Version = "0.4.0";
+    public const string Version = "0.5.0";
 
     /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
     public const string Strategy = "priority-restart-v1";
@@ -83,20 +83,20 @@ public sealed record EngineOptions
     public TimeSpan? RunTimeLimit { get; init; }
 }
 
-/// <summary>一手の中の 1 つの操作。プラグインが盤面に書き込んだ順に記録する（効果のない書込みは含めない）。</summary>
-public abstract record Operation;
+/// <summary>
+/// 一手の中の 1 つの操作。プラグインが盤面に書き込んだ順に記録する（効果のない書込みは含めない）。
+/// Reason はプラグインが書込みに添えた理由（なければ null）。
+/// </summary>
+public abstract record Operation(Cell Cell, string? Reason);
 
 /// <summary>ヒントの参照: 行・列 Line の Index 番目（0 始まり）のヒント。</summary>
 public readonly record struct ClueRef(LineRef Line, int Index);
 
 /// <summary>未確定のマスを黒か白に確定した。Clue はプラグインが示した、結論の元にしたヒント（なければ null）。</summary>
-public sealed record CellOperation(Cell Cell, CellState State, ClueRef? Clue = null) : Operation;
+public sealed record CellOperation(Cell Cell, CellState State, ClueRef? Clue = null, string? Reason = null) : Operation(Cell, Reason);
 
 /// <summary>マスのレイヤーにタグを書いた（Tag が null なら消した）。</summary>
-public sealed record TagOperation(Cell Cell, int Layer, string? Tag) : Operation;
-
-/// <summary>一手の説明を書き足した。</summary>
-public sealed record ExplainOperation(string Text) : Operation;
+public sealed record TagOperation(Cell Cell, int Layer, string? Tag, string? Reason = null) : Operation(Cell, Reason);
 
 /// <summary>
 /// 受理された一手。プラグインの 1 回の呼出し（ライン単位なら 1 本の InferLine）が盤面に書いたもので、
@@ -129,8 +129,8 @@ public sealed record Step(
     public IReadOnlyList<TagAssignment> TagChanges =>
         Operations.OfType<TagOperation>().Select(o => new TagAssignment(o.Cell, o.Layer, o.Tag)).ToArray();
 
-    /// <summary>説明（Explain で書いたものを改行でつないだもの）。</summary>
-    public string Explanation => string.Join("\n", Operations.OfType<ExplainOperation>().Select(o => o.Text));
+    /// <summary>この手の理由: 書込みに添えた理由を、重複を除いて書き込んだ順に改行でつないだもの。</summary>
+    public string Explanation => string.Join("\n", Operations.Select(o => o.Reason).OfType<string>().Distinct());
 }
 
 /// <summary>実行が終了した理由。</summary>

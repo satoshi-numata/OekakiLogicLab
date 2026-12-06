@@ -7,6 +7,7 @@
       "summary": "盤面全体（IBoard）を受け取り、論理的に導けるマスを黒・白に確定し、推論タグを書き込む。複数の行・列にまたがる推論を書ける。",
       "rules": [
         "結果は戻り値ではなく、渡された盤面に書き込む。board.SetAnswer(x, y, CellState.Black) で確定し（元にしたヒントの番号も渡せる）、board.SetTag(x, y, layer, \"1\") でタグを書く。",
+        "書込みの理由は SetAnswer・SetTag の最後の引数 reason に書く（例: board.SetAnswer(x, y, CellState.Black, \"重なり\")）。理由は書込みごとに記録され、履歴の操作の一覧とマスのツールチップに表示される。",
         "1 回の Infer で書いた内容が一手になる。盤面が変わらなければ（同じ値の書込みだけなら）一手にならず、次のプラグインに進む。",
         "推論タグはマスごとに Board.LayerCount 枚のレイヤーを持ち、呼出しが終わっても盤面に残る。次の呼出しで読み返し、要らなくなったら ClearTags で消す。",
         "エンジンは一手を受理したら盤面を更新し、改めて先頭のプラグインから呼ぶ。一度の呼出しで連鎖的に進める必要はない。",
@@ -23,6 +24,7 @@
       "summary": "行・列を 1 本ずつ（ILine）受け取り、そのヒントとマス・タグだけからマスを確定し、タグを書き込む。盤面全体は見えない。",
       "rules": [
         "渡されるのは 1 本の行・列（ILine）だけ。line.SetAnswer(i, CellState.White) で確定し（元にしたヒントの番号も渡せる）、line.SetTag(i, layer, \"1\") でタグを書く。書けるのはその行・列のマスだけ。",
+        "書込みの理由は SetAnswer・SetTag の最後の引数 reason に書く（例: line.SetAnswer(i, CellState.Black, 0, \"両端からの重なり\")）。理由は書込みごとに記録され、履歴の操作の一覧とマスのツールチップに表示される。",
         "エンジンは行を上から、次に列を左から順に InferLine を呼ぶ。盤面を変えた最初の呼出しが一手になり、盤面を更新してから改めて 1 行目から呼ぶ。",
         "推論タグはマスごとに Board.LayerCount 枚のレイヤーを持ち、呼出しが終わっても盤面に残る。行で書いたタグを、列を調べるときに読める。",
         "既知の値と衝突する書込み・Unknown の書込み・範囲外の位置・存在しないレイヤー・不正なタグは INVALID_DEDUCTION で止まる（例外を握りつぶしても記録される）。",
@@ -163,7 +165,7 @@
           ]
         }
       ],
-      "example": "public sealed class MyBoardDeduction : BoardDeductionPlugin\n{\n    public override void Infer(IBoard board)\n    {\n        foreach (var line in board.Lines)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.Black); line.SetTag(i, 0, \"1\");\n        }\n        board.Explain(\"理由\");\n    }\n}"
+      "example": "public sealed class MyBoardDeduction : BoardDeductionPlugin\n{\n    public override void Infer(IBoard board)\n    {\n        foreach (var line in board.Lines)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.Black, 0, \"理由\"); line.SetTag(i, 0, \"1\");\n        }\n    }\n}"
     },
     {
       "name": "LineDeductionPlugin",
@@ -171,7 +173,7 @@
       "kind": "abstract class",
       "signature": "public abstract class LineDeductionPlugin : DeductionPlugin",
       "summary": "ライン単位の Deduction の基底クラス。InferLine で行・列を 1 本だけ受け取り、そのヒントとマスだけから推論する（盤面全体は見えない）。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、InferLine を override する。",
-      "example": "public sealed class MyLineDeduction : LineDeductionPlugin\n{\n    public override void InferLine(ILine line)\n    {\n        for (var i = 0; i < line.Length; i++)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.White, 0); または line.SetTag(i, 0, \"1\");\n        }\n        line.Explain(\"理由\");\n    }\n}",
+      "example": "public sealed class MyLineDeduction : LineDeductionPlugin\n{\n    public override void InferLine(ILine line)\n    {\n        for (var i = 0; i < line.Length; i++)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.White, 0, \"理由\"); または line.SetTag(i, 0, \"1\");\n        }\n    }\n}",
       "members": [
         {
           "name": "InferLine",
@@ -272,7 +274,7 @@
           "name": "Describe",
           "signature": "public virtual string Describe()",
           "summary": "このプラグインの特徴を説明する文字列を返す。コンパイルに成功するたびに 1 回呼ばれ、スタジオのツールチップ・プラグイン情報や推論の並びに表示される。既定は \"このプラグインの特徴\"。",
-          "example": "public override string Describe() => \"行の両端から、ヒントの長さだけ確実に塗れるマスを確定する\";"
+          "example": "public override string Describe()\n{\n    return \"行の両端から、ヒントの長さだけ確実に塗れるマスを確定する\";\n}"
         }
       ]
     },
@@ -311,41 +313,38 @@
         "推論タグはマスごとに Board.LayerCount 枚のレイヤーに 1 つずつ書ける文字列（Board.MaxTagLength 文字まで、改行などの制御文字は不可）。呼出しが終わっても盤面に残り、次の呼出しや他のプラグインが読める。",
         "書いた値はその呼出しの中ですぐに読み返せる。"
       ],
-      "example": "board.SetAnswer(2, 0, CellState.Black, Axis.Row, 0); // 1 行目の 1 つ目のヒントから確定\nboard.SetAnswer(0, 0, CellState.White);              // 対応するヒントなし\nboard.SetTag(3, 0, 0, \"1\");                          // レイヤー 0 にタグ\nboard.ClearTags(1);                                  // レイヤー 1 を全部消す\nboard.Explain(\"1 行目のヒント 3 から\");",
+      "example": "board.SetAnswer(2, 0, CellState.Black, Axis.Row, 0, \"1 行目のヒント 3 から\"); // 1 行目の 1 つ目のヒントから確定\nboard.SetAnswer(0, 0, CellState.White);                             // 対応するヒントも理由もなし\nboard.SetTag(3, 0, 0, \"1\");                                         // レイヤー 0 にタグ\nboard.ClearTags(1);                                                 // レイヤー 1 を全部消す",
       "members": [
         {
           "name": "SetAnswer",
-          "signature": "void SetAnswer(int x, int y, CellState state)\nvoid SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex)\nvoid SetAnswer(Cell cell, CellState state)\nvoid SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex)",
-          "summary": "マスを state（Black か White）に確定する。axis と clueIndex を渡すと、この結論の元にしたヒント（axis が Axis.Row なら y 行目、Axis.Column なら x 列目のヒントの clueIndex 番目、0 始まり）が履歴に記録される。clueIndex が -1 なら対応するヒントはない。",
+          "signature": "void SetAnswer(int x, int y, CellState state, string? reason = null)\nvoid SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex, string? reason = null)\nvoid SetAnswer(Cell cell, CellState state, string? reason = null)\nvoid SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex, string? reason = null)",
+          "summary": "マスを state（Black か White）に確定する。axis と clueIndex を渡すと、この結論の元にしたヒント（axis が Axis.Row なら y 行目、Axis.Column なら x 列目のヒントの clueIndex 番目、0 始まり）が履歴に記録される。clueIndex が -1 なら対応するヒントはない。reason に書いた理由も書込みごとに記録される。",
           "params": {
             "axis": "ヒントを持つ行・列の向き。そのマスを通る行（Axis.Row）か列（Axis.Column）。",
-            "clueIndex": "その行・列の Clues の添字（0 始まり）。-1 は対応するヒントなし。"
+            "clueIndex": "その行・列の Clues の添字（0 始まり）。-1 は対応するヒントなし。",
+            "reason": "この書込みの理由（任意）。履歴の操作の一覧・マスのツールチップ・一手の説明に表示される。省略か空文字列なら記録しない。"
           },
           "throws": {
             "InvalidOperationException": "既に別の値に確定しているマスに書いた、または Unknown を書いた（エンジンが投げる。実行は INVALID_DEDUCTION で止まる）。",
             "ArgumentOutOfRangeException": "盤面の外を指定した（write.bounds）、または clueIndex が -1 でもその行・列のヒントの番号でもない・axis が未定義（write.clue）。どちらも INVALID_DEDUCTION。"
           },
-          "example": "var row = board.GetRow(y);\nboard.SetAnswer(x, y, CellState.Black, Axis.Row, row.Clues.Count - 1); // 最後のヒントから"
+          "example": "var row = board.GetRow(y);\nboard.SetAnswer(x, y, CellState.Black, Axis.Row, row.Clues.Count - 1, \"最後のヒントが右端に届く\");\nboard.SetAnswer(0, 0, CellState.White, \"どのヒントも届かない\");"
         },
         {
           "name": "SetTag",
-          "signature": "void SetTag(int x, int y, int layer, string? tag)\nvoid SetTag(Cell cell, int layer, string? tag)",
-          "summary": "マスのレイヤー layer に推論タグを書く。null か空文字列で消す。同じタグを書き直しても何も変わらない。",
+          "signature": "void SetTag(int x, int y, int layer, string? tag, string? reason = null)\nvoid SetTag(Cell cell, int layer, string? tag, string? reason = null)",
+          "summary": "マスのレイヤー layer に推論タグを書く。null か空文字列で消す。同じタグを書き直しても何も変わらない。reason に書いた理由は書込みごとに記録される。",
           "params": {
             "layer": "0 ～ Board.LayerCount-1。",
-            "tag": "Board.MaxTagLength 文字までの文字列。null か \"\" で消す。"
+            "tag": "Board.MaxTagLength 文字までの文字列。null か \"\" で消す。",
+            "reason": "この書込みの理由（任意）。履歴の操作の一覧・マスのツールチップ・一手の説明に表示される。省略か空文字列なら記録しない。"
           },
-          "example": "board.SetTag(x, y, 0, \"1\");  // 左から数えて 1 つ目のブロックの可能性\nboard.SetTag(x, y, 1, \"1\");  // 右から数えて 1 つ目のブロックの可能性"
+          "example": "board.SetTag(x, y, 0, \"1\", \"左詰めで 1 つ目のブロックが届く\");\nboard.SetTag(x, y, 1, \"1\");  // 理由は省略できる"
         },
         {
           "name": "ClearTags",
           "signature": "void ClearTags(int layer)\nvoid ClearTags()",
-          "summary": "全マスから、レイヤー layer のタグ（引数なしなら全レイヤーのタグ）を消す。消したマスごとに操作が記録される。"
-        },
-        {
-          "name": "Explain",
-          "signature": "void Explain(string text)",
-          "summary": "この一手の説明を書き足す。履歴に表示される。複数回呼ぶと改行でつながる。説明だけでは盤面は変わらない（一手にならない）。"
+          "summary": "全マスから、レイヤー layer のタグ（引数なしなら全レイヤーのタグ）を消す。消したマスごとに操作が記録される。理由は記録しない。"
         },
         {
           "name": "GetRow",
@@ -389,39 +388,37 @@
       "notes": [
         "規則は IBoard と同じ。位置（position）は行なら左から、列なら上から 0 始まり。範囲外の位置に書くと INVALID_DEDUCTION（write.bounds）で止まる。添字（line[i]）は読むだけで、代入はできない。"
       ],
-      "example": "for (var i = 0; i < line.Length; i++)\n{\n    if (line.GetAnswer(i) == CellState.Unknown && /* 1 つ目のヒントから成立したとき */ false)\n        line.SetAnswer(i, CellState.White, 0);\n}\nline.SetTag(0, 0, \"1\");\nline.Explain(\"理由\");",
+      "example": "for (var i = 0; i < line.Length; i++)\n{\n    if (line.GetAnswer(i) == CellState.Unknown && /* 1 つ目のヒントから成立したとき */ false)\n        line.SetAnswer(i, CellState.White, 0, \"理由\");\n}\nline.SetTag(0, 0, \"1\");",
       "members": [
         {
           "name": "SetAnswer",
-          "signature": "void SetAnswer(int position, CellState state, int clueIndex = -1)",
-          "summary": "position 番目のマスを state（Black か White）に確定する。clueIndex には、この結論の元にしたこの行・列のヒントの番号（Clues の添字、0 始まり）を渡す。省略（-1）なら対応するヒントはない。ヒントの番号は履歴の操作に記録される。",
+          "signature": "void SetAnswer(int position, CellState state, int clueIndex = -1, string? reason = null)",
+          "summary": "position 番目のマスを state（Black か White）に確定する。clueIndex には、この結論の元にしたこの行・列のヒントの番号（Clues の添字、0 始まり）を渡す。省略（-1）なら対応するヒントはない。ヒントの番号と reason に書いた理由は、履歴の操作に記録される。",
           "params": {
-            "clueIndex": "Clues の添字（0 始まり）。-1（既定）は対応するヒントなし。"
+            "clueIndex": "Clues の添字（0 始まり）。-1（既定）は対応するヒントなし。",
+            "reason": "この書込みの理由（任意）。履歴の操作の一覧・マスのツールチップ・一手の説明に表示される。省略か空文字列なら記録しない。"
           },
           "throws": {
             "InvalidOperationException": "既に別の値に確定しているマスに書いた、または Unknown を書いた（INVALID_DEDUCTION）。",
             "ArgumentOutOfRangeException": "position が範囲外（write.bounds）、または clueIndex が -1 でもヒントの番号でもない（write.clue）。どちらも INVALID_DEDUCTION。"
           },
-          "example": "line.SetAnswer(i, CellState.Black, 0);  // 1 つ目のヒントから黒\nline.SetAnswer(j, CellState.White);      // 対応するヒントなし"
+          "example": "line.SetAnswer(i, CellState.Black, 0, \"両端から詰めた重なり\");  // 1 つ目のヒントから黒\nline.SetAnswer(j, CellState.White, reason: \"どのブロックも届かない\");  // 対応するヒントなし\nline.SetAnswer(k, CellState.White);  // 理由も省略できる"
         },
         {
           "name": "SetTag",
-          "signature": "void SetTag(int position, int layer, string? tag)",
-          "summary": "position 番目のマスのレイヤー layer に推論タグを書く。null か空文字列で消す。",
+          "signature": "void SetTag(int position, int layer, string? tag, string? reason = null)",
+          "summary": "position 番目のマスのレイヤー layer に推論タグを書く。null か空文字列で消す。reason に書いた理由は書込みごとに記録される。",
           "params": {
             "layer": "0 ～ Board.LayerCount-1。",
-            "tag": "Board.MaxTagLength 文字までの文字列。null か \"\" で消す。"
-          }
+            "tag": "Board.MaxTagLength 文字までの文字列。null か \"\" で消す。",
+            "reason": "この書込みの理由（任意）。履歴の操作の一覧・マスのツールチップ・一手の説明に表示される。省略か空文字列なら記録しない。"
+          },
+          "example": "line.SetTag(i, 0, \"1\", \"1 つ目のブロックが届く\");"
         },
         {
           "name": "ClearTags",
           "signature": "void ClearTags(int layer)\nvoid ClearTags()",
-          "summary": "この行・列の全マスから、レイヤー layer のタグ（引数なしなら全レイヤーのタグ）を消す。"
-        },
-        {
-          "name": "Explain",
-          "signature": "void Explain(string text)",
-          "summary": "この一手の説明を書き足す。履歴に表示される。"
+          "summary": "この行・列の全マスから、レイヤー layer のタグ（引数なしなら全レイヤーのタグ）を消す。理由は記録しない。"
         }
       ]
     },

@@ -26,7 +26,10 @@ export function pluginTemplate(className = 'MyDeduction', kind: PluginKind = 'bo
 
 public sealed class ${className} : CompletionPlugin
 {
-    public override string Describe() => "このプラグインの特徴";
+    public override string Describe()
+    {
+        return "このプラグインの特徴";
+    }
 
     public override CompletionStatus Check(IReadOnlyBoard board)
     {
@@ -40,7 +43,10 @@ using OekakiLogic.Api;
 
 public sealed class ${className} : StrategyPlugin
 {
-    public override string Describe() => "このプラグインの特徴";
+    public override string Describe()
+    {
+        return "このプラグインの特徴";
+    }
 
     public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)
     {
@@ -56,17 +62,19 @@ using OekakiLogic.Api;
 // 書いた内容は呼出しが終わると盤面に反映され、一手になる。このままでは何も書かないので、実行すると STALLED（手詰まり）になる。
 public sealed class ${className} : LineDeductionPlugin
 {
-    public override string Describe() => "このプラグインの特徴";
+    public override string Describe()
+    {
+        return "このプラグインの特徴";
+    }
 
     public override void InferLine(ILine line)
     {
         for (var i = 0; i < line.Length; i++)
         {
             // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
-            // line.SetAnswer(i, CellState.White);     // 白に確定（黒なら CellState.Black）
-            // line.SetAnswer(i, CellState.Black, 0); // 1 つ目のヒント（line.Clues[0]）から黒に確定
-            // line.SetTag(i, 0, "1");                 // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
-            // line.Explain("理由");                   // 履歴に出る説明
+            // line.SetAnswer(i, CellState.White);             // 白に確定（黒なら CellState.Black）
+            // line.SetAnswer(i, CellState.Black, 0, "理由"); // 1 つ目のヒント（line.Clues[0]）から黒に確定。理由は履歴に出る
+            // line.SetTag(i, 0, "1");                         // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }
@@ -80,17 +88,19 @@ using OekakiLogic.Api;
 // 書いた内容は呼出しが終わると盤面に反映され、一手になる。このままでは何も書かないので、実行すると STALLED（手詰まり）になる。
 public sealed class ${className} : BoardDeductionPlugin
 {
-    public override string Describe() => "このプラグインの特徴";
+    public override string Describe()
+    {
+        return "このプラグインの特徴";
+    }
 
     public override void Infer(IBoard board)
     {
         foreach (var line in board.Lines)
         {
             // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
-            // line.SetAnswer(0, CellState.White);     // 白に確定（黒なら CellState.Black）
-            // line.SetAnswer(0, CellState.Black, 0); // この行・列の 1 つ目のヒントから黒に確定
-            // line.SetTag(0, 0, "1");                 // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
-            // board.Explain("理由");                  // 履歴に出る説明
+            // line.SetAnswer(0, CellState.White);             // 白に確定（黒なら CellState.Black）
+            // line.SetAnswer(0, CellState.Black, 0, "理由"); // この行・列の 1 つ目のヒントから黒に確定。理由は履歴に出る
+            // line.SetTag(0, 0, "1");                         // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }

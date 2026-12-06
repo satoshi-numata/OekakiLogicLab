@@ -227,10 +227,11 @@ async page => {
       };
     }), id);
     const referenceRecord = await pluginOf('Reference');
-    check('a new plugin keeps no name, author, method category or description; its template has Describe()',
+    check('a new plugin keeps no name, author, method category or description; its template has Describe() with a return',
       ['title', 'author', 'methodCategory', 'description'].every(k => !(k in referenceRecord)) && referenceRecord.folder === ''
         && referenceRecord.draft.includes('public sealed class Reference : BoardDeductionPlugin')
-        && referenceRecord.draft.includes('public override string Describe() => "このプラグインの特徴";'), referenceRecord);
+        && referenceRecord.draft.includes('    public override string Describe()\n    {\n        return "このプラグインの特徴";\n    }\n')
+        && !referenceRecord.draft.includes('Explain'), referenceRecord);
 
     // Folders are made and named by the person.
     const dialog = tab.getByRole('dialog');
@@ -399,8 +400,8 @@ async page => {
         get.onsuccess = () => { const b = get.result.build; ok({ unit: b.unit, role: b.role, apiVersion: b.apiVersion, description: b.description }); open.result.close(); };
       };
     }));
-    check('a compiled line Deduction is recorded as role deduction, unit line, API v7, with what Describe() returned',
-      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 7 && lineBuild.description === 'このプラグインの特徴', lineBuild);
+    check('a compiled line Deduction is recorded as role deduction, unit line, API v8, with what Describe() returned',
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 8 && lineBuild.description === 'このプラグインの特徴', lineBuild);
 
     // Describe(): the compile asks the plugin for its description and shows it in the info tab and the list.
     const lineSource = await draftOf('LineSample');
@@ -467,6 +468,16 @@ async page => {
     const indexer = await tab.locator('[data-testid=diagnostics]').innerText();
     check('assigning through the indexer is explained: the indexer only reads, SetAnswer sets the cell (with the clue)',
       indexer.includes('line.SetAnswer(i, CellState.Black)') && indexer.includes('Axis.Row, 0'), indexer);
+    await tab.keyboard.press(`${mod}+z`);
+
+    // Explain (API v7) is gone: the reason goes with each write.
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void InferLine(ILine line) { line.Explain("x"); }\n}\n');
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('Explain はなくなりました'), null, { timeout: 30000 });
+    const explain = await tab.locator('[data-testid=diagnostics]').innerText();
+    check('calling Explain is explained: the reason is the last argument of SetAnswer and SetTag',
+      explain.includes('reason') && explain.includes('line.SetAnswer(i, CellState.Black, 0, "両端からの重なり")'), explain);
     await tab.keyboard.press(`${mod}+z`);
 
     // ---- Explorer rows and deleting from the list ----------------------------------------------------

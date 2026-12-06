@@ -65,13 +65,14 @@ internal sealed class WorkingBoard : IBoard
 
     public CellState GetAnswer(Cell cell) => Read(cell);
 
-    public void SetAnswer(int x, int y, CellState state) => Write(new Cell(x, y), state, null);
+    public void SetAnswer(int x, int y, CellState state, string? reason = null) => Write(new Cell(x, y), state, null, reason);
 
-    public void SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex) => SetAnswer(new Cell(x, y), state, axis, clueIndex);
+    public void SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex, string? reason = null) =>
+        SetAnswer(new Cell(x, y), state, axis, clueIndex, reason);
 
-    public void SetAnswer(Cell cell, CellState state) => Write(cell, state, null);
+    public void SetAnswer(Cell cell, CellState state, string? reason = null) => Write(cell, state, null, reason);
 
-    public void SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex)
+    public void SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex, string? reason = null)
     {
         Begin();
         if (!Contains(cell)) throw Violate("write.bounds", $"{cell} は盤面（{Width} × {Height}）の外です。", cell, new ArgumentOutOfRangeException(nameof(cell), cell, $"{cell} は盤面の外です。"));
@@ -82,7 +83,7 @@ internal sealed class WorkingBoard : IBoard
             _ => throw Violate("write.clue", $"{cell} のヒントの向き {axis} は未定義です。Axis.Row か Axis.Column を書いてください。", cell,
                 new ArgumentOutOfRangeException(nameof(axis), axis, "未定義の Axis です。")),
         };
-        Write(cell, state, Clue(line, clueIndex, cell));
+        Write(cell, state, Clue(line, clueIndex, cell), reason);
     }
 
     public bool Contains(Cell cell) => Start.Contains(cell);
@@ -95,9 +96,9 @@ internal sealed class WorkingBoard : IBoard
         return tags.TryGetValue((Index(cell), layer), out var tag) ? tag : current;
     }
 
-    public void SetTag(int x, int y, int layer, string? tag) => SetTag(new Cell(x, y), layer, tag);
+    public void SetTag(int x, int y, int layer, string? tag, string? reason = null) => SetTag(new Cell(x, y), layer, tag, reason);
 
-    public void SetTag(Cell cell, int layer, string? tag)
+    public void SetTag(Cell cell, int layer, string? tag, string? reason = null)
     {
         Begin();
         if (!Contains(cell)) throw Violate("write.bounds", $"{cell} は盤面（{Width} × {Height}）の外なのでタグを書けません。", cell, new ArgumentOutOfRangeException(nameof(cell), cell, $"{cell} は盤面の外です。"));
@@ -107,7 +108,7 @@ internal sealed class WorkingBoard : IBoard
         catch (ArgumentException ex) { throw Violate("tag.invalid", $"{cell} のレイヤー {layer} に書いたタグが不正です: {ex.Message}", cell, ex); }
         if (GetTag(cell, layer) == normalized) return;
         tags[(Index(cell), layer)] = normalized;
-        operations.Add(new TagOperation(cell, layer, normalized));
+        operations.Add(new TagOperation(cell, layer, normalized, Reason(reason)));
     }
 
     public void ClearTags(int layer)
@@ -122,13 +123,6 @@ internal sealed class WorkingBoard : IBoard
     public void ClearTags()
     {
         for (var layer = 0; layer < Board.LayerCount; layer++) ClearTags(layer);
-    }
-
-    public void Explain(string text)
-    {
-        Begin();
-        ArgumentNullException.ThrowIfNull(text);
-        operations.Add(new ExplainOperation(text));
     }
 
     public ILine GetRow(int y) =>
@@ -183,7 +177,10 @@ internal sealed class WorkingBoard : IBoard
         return new ClueRef(line, clueIndex);
     }
 
-    private void Write(Cell cell, CellState state, ClueRef? clue)
+    /// <summary>A reason as recorded: null for none (null or empty).</summary>
+    private static string? Reason(string? reason) => string.IsNullOrEmpty(reason) ? null : reason;
+
+    private void Write(Cell cell, CellState state, ClueRef? clue, string? reason)
     {
         Begin();
         if (!Contains(cell)) throw Violate("write.bounds", $"{cell} は盤面（{Width} × {Height}）の外です。", cell, new ArgumentOutOfRangeException(nameof(cell), cell, $"{cell} は盤面の外です。"));
@@ -199,7 +196,7 @@ internal sealed class WorkingBoard : IBoard
         if (current != CellState.Unknown)
             throw Violate("write.conflict", $"{cell} は既に {current} なので {state} にはできません。", cell, new InvalidOperationException($"{cell} は既に {current} です。"));
         cells[Index(cell)] = state;
-        operations.Add(new CellOperation(cell, state, clue));
+        operations.Add(new CellOperation(cell, state, clue, Reason(reason)));
     }
 
     private void Begin()
@@ -230,7 +227,7 @@ internal sealed class WorkingBoard : IBoard
 
         public CellState GetAnswer(int position) => this[position];
 
-        public void SetAnswer(int position, CellState state, int clueIndex = -1)
+        public void SetAnswer(int position, CellState state, int clueIndex = -1, string? reason = null)
         {
             if ((uint)position >= (uint)Length)
             {
@@ -239,14 +236,14 @@ internal sealed class WorkingBoard : IBoard
                     new ArgumentOutOfRangeException(nameof(position), position, $"位置は 0 ～ {Length - 1} です。"));
             }
             var cell = line.ToCell(position);
-            board.Write(cell, state, board.Clue(Id, clueIndex, cell));
+            board.Write(cell, state, board.Clue(Id, clueIndex, cell), reason);
         }
 
         public Cell ToCell(int position) => line.ToCell(position);
 
         public string? GetTag(int position, int layer) => board.GetTag(line.ToCell(position), layer);
 
-        public void SetTag(int position, int layer, string? tag)
+        public void SetTag(int position, int layer, string? tag, string? reason = null)
         {
             if ((uint)position >= (uint)Length)
             {
@@ -254,7 +251,7 @@ internal sealed class WorkingBoard : IBoard
                 throw board.Violate("write.bounds", $"{Describe(Id)}の位置 {position} はありません（0 ～ {Length - 1}）。", null,
                     new ArgumentOutOfRangeException(nameof(position), position, $"位置は 0 ～ {Length - 1} です。"));
             }
-            board.SetTag(line.ToCell(position), layer, tag);
+            board.SetTag(line.ToCell(position), layer, tag, reason);
         }
 
         public void ClearTags(int layer)
@@ -268,8 +265,6 @@ internal sealed class WorkingBoard : IBoard
         {
             for (var layer = 0; layer < Board.LayerCount; layer++) ClearTags(layer);
         }
-
-        public void Explain(string text) => board.Explain(text);
 
         public IEnumerator<CellState> GetEnumerator()
         {

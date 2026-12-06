@@ -87,8 +87,7 @@ internal sealed class AnswerKey(string[] answer) : IDeductionPlugin
         for (var x = 0; x < board.Width; x++)
         {
             if (board[x, y] != CellState.Unknown) continue;
-            board.SetAnswer(x, y, answer[y][x] == '#' ? CellState.Black : CellState.White);
-            board.Explain("answer key fixture");
+            board.SetAnswer(x, y, answer[y][x] == '#' ? CellState.Black : CellState.White, "answer key fixture");
             return;
         }
     }

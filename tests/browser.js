@@ -23,8 +23,7 @@ async page => {
     {
         if (line.Axis != Axis.Row) return;
         for (var x = 0; x < line.Length; x++)
-            line.SetAnswer(x, Answer[line.Index][x] == '#' ? CellState.Black : CellState.White);
-        line.Explain("test fixture row " + line.Index);
+            line.SetAnswer(x, Answer[line.Index][x] == '#' ? CellState.Black : CellState.White, reason: "test fixture row " + line.Index);
     }
 }
 `;

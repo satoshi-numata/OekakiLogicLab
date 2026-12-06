@@ -406,7 +406,7 @@ public static class Interchange
             writer.WriteStartObject();
             switch (operation)
             {
-                case CellOperation(var cell, var state, var clue):
+                case CellOperation(var cell, var state, var clue, var reason):
                     writer.WriteString("op", "cell");
                     writer.WriteNumber("x", cell.X);
                     writer.WriteNumber("y", cell.Y);
@@ -420,17 +420,15 @@ public static class Interchange
                         writer.WriteNumber("index", c.Index);
                         writer.WriteEndObject();
                     }
+                    if (reason is not null) writer.WriteString("reason", reason);
                     break;
-                case TagOperation(var cell, var layer, var tag):
+                case TagOperation(var cell, var layer, var tag, var reason):
                     writer.WriteString("op", "tag");
                     writer.WriteNumber("x", cell.X);
                     writer.WriteNumber("y", cell.Y);
                     writer.WriteNumber("layer", layer);
                     writer.WriteString("tag", tag);
-                    break;
-                case ExplainOperation(var text):
-                    writer.WriteString("op", "explain");
-                    writer.WriteString("text", text);
+                    if (reason is not null) writer.WriteString("reason", reason);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(step), operation, "未知の操作です。");
@@ -550,16 +548,21 @@ public static class Interchange
             throw Error($"手番 {number} のリビジョンが手番と一致しません。");
         var known = element.TryGetProperty("alreadyKnown", out var k) ? ReadAssignments(k, "alreadyKnown") : [];
         var line = element.TryGetProperty("line", out var l) && l.ValueKind != JsonValueKind.Null ? ReadLine(l) : (LineRef?)null;
-        return new Step(number, plugin, Array(Property(element, "operations"), "operations").Select(ReadOperation).ToArray(), known) { Line = line };
+        return new Step(number, plugin, Array(Property(element, "operations"), "operations").Select(ReadOperation).OfType<Operation>().ToArray(), known) { Line = line };
     }
 
-    private static Operation ReadOperation(JsonElement element) => RequiredString(element, "op") switch
+    /// <summary>
+    /// One write. Engine 0.4 also recorded explanations as operations of their own ("explain"); they changed nothing
+    /// on the board and are left out (null).
+    /// </summary>
+    private static Operation? ReadOperation(JsonElement element) => RequiredString(element, "op") switch
     {
         "cell" => new CellOperation(ReadCell(element), ParseState(RequiredString(element, "state")),
             element.TryGetProperty("clue", out var clue) && clue.ValueKind != JsonValueKind.Null
-                ? new ClueRef(ReadLine(Property(clue, "line")), RequiredInt(clue, "index")) : null),
-        "tag" => new TagOperation(ReadCell(element), RequiredInt(element, "layer"), OptionalString(element, "tag")),
-        "explain" => new ExplainOperation(RequiredString(element, "text")),
+                ? new ClueRef(ReadLine(Property(clue, "line")), RequiredInt(clue, "index")) : null,
+            OptionalString(element, "reason")),
+        "tag" => new TagOperation(ReadCell(element), RequiredInt(element, "layer"), OptionalString(element, "tag"), OptionalString(element, "reason")),
+        "explain" => null,
         var op => throw Error($"未知の操作: {op}"),
     };
 

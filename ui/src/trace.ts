@@ -40,10 +40,11 @@ export function hostTermination(status: RunStatus, code: string, message: string
 
 // ---- Steps as operations, and tags ----------------------------------------------------------
 
-/** A step's writes in order. */
-export const operationsOf = (step: StepEvent): Operation[] => step.operations;
+/** A step's writes in order. Records from API v7 may also hold "explain" entries, which are left out. */
+export const operationsOf = (step: StepEvent): Operation[] =>
+  step.operations.filter(o => o.op === 'cell' || o.op === 'tag');
 
-/** A step's explanation (its Explain texts joined by newlines). */
+/** A step's explanation (the distinct reasons of its writes, joined by newlines). */
 export const explanationOf = (step: StepEvent) => step.explanation;
 
 /** The lines to highlight for a step: the line a line-unit plugin was called on. */

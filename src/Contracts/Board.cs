@@ -43,22 +43,20 @@ public interface ILine : IReadOnlyLine
     /// position 番目のマスを state（<see cref="CellState.Black"/> か <see cref="CellState.White"/>）に確定する。未確定のマスを確定するか、
     /// 既に同じ値のマスに同じ値を書くことだけができる。clueIndex には、この結論の元にしたこの行・列のヒントの番号
     /// （<see cref="IReadOnlyLine.Clues"/> の 0 始まりの添字）を書く。既定の -1 は対応するヒントがないことを表す。
+    /// reason には、その結論の理由（人が読む説明。履歴に表示される）を書く。null か空文字列なら理由なし。
     /// </summary>
     /// <exception cref="InvalidOperationException">既に別の値に確定しているマスに書いた、または <see cref="CellState.Unknown"/> を書いた。</exception>
     /// <exception cref="ArgumentOutOfRangeException">position が範囲外、または clueIndex が -1 でもヒントの番号でもない。</exception>
-    void SetAnswer(int position, CellState state, int clueIndex = -1);
+    void SetAnswer(int position, CellState state, int clueIndex = -1, string? reason = null);
 
-    /// <summary>position 番目のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。</summary>
-    void SetTag(int position, int layer, string? tag);
+    /// <summary>position 番目のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。reason はその理由（省略可）。</summary>
+    void SetTag(int position, int layer, string? tag, string? reason = null);
 
     /// <summary>この行・列の全マスから、レイヤー layer のタグを消す。</summary>
     void ClearTags(int layer);
 
     /// <summary>この行・列の全マスから、全レイヤーのタグを消す。</summary>
     void ClearTags();
-
-    /// <summary>この一手の説明を書き足す（履歴に表示される）。複数回呼ぶと改行でつながる。</summary>
-    void Explain(string text);
 }
 
 /// <summary>読み取り専用の盤面。プラグインはこの型だけを通して盤面を読む。</summary>
@@ -111,26 +109,29 @@ public interface IReadOnlyBoard
 }
 
 /// <summary>
-/// 書き込める盤面（BoardDeductionPlugin.Infer に渡される）。<see cref="SetAnswer(int, int, CellState)"/> でマスを黒・白に確定し、
+/// 書き込める盤面（BoardDeductionPlugin.Infer に渡される）。<see cref="SetAnswer(int, int, CellState, string)"/> でマスを黒・白に確定し、
 /// マスごとの推論タグを書き込める。書いた内容は呼出しが終わると盤面に反映され、一手として記録される。
 /// 行・列（<see cref="ILine"/>）を通して書いてもよい。
 /// </summary>
 public interface IBoard : IReadOnlyBoard
 {
-    /// <summary>(x, y) のマスを state に確定する（<see cref="ILine.SetAnswer"/> と同じ規則）。対応するヒントはない。</summary>
-    void SetAnswer(int x, int y, CellState state);
+    /// <summary>
+    /// (x, y) のマスを state に確定する（<see cref="ILine.SetAnswer"/> と同じ規則）。対応するヒントはない。
+    /// reason には、その結論の理由（人が読む説明。履歴に表示される）を書く。null か空文字列なら理由なし。
+    /// </summary>
+    void SetAnswer(int x, int y, CellState state, string? reason = null);
 
     /// <summary>
     /// (x, y) のマスを state に確定し、元にしたヒントを記録する。axis が <see cref="Axis.Row"/> なら y 行目、<see cref="Axis.Column"/>
-    /// なら x 列目のヒントの番号（0 始まり）を clueIndex に書く。-1 なら対応するヒントはない。
+    /// なら x 列目のヒントの番号（0 始まり）を clueIndex に書く。-1 なら対応するヒントはない。reason はその理由（省略可）。
     /// </summary>
-    void SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex);
+    void SetAnswer(int x, int y, CellState state, Axis axis, int clueIndex, string? reason = null);
 
-    /// <summary>cell のマスを state に確定する。対応するヒントはない。</summary>
-    void SetAnswer(Cell cell, CellState state);
+    /// <summary>cell のマスを state に確定する。対応するヒントはない。reason はその理由（省略可）。</summary>
+    void SetAnswer(Cell cell, CellState state, string? reason = null);
 
-    /// <summary>cell のマスを state に確定し、元にした axis 方向の行・列のヒントの番号を記録する。</summary>
-    void SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex);
+    /// <summary>cell のマスを state に確定し、元にした axis 方向の行・列のヒントの番号を記録する。reason はその理由（省略可）。</summary>
+    void SetAnswer(Cell cell, CellState state, Axis axis, int clueIndex, string? reason = null);
 
     /// <summary>y 行目。</summary>
     new ILine GetRow(int y);
@@ -150,20 +151,17 @@ public interface IBoard : IReadOnlyBoard
     /// <summary>全行のあとに全列を並べたもの。</summary>
     new IEnumerable<ILine> Lines { get; }
 
-    /// <summary>(x, y) のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。</summary>
-    void SetTag(int x, int y, int layer, string? tag);
+    /// <summary>(x, y) のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。reason はその理由（省略可）。</summary>
+    void SetTag(int x, int y, int layer, string? tag, string? reason = null);
 
-    /// <summary>cell のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。</summary>
-    void SetTag(Cell cell, int layer, string? tag);
+    /// <summary>cell のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。reason はその理由（省略可）。</summary>
+    void SetTag(Cell cell, int layer, string? tag, string? reason = null);
 
     /// <summary>全マスから、レイヤー layer のタグを消す。</summary>
     void ClearTags(int layer);
 
     /// <summary>全マスから、全レイヤーのタグを消す。</summary>
     void ClearTags();
-
-    /// <summary>この一手の説明を書き足す（履歴に表示される）。複数回呼ぶと改行でつながる。</summary>
-    void Explain(string text);
 }
 
 /// <summary>1 マスの 1 レイヤーへの推論タグの書込み。Tag が null なら消す。</summary>

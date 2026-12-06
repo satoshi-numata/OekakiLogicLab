@@ -17,11 +17,13 @@ export interface TagEntry extends Cell { layer: number; tag: string | null }
 /** A clue: the `index`-th (0-based) clue of a row or column. */
 export interface ClueRef { line: LineRef; index: number }
 
-/** One write a plugin made during a step, in order. A cell write may name the clue it was drawn from (API v6). */
+/**
+ * One write a plugin made during a step, in order. A cell write may name the clue it was drawn from (API v6); either
+ * write may carry the reason the plugin gave for it (API v8).
+ */
 export type Operation =
-  | { op: 'cell'; x: number; y: number; state: Known; clue?: ClueRef | null }
-  | { op: 'tag'; x: number; y: number; layer: number; tag: string | null }
-  | { op: 'explain'; text: string };
+  | { op: 'cell'; x: number; y: number; state: Known; clue?: ClueRef | null; reason?: string | null }
+  | { op: 'tag'; x: number; y: number; layer: number; tag: string | null; reason?: string | null };
 
 export interface StepEvent {
   stepIndex: number;
@@ -36,7 +38,7 @@ export interface StepEvent {
   /** Cells this step set (derived from the operations). */
   assignments: Assignment[];
   alreadyKnown: Assignment[];
-  /** The Explain texts joined by newlines (derived from the operations). */
+  /** The writes' distinct reasons joined by newlines (derived from the operations). */
   explanation: string;
 }
 
@@ -208,7 +210,7 @@ export const defaultSettings: Settings = {
   folders: [],
 };
 
-export const PLUGIN_API_VERSION = 7;
+export const PLUGIN_API_VERSION = 8;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';

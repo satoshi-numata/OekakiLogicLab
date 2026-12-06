@@ -23,6 +23,8 @@ export interface Highlights {
   current?: string;
   /** Clues the shown writes were drawn from (marked in the clue area). */
   clues?: ClueRef[];
+  /** The reasons the plugin gave for the shown writes, by cell key (one line per write). */
+  reasons?: Map<string, string>;
 }
 
 interface Props {
@@ -99,6 +101,7 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
       const tag = highlights.tags?.get(key);
       const stateText = state === 'black' ? '黒' : state === 'white' ? '白' : '未確定';
       const mark = highlights.overlay?.get(key);
+      const reason = highlights.reasons?.get(key);
       cells.push(
         <div
           key={key}
@@ -106,8 +109,8 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
           data-x={x}
           data-y={y}
           role="gridcell"
-          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'black' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}${tag ? ` タグ ${tag.title}` : ''}`}
-          title={[mark?.title, tag && `タグ ${tag.title}`].filter(Boolean).join('\n') || undefined}
+          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'black' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}${tag ? ` タグ ${tag.title}` : ''}${reason ? ` 理由 ${reason}` : ''}`}
+          title={[mark?.title, tag && `タグ ${tag.title}`, reason && `理由: ${reason}`].filter(Boolean).join('\n') || undefined}
           style={{ gridColumn: x + 2, gridRow: y + 2 }}
         >
           {mark && <span className="overlay" style={{ background: mark.color }}>{cellSize >= 20 && mark.text}</span>}
