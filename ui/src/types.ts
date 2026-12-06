@@ -126,7 +126,7 @@ export interface PuzzleSource { kind: string; license: string | null; reference?
 /**
  * A board puzzle (rows and columns), or a line puzzle: one line with its clues and no columns, kept in the board shape
  * (height 1, `rowClues` holds its clues, `columnClues` is empty). A line puzzle is run by a line-unit Deduction in the
- * studio; the solve page and experiments use board puzzles only.
+ * studio; the solve page uses board puzzles only.
  */
 export type PuzzleKind = 'board' | 'line';
 export const puzzleKindLabels: Record<PuzzleKind, string> = { board: 'ボード', line: 'ライン' };
@@ -239,75 +239,4 @@ export interface ValidationReport {
   witnesses: string[][];
   /** A check of a board alone (a puzzle or a run's start): the solutions found, at most two (absent in older reports). */
   solutions?: string[][];
-}
-
-// ---- Experiments (design document 12) -------------------------------------------------------
-
-/** How the conditions were generated. Only combinatorics over the chosen deductions; no reasoning. */
-export type DesignKind = 'compare' | 'single' | 'addition' | 'ablation' | 'subsets' | 'orders';
-
-export interface ExperimentPuzzle { id: string; title: string; tags: string[]; hash: string; body: PuzzleBody }
-
-export interface Condition {
-  id: string;
-  label: string;
-  /** Deductions in priority order (pinned versions). */
-  deductions: PluginRef[];
-  /** The baseline the other conditions are compared with (at most one). */
-  baseline?: boolean;
-  added?: string;
-  removed?: string;
-}
-
-export interface ExperimentDefinition {
-  format: 'oekaki-logic-lab-experiment';
-  schemaVersion: 1;
-  title: string;
-  design: { kind: DesignKind; plugins: PluginRef[]; base?: string[]; seed?: number; sample?: number };
-  puzzles: ExperimentPuzzle[];
-  conditions: Condition[];
-  completion: PluginRef | null;
-  strategy: PluginRef | null;
-  limits: Limits;
-  watchdogMs: number;
-  compiler: string;
-}
-
-export type VerificationStatus = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';
-
-export interface PluginContribution { pluginId: string; steps: number; cells: number; black: number }
-
-export interface ExperimentRun {
-  conditionId: string;
-  puzzleId: string;
-  status: RunStatus;
-  code: string;
-  steps: number;
-  /** Known cells at the start and at the end. */
-  initialKnown: number;
-  known: number;
-  total: number;
-  computeMs: number | null;
-  contributions: PluginContribution[];
-  statistics: PluginStatistics[];
-  finalRows: string[] | null;
-  /** sha256 of the canonical run condition (puzzle, start, pinned versions, strategy, limits, versions). */
-  conditionHash: string;
-  /** sha256 of the canonical trace (no timings). */
-  traceHash: string;
-  trace?: Trace;
-  verification?: { status: VerificationStatus; proven: number; refuted: number; unknown: number; unsat: number; oracle: string; timeMs: number };
-}
-
-export type ExperimentState = 'ready' | 'running' | 'paused' | 'done';
-
-export interface ExperimentRecord {
-  id: string;
-  createdAt: string;
-  updatedAt: string;
-  definition: ExperimentDefinition;
-  keepTraces: boolean;
-  state: ExperimentState;
-  runs: ExperimentRun[];
-  note: string;
 }

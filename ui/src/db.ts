@@ -1,7 +1,7 @@
 // IndexedDB storage (design document 13.1). Sources and compiled artifacts are kept apart; artifacts are a cache
 // keyed by hash, rebuilt by compiling the plugin again.
 import {
-  defaultSettings, type ArtifactRecord, type ExperimentRecord, type PluginRecord, type PuzzleRecord,
+  defaultSettings, type ArtifactRecord, type PluginRecord, type PuzzleRecord,
   type RunRecord, type Settings, type Trace, type ValidationReport,
 } from './types';
 import {
@@ -19,18 +19,18 @@ export interface Stores {
   artifacts: ArtifactRecord;
   runs: RunRecord;
   settings: Settings;
-  experiments: ExperimentRecord;
 }
 export type StoreName = keyof Stores;
 
 const keyPaths: Record<StoreName, string> = {
-  puzzles: 'id', plugins: 'id', artifacts: 'hash', runs: 'id', settings: 'id', experiments: 'id',
+  puzzles: 'id', plugins: 'id', artifacts: 'hash', runs: 'id', settings: 'id',
 };
 /**
  * Stores of a new database. Schemas v1–v4 also had `pluginVersions` (numbered versions, keyed
- * `${pluginId}@${version}`); v5 no longer uses it and leaves it as it was in databases that have it.
+ * `${pluginId}@${version}`); v5 no longer uses it and leaves it as it was in databases that have it. Databases made
+ * by earlier builds (v4–v7) also have `experiments`; the app no longer reads it and leaves its records as they are.
  */
-const newStores: StoreName[] = ['puzzles', 'plugins', 'artifacts', 'runs', 'settings', 'experiments'];
+const newStores: StoreName[] = ['puzzles', 'plugins', 'artifacts', 'runs', 'settings'];
 
 const request = <T>(r: IDBRequest<T>) =>
   new Promise<T>((resolve, reject) => {
@@ -60,7 +60,7 @@ export class Database {
         // ("human.edge-fill") become class names with the other parts as the folder; settings follow the new IDs.
         // v5: plugins keep one build (the last compile) instead of numbered versions. Each plugin gets its latest
         // version as its build; settings that named versions are read as plugin IDs (Database.settings).
-        // v4 adds the experiments store (batch runs, design 12/13.1).
+        // v4 added the experiments store (batch runs). Earlier builds made it; this one neither creates nor reads it.
         // v3: records with no role are deductions; missing policy selections use system defaults.
         // v2 adds optional run.validation. An absent map means no checks yet.
         if (event.oldVersion < 1) {
@@ -70,7 +70,6 @@ export class Database {
           }
           return;
         }
-        if (event.oldVersion < 4 && !db.objectStoreNames.contains('experiments')) db.createObjectStore('experiments', { keyPath: 'id' });
         if (event.oldVersion < 6) {
           const tx = open.transaction!;
           const upgrade = (builds: ReturnType<typeof buildsFromVersions>) => {
@@ -95,7 +94,7 @@ export class Database {
         if (event.oldVersion < 7) {
           const tx = open.transaction!;
           tx.objectStore('runs').clear();
-          tx.objectStore('experiments').clear();
+          if (db.objectStoreNames.contains('experiments')) tx.objectStore('experiments').clear();
           const puzzles = tx.objectStore('puzzles');
           const all = puzzles.getAll();
           all.onsuccess = () => { for (const puzzle of all.result as PuzzleRecord[]) puzzles.put(upgradeCellStates(puzzle)); };
@@ -169,7 +168,7 @@ export class Database {
     return next;
   }
 
-  /** Deletes a plugin and takes it out of the run settings. Its artifact stays in the cache (experiments may use it). */
+  /** Deletes a plugin and takes it out of the run settings. Its artifact stays in the cache (runs name it by hash). */
   async deletePlugin(pluginId: string): Promise<void> {
     const settings = await this.settings();
     await this.batch((put, remove) => {
@@ -199,7 +198,6 @@ export async function exportBackup(db: Database): Promise<Backup> {
     puzzles: await db.all('puzzles'),
     plugins: await db.all('plugins'),
     runs: await db.all('runs'),
-    experiments: await db.all('experiments'),
     settings: await db.settings(),
   };
 }

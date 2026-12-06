@@ -5,7 +5,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { build } from 'esbuild';
-import { finalRowsOf, summarizeTrace } from '../ui/src/experiment/analysis.ts';
 import { boardAt, countKnown, hostTermination, isTerminal } from '../ui/src/trace.ts';
 import {
   assemblyName, buildsFromVersions, codeId, importWrites, planBackupImport, refOf, upgradeCellStates, upgradePlugin, upgradeSettings,
@@ -26,13 +25,12 @@ const trace = (steps, initialBoard = ['..', '..']) => ({
   })),
 });
 
-test('the board view and the experiment statistics replay a trace the same way', () => {
+test('the board view replays the recorded start and every recorded assignment', () => {
   const t = trace([[{ x: 0, y: 0, state: 'black' }, { x: 1, y: 0, state: 'white' }], [{ x: 1, y: 1, state: 'black' }]], ['..', 'x.']);
-  assert.deepEqual(finalRowsOf(t), boardAt(t, t.steps.length));
-  assert.deepEqual(finalRowsOf(t), ['#x', 'x#']);
-  assert.equal(summarizeTrace(t).known, countKnown(['#x', 'x#']));
-  assert.equal(summarizeTrace(t).initialKnown, 1);
-  assert.equal(finalRowsOf({ ...t, initialBoard: null }), null); // INVALID_INPUT has no board
+  assert.deepEqual(boardAt(t, 0), ['..', 'x.']);
+  assert.deepEqual(boardAt(t, 1), ['#x', 'x.']);
+  assert.deepEqual(boardAt(t, t.steps.length), ['#x', 'x#']);
+  assert.equal(countKnown(boardAt(t, t.steps.length)), 4);
 });
 
 test('host terminations carry the plugin only when it is known', () => {
@@ -151,21 +149,23 @@ test('dotted IDs become class names and folders once; plugins that have a folder
   assert.deepEqual(settings, { lineup: [{ pluginId: 'EdgeFill', enabled: true }], completion: 'Overlap', strategy: null, folders: ['made', 'ai', 'human', 'test'] });
 });
 
-test('a running experiment is imported as paused', async () => {
+test('experiments in a backup (from builds that had them) are counted and not imported', async () => {
   const experiment = { id: 'e', state: 'running', runs: [], definition: { conditions: [] } };
   const plan = await planBackupImport(JSON.stringify(backup({ experiments: [experiment] })), lookupFrom({}));
-  assert.equal(importWrites(plan, false).find(w => w.store === 'experiments').value.state, 'paused');
-  const old = await planBackupImport(JSON.stringify({ ...backup(), experiments: undefined }), lookupFrom({})); // older backups have no experiments
-  assert.equal(old.counts.experiments, 0);
+  assert.deepEqual(plan.dropped, { runs: 0, experiments: 1 });
+  assert.deepEqual(importWrites(plan, false), []);
+  assert.equal('experiments' in plan.backup, false);
+  const none = await planBackupImport(JSON.stringify(backup()), lookupFrom({}));
+  assert.equal(none.dropped.experiments, 0);
 });
 
-test('a backup from before black and white (schemaVersion 3) keeps its puzzles, renamed, and leaves out runs and experiments', async () => {
+test('a backup from before black and white (schemaVersion 3) keeps its puzzles, renamed, and leaves out runs', async () => {
   const puzzle = { id: 'p', width: 2, height: 1, rowClues: [[1]], columnClues: [[1], []],
     initialCells: [{ x: 0, y: 0, state: 'filled' }, { x: 1, y: 0, state: 'empty' }] };
   const old = { ...backup({ puzzles: [puzzle], runs: [{ id: 'r', trace: { steps: [] } }], experiments: [{ id: 'e', state: 'done', runs: [], definition: { conditions: [] } }] }), schemaVersion: 3 };
   const plan = await planBackupImport(JSON.stringify(old), lookupFrom({}));
   assert.deepEqual(plan.backup.puzzles[0].initialCells.map(c => c.state), ['black', 'white']);
-  assert.deepEqual(plan.counts, { puzzles: 1, plugins: 0, runs: 0, experiments: 0 });
+  assert.deepEqual(plan.counts, { puzzles: 1, plugins: 0, runs: 0 });
   assert.deepEqual(plan.dropped, { runs: 1, experiments: 1 });
   assert.deepEqual(importWrites(plan, false).map(w => w.store), ['puzzles']);
   // A current backup is taken as it is.

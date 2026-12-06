@@ -1,7 +1,7 @@
 namespace OekakiLogic.Engine.Tests;
 
 // Test-only fixtures. None of these performs Nonogram reasoning: they write hard-coded assignments,
-// read an answer key written in the test, or follow a script. They are never part of an experiment set.
+// read an answer key written in the test, or follow a script. They are never part of a default lineup.
 
 internal static class Puzzles
 {

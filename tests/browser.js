@@ -65,6 +65,10 @@ async page => {
     await waitStatus('STALLED');
     check('A01 no plugins: STALLED with 0 steps and 0 known cells', (await meta()).startsWith('0 手 · 確定 0 / 25'), await meta());
 
+    const pages = await tab.locator('nav[aria-label=ページ] a').allTextContents();
+    check('the page tabs are 推論, 問題の作成, プラグインの開発, 記録 and 設定 (no 実験)',
+      JSON.stringify(pages) === JSON.stringify(['推論', '問題の作成', 'プラグインの開発', '記録', '設定']), pages);
+
     // ---- Studio: plugins, completion, diagnostics, formatting, compiling --------------------------
     const editor = () => tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     const diagnostics = () => tab.locator('[data-testid=diagnostics]');
@@ -203,7 +207,7 @@ async page => {
     check('A05 exception is classified as PLUGIN_ERROR (the new compile after reset)', (await tab.locator('.termination').innerText()).includes('InvalidOperationException'), await tab.locator('.termination').innerText());
 
     // A05: infinite loop -> watchdog terminates the Worker (TIMEOUT), and the UI recovers.
-    await go('data');
+    await go('settings');
     await tab.getByLabel('Worker の監視時間 (ms)').fill('4000');
     await button('設定を保存').click();
     await go('solve');
@@ -241,7 +245,7 @@ async page => {
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 60000 });
 
     // Tags that never settle: each call is a new step, until the step limit.
-    await go('data');
+    await go('settings');
     await tab.getByLabel('最大手数').fill('300');
     await button('設定を保存').click();
     await go('solve');
@@ -250,7 +254,7 @@ async page => {
     await button('実行').click();
     await tab.waitForFunction(() => /LIMIT_REACHED|TIMEOUT/.test(document.querySelector('[data-testid=run-status]')?.textContent), null, { timeout: 30000 });
     check('A05 tags that never settle end by the step limit', (await status()).includes('LIMIT_REACHED') && (await meta()).startsWith('300 手'), { status: await status(), meta: await meta() });
-    await go('data');
+    await go('settings');
     await tab.getByLabel('最大手数').fill('');
     await button('設定を保存').click();
     await go('solve');
@@ -315,7 +319,7 @@ async page => {
     check('puzzle saved', true, null);
 
     // ---- A15: backup to a new environment ------------------------------------------------------
-    await go('data');
+    await go('settings');
     const [download] = await Promise.all([tab.waitForEvent('download'), button('バックアップを書き出す').click()]);
     const backupPath = await download.path();
     const fresh = await browser.newContext();
@@ -323,7 +327,7 @@ async page => {
     const other = await openApp(fresh);
     timings.secondReadyMs = other.readyMs;
     const o = other.tab;
-    await o.evaluate(() => { location.hash = '#/data'; });
+    await o.evaluate(() => { location.hash = '#/settings'; });
     const [chooser] = await Promise.all([o.waitForEvent('filechooser'), o.getByRole('button', { name: 'バックアップを読み込む', exact: true }).click()]);
     await chooser.setFiles(backupPath);
     await o.getByRole('dialog', { name: '取り込みの確認' }).waitFor();

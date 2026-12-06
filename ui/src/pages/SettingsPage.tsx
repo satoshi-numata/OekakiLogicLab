@@ -7,14 +7,13 @@ import type { Limits } from '../types';
 
 const optionalNumber = (text: string) => (text.trim() === '' ? null : Math.max(1, Math.round(Number(text)) || 1));
 
-export function DataPage() {
+export function SettingsPage() {
   const { db, settings, updateSettings, notify, dataChanged, run } = useApp();
   const [counts, reload] = useData(async () => ({
     puzzles: (await db.all('puzzles')).length,
     plugins: (await db.all('plugins')).length,
     artifacts: (await db.all('artifacts')).length,
     runs: (await db.all('runs')).length,
-    experiments: (await db.all('experiments')).length,
     estimate: await navigator.storage?.estimate?.().catch(() => null),
     persisted: await navigator.storage?.persisted?.().catch(() => false),
   }), []);
@@ -101,7 +100,7 @@ export function DataPage() {
 
   return (
     <section className="page data">
-      <div className="page-head"><h1>データと設定</h1></div>
+      <div className="page-head"><h1>設定</h1></div>
       <div className="cards">
         <section className="panel">
           <h2>保存データ（このブラウザの IndexedDB）</h2>
@@ -110,7 +109,6 @@ export function DataPage() {
               <dt>問題</dt><dd>{counts.puzzles}</dd>
               <dt>プラグイン</dt><dd>{counts.plugins}（成果物 {counts.artifacts}）</dd>
               <dt>実行記録</dt><dd>{counts.runs}</dd>
-              <dt>実験</dt><dd>{counts.experiments}</dd>
               <dt>使用量</dt><dd>{mb(counts.estimate?.usage)} / 上限の目安 {mb(counts.estimate?.quota)}</dd>
               <dt>永続化</dt><dd>{counts.persisted ? '許可済み（自動削除されにくい）' : '未許可（ブラウザが容量不足時に削除する場合があります）'}</dd>
             </dl>
@@ -120,14 +118,15 @@ export function DataPage() {
             <button onClick={chooseImport}>バックアップを読み込む</button>
             {!counts?.persisted && navigator.storage?.persist && <button onClick={async () => { await navigator.storage.persist(); reload(); }}>永続化を要求</button>}
           </div>
-          <p className="note">バックアップには問題・プラグインのソース・実行記録・実験・設定が入ります。コンパイル済み成果物は含めず、読み込み後に自動でコンパイル・実行することもありません。</p>
+          <p className="note">バックアップには問題・プラグインのソース・実行記録・設定が入ります。コンパイル済み成果物は含めず、読み込み後に自動でコンパイル・実行することもありません。</p>
           {plan && (
             <div className="import-plan" role="dialog" aria-label="取り込みの確認">
               <h3>取り込みの確認</h3>
-              <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・実行記録 {plan.counts.runs}・実験 {plan.counts.experiments} 件（{plan.backup.exportedAt} に書き出し）</p>
-              {(plan.dropped.runs > 0 || plan.dropped.experiments > 0) && (
-                <p className="warn">古い形式のバックアップなので、実行記録 {plan.dropped.runs} 件・実験 {plan.dropped.experiments} 件は取り込みません（マスの状態の名前が black・white に変わる前の記録です）。問題の初期マスは新しい名前に直して取り込みます。</p>
+              <p>問題 {plan.counts.puzzles}・プラグイン {plan.counts.plugins}・実行記録 {plan.counts.runs} 件（{plan.backup.exportedAt} に書き出し）</p>
+              {plan.dropped.runs > 0 && (
+                <p className="warn">古い形式のバックアップなので、実行記録 {plan.dropped.runs} 件は取り込みません（マスの状態の名前が black・white に変わる前の記録です）。問題の初期マスは新しい名前に直して取り込みます。</p>
               )}
+              {plan.dropped.experiments > 0 && <p className="warn">実験 {plan.dropped.experiments} 件は取り込みません（実験の機能はなくなりました）。</p>}
               {plan.conflicts.length > 0 ? <p className="warn">既存と ID が重なるものが {plan.conflicts.length} 件あります（例: {plan.conflicts.slice(0, 3).map(c => c.key).join('、')}）。</p> : <p>既存のデータとの重複はありません。</p>}
               {plan.backup.settings && <label className="check"><input type="checkbox" checked={withSettings} onChange={e => setWithSettings(e.target.checked)} /> 実行の制限・表示設定も取り込む</label>}
               <div className="toolbar">

@@ -2,7 +2,7 @@
 import { applyAssignments, emptyRows, operationsOf, symbolOf } from './trace';
 import type { Assignment, Cell, CellState, ClueRef, LineRef, Operation, PuzzleBody, PuzzleRecord, RunStatus, StepEvent } from './types';
 
-// Replaying recorded steps lives in trace.ts (shared with the experiment modules and Node tests).
+// Replaying recorded steps lives in trace.ts (shared with Node tests).
 export { applyAssignments, boardAt, countKnown, emptyRows, explanationOf, linesOf, operationsOf, snapshotAt, symbolOf, tagKey } from './trace';
 
 export const statusLabels: Record<RunStatus, string> = {

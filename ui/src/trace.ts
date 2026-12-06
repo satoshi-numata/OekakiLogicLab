@@ -1,4 +1,4 @@
-// Pure helpers over recorded traces, shared by the page, the experiment modules and Node tests.
+// Pure helpers over recorded traces, shared by the pages and Node tests.
 // They replay recorded writes (cells and tags) and build host-side terminations; none of them deduces a cell or reads a clue.
 // Type-only imports keep this module loadable by Node's type stripping.
 import type { Assignment, CellState, LineRef, Operation, RunStatus, StepEvent, TagEntry, Termination, Trace } from './types';
@@ -19,11 +19,6 @@ export function applyAssignments(rows: string[], assignments: Assignment[]): str
 export function boardAt(trace: Trace, revision: number): string[] {
   const start = trace.initialBoard ?? emptyRows(trace.puzzle.width, trace.puzzle.height);
   return applyAssignments(start, trace.steps.slice(0, revision).flatMap(s => s.assignments));
-}
-
-/** Final rows of a trace: the recorded start with every recorded assignment applied. null without a start (INVALID_INPUT). */
-export function finalRowsOf(trace: Trace): string[] | null {
-  return trace.initialBoard ? boardAt(trace, trace.steps.length) : null;
 }
 
 export const countKnown = (rows: string[]) => rows.reduce((n, r) => n + [...r].filter(c => c !== '.').length, 0);
@@ -107,4 +102,14 @@ export function tagMapOf(entries: TagEntry[] | null | undefined): TagMap {
 /** Layers that hold at least one tag. */
 export function usedLayers(tags: TagMap): Set<number> {
   return new Set([...tags.keys()].map(k => Number(k.split(',')[2])));
+}
+
+/** Which step decided each cell, and by which plugin (0 = known at the start, null = never decided). */
+export function decisionMap(trace: Trace): { step: (number | null)[][]; plugin: (string | null)[][] } {
+  const { width, height } = trace.puzzle;
+  const start = trace.initialBoard;
+  const step: (number | null)[][] = Array.from({ length: height }, (_, y) => Array.from({ length: width }, (_, x) => (start && start[y][x] !== '.' ? 0 : null)));
+  const plugin = Array.from({ length: height }, () => new Array<string | null>(width).fill(null));
+  for (const s of trace.steps) for (const a of s.assignments) { step[a.y][a.x] = s.stepIndex; plugin[a.y][a.x] = s.pluginId; }
+  return { step, plugin };
 }

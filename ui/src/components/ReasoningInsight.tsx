@@ -1,8 +1,8 @@
 // Visualization of one recorded run: which plugin decided each cell and in which order, and how the number of
 // known cells grew step by step. Everything is read from the trace; no plugin is run.
 import { useMemo, useState } from 'react';
-import { decisionMap } from '../experiment/analysis';
 import { boardAt, cellKey, countKnown } from '../model';
+import { decisionMap } from '../trace';
 import type { Trace } from '../types';
 import { BoardView } from './BoardView';
 import { Legend, ProgressChart, pluginColor, sequential } from './Charts';

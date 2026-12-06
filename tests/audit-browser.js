@@ -59,7 +59,7 @@ async page => {
         settings: { lineup: [{ pluginId: 'test.audit', version: '2', enabled: true }], completion: null, strategy: null },
       });
     });
-    await go('data');
+    await go('settings');
     const [chooser] = await Promise.all([tab.waitForEvent('filechooser'), button('バックアップを読み込む').click()]);
     await chooser.setFiles({ name: 'audit-backup.json', mimeType: 'application/json', buffer: Buffer.from(backup) });
     const dialog = tab.getByRole('dialog', { name: '取り込みの確認' });

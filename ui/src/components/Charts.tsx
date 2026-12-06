@@ -1,16 +1,11 @@
-// Small SVG charts for experiment results. Colors: the fixed categorical order for plugins (identity follows the
-// plugin's position in the design, never its rank) and the reserved status colors for outcomes, always with a
-// legend and labels, so no reading depends on color alone. Each chart has a table elsewhere on the page.
+// Small SVG charts for a recorded run. Plugin colors follow a fixed categorical order (the plugin's position in the
+// lineup), always with a legend and labels, so no reading depends on color alone.
 import { useRef, useState, type FocusEvent, type PointerEvent, type ReactNode } from 'react';
-import type { Outcome } from '../experiment/analysis';
 
 export const seriesColors = ['#257de0', '#f47230', '#00b894', '#f2a600', '#ee7fac', '#008a17', '#6a4ce2', '#ec4647'];
 export const otherColor = '#9aa6a3';
-export const outcomeColors: Record<Outcome, string> = {
-  solved: '#0aac23', stalled: '#fbb315', limit: '#f18a59', abnormal: '#dc3c3d', cancelled: '#b7c2bf',
-};
 
-/** Plugin color by its index in the design's candidate list. A 9th plugin and later share "other". */
+/** Plugin color by its index in the lineup. A 9th plugin and later share "other". */
 export function pluginColor(index: number): string {
   return index >= 0 && index < seriesColors.length ? seriesColors[index] : otherColor;
 }
@@ -50,71 +45,6 @@ export function useTooltip() {
   return { box, show, hide, layer };
 }
 
-export interface StackRow { id: string; label: string; segments: { key: string; label: string; value: number; color: string }[]; note?: string }
-
-/**
- * Horizontal stacked bars, one row per condition. `scale` 'share' stretches each row to 100 %,
- * 'count' uses a common axis. Segments are separated by a 2px surface gap.
- */
-export function StackedBars({ rows, scale, unit, onSelect, selected }: {
-  rows: StackRow[]; scale: 'share' | 'count'; unit: string; onSelect?: (id: string) => void; selected?: string | null;
-}) {
-  const { box, show, hide, layer } = useTooltip();
-  const labelWidth = 200;
-  const width = 640;
-  const barHeight = 14;
-  const rowHeight = 26;
-  const max = Math.max(1, ...rows.map(r => r.segments.reduce((a, s) => a + s.value, 0)));
-  const plot = width - labelWidth - 56;
-  const tick = (v: number) => labelWidth + (v / (scale === 'share' ? 1 : max)) * plot;
-  const ticks = scale === 'share' ? [0, 0.5, 1] : niceTicks(max);
-  return (
-    <div className="chart" ref={box}>
-      <svg viewBox={`0 0 ${width} ${rows.length * rowHeight + 22}`} role="img" aria-label={`条件ごとの${unit}`} className="chart-svg">
-        {ticks.map(t => (
-          <g key={t}>
-            <line x1={tick(t)} x2={tick(t)} y1={0} y2={rows.length * rowHeight} className="grid" />
-            <text x={tick(t)} y={rows.length * rowHeight + 15} className="axis" textAnchor="middle">{scale === 'share' ? `${Math.round(t * 100)}%` : t}</text>
-          </g>
-        ))}
-        {rows.map((row, i) => {
-          const total = row.segments.reduce((a, s) => a + s.value, 0);
-          const denominator = scale === 'share' ? total || 1 : max;
-          let x = labelWidth;
-          const y = i * rowHeight + (rowHeight - barHeight) / 2;
-          const visible = row.segments.filter(s => s.value > 0);
-          return (
-            <g key={row.id} className={'bar-row' + (selected === row.id ? ' selected' : '') + (onSelect ? ' clickable' : '')}
-              onClick={onSelect ? () => onSelect(row.id) : undefined}>
-              <rect x={0} y={i * rowHeight} width={width} height={rowHeight} className="hit"
-                onPointerMove={e => show(e, <RowTip row={row} unit={unit} />)} onPointerLeave={hide} />
-              <text x={labelWidth - 8} y={y + barHeight - 3} textAnchor="end" className="label">{truncate(row.label, 28)}</text>
-              {visible.map((s, j) => {
-                const w = (s.value / denominator) * plot;
-                const rect = <rect key={s.key} x={x} y={y} width={Math.max(0, w - (j < visible.length - 1 ? 2 : 0))} height={barHeight}
-                  rx={j === visible.length - 1 ? 4 : 0} fill={s.color} pointerEvents="none" />;
-                x += w;
-                return rect;
-              })}
-              <text x={x + 6} y={y + barHeight - 3} className="value">{row.note ?? total}</text>
-            </g>
-          );
-        })}
-      </svg>
-      {layer}
-    </div>
-  );
-}
-
-function RowTip({ row, unit }: { row: StackRow; unit: string }) {
-  const total = row.segments.reduce((a, s) => a + s.value, 0);
-  return <>
-    <strong>{row.label}</strong>
-    {row.segments.map(s => <div key={s.key}><span className="key" style={{ background: s.color }} />{s.label}: {s.value}{total ? `（${Math.round((s.value / total) * 100)}%）` : ''}</div>)}
-    <div className="muted">合計 {total} {unit}</div>
-  </>;
-}
-
 /** Round tick values from 0 up to max (1, 2 or 5 times a power of ten), always including max itself. */
 export function niceTicks(max: number): number[] {
   if (max <= 0) return [0];
@@ -125,8 +55,6 @@ export function niceTicks(max: number): number[] {
   for (let t = 0; t < max - step * 0.4; t += step) ticks.push(Math.round(t));
   return [...ticks, max];
 }
-
-const truncate = (text: string, n: number) => (text.length > n ? text.slice(0, n - 1) + '…' : text);
 
 /** Cumulative known cells by step for one run. Each step's marker carries its plugin's color. */
 export function ProgressChart({ points, total, colorOf, revision, onSelect }: {

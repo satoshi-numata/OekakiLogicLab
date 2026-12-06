@@ -69,7 +69,7 @@ public class Fixture : BoardDeductionPlugin
     await tab.waitForFunction(() => document.querySelector('[data-testid=run-status]')?.textContent.includes('STALLED'));
     const traces = await tab.evaluate(async () => (await window.__lab.db.all('runs')).map(r => JSON.stringify(r.trace)));
     assert(traces.length === 2 && traces[0] === traces[1], 'verification changed a repeated run');
-    await go('data');
+    await go('settings');
     await save('バックアップを書き出す', 'phase3-backup.json');
     await go('puzzles');
     await tab.locator('nav[aria-label=問題の一覧] button', { hasText: '複数解の例' }).click();

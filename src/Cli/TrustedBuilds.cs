@@ -29,8 +29,8 @@ internal static class TrustedBuilds
     public static async Task<List<PluginBinding>> Build(IReadOnlyList<PluginRef> plugins, string backup) =>
         (await Types(plugins, backup)).Select(t => Bind(t.Plugin, t.Type)).ToList();
 
-    /// <summary>A fresh instance per run, as the browser creates one per Start.</summary>
-    public static PluginBinding Bind(PluginRef plugin, Type type) =>
+    /// <summary>A fresh instance, as the browser creates one per Start.</summary>
+    private static PluginBinding Bind(PluginRef plugin, Type type) =>
         new(plugin.PluginId, plugin.Version, Activator.CreateInstance(type)!) { ArtifactHash = plugin.ArtifactHash };
 
     private static SavedBuild[] Read(string backup)
@@ -47,7 +47,7 @@ internal static class TrustedBuilds
     }
 
     /// <summary>Recompiles each plugin from the backup, checks its hashes and loads its entry type.</summary>
-    public static async Task<List<(PluginRef Plugin, Type Type)>> Types(IReadOnlyList<PluginRef> plugins, string backup)
+    private static async Task<List<(PluginRef Plugin, Type Type)>> Types(IReadOnlyList<PluginRef> plugins, string backup)
     {
         var builds = Read(backup);
         string[] names = ["System.Collections", "System.Linq", "System.Runtime", "OekakiLogic.Api", "OekakiLogic.PluginContracts"];

@@ -1,5 +1,5 @@
 // Line puzzles in Chrome: a puzzle of one line is made on the puzzle page (marked ライン; board puzzles are marked ボード),
-// stays out of the solve page and experiments, and is run from the studio by a line-unit Deduction, with the result in its
+// stays out of the solve page, and is run from the studio by a line-unit Deduction, with the result in its
 // own tab. The fixtures copy an answer written here, write past the end, or write nothing; they contain no reasoning.
 // Run with `playwright-cli -s=<session> run-code --filename=tests/line-puzzles-browser.js`.
 async page => {
@@ -82,16 +82,12 @@ async page => {
     check('a board puzzle is still made with rows and columns', await tab.getByLabel('列ヒント').count() === 1
       && (await tab.locator('.puzzle-kind .kind-badge').innerText()) === 'ボード', null);
 
-    // ---- Line puzzles stay out of the solve page and experiments ------------------------------------------
+    // ---- Line puzzles stay out of the solve page ------------------------------------------------------
     await go('solve');
     await tab.getByLabel('問題を選択').waitFor();
     const solveOptions = await tab.getByLabel('問題を選択').locator('option').allTextContents();
-    await go('experiments?new');
-    const puzzleSet = tab.getByRole('region', { name: '問題集合' });
-    await puzzleSet.waitFor();
-    const experimentText = await puzzleSet.innerText();
-    check('the solve page and new experiments list board puzzles only',
-      solveOptions.length > 0 && !solveOptions.some(o => o.startsWith('L5')) && !experimentText.includes('L5') && experimentText.includes('十字'), { solveOptions, experimentText });
+    check('the solve page lists board puzzles only',
+      solveOptions.length > 0 && !solveOptions.some(o => o.startsWith('L5')) && solveOptions.some(o => o.includes('十字')), { solveOptions });
 
     // ---- Running a line-unit Deduction on it in the studio ---------------------------------------------
     await go('studio');

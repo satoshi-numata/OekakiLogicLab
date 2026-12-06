@@ -1,5 +1,5 @@
 // This worker owns only the verification runtime. There is no plugin loader.
-// The runtime boots once per Worker, so a batch of checks (experiments) reuses it. `id` is echoed back.
+// The runtime boots once per Worker, so later checks reuse it. `id` is echoed back.
 import { dotnet } from './_framework/dotnet.js';
 
 let api;

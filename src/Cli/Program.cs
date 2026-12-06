@@ -6,7 +6,6 @@ using OekakiLogic.Validator;
 const string usage = """
     run PUZZLE.json
     rerun TRACE.json [--trusted-backup BACKUP.json]
-    experiment EXPERIMENT.json --trusted-backup BACKUP.json
     verify TRACE.json [REVISION [TIME_MS [MAX_NODES]]]
     puzzle PUZZLE.json [TIME_MS [MAX_NODES]]
     verify は手番を省略すると開始盤面と全手を検証します。
@@ -57,11 +56,6 @@ try
             Run(saved.InitialBoard is {} start ? new ReasoningSession(start, bindings, saved.Options)
                 : new ReasoningSession(saved.Puzzle, bindings, saved.Options), saved.ApiVersion, saved.EngineVersion);
             break;
-        case "experiment" when args is [_, _, "--trusted-backup", _]:
-            await Experiment.Run(json, args[3], Console.Out);
-            break;
-        case "experiment":
-            throw new ArgumentException("実行するプラグインのソースを確認して --trusted-backup を指定してください。");
         default: throw new ArgumentException(usage);
     }
     return 0;

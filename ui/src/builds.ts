@@ -1,9 +1,9 @@
 // A plugin's compiled code and the backup format. Each plugin keeps only its last successful compile (`build`); runs
-// and experiments name the code they ran by its artifact hash. Older data kept numbered versions
+// name the code they ran by its artifact hash. Older data kept numbered versions
 // (`pluginVersions`, `${pluginId}@${version}`): those are read here once and turned into a build (the latest one).
 // Pure functions with type-only imports, so Node can test them directly (type stripping).
 import { renameInSettings, upgradeIds } from './files.ts';
-import type { ExperimentRecord, PluginBuild, PluginRecord, PluginRef, PuzzleRecord, RunRecord, Settings } from './types';
+import type { PluginBuild, PluginRecord, PluginRef, PuzzleRecord, RunRecord, Settings } from './types';
 
 /** The trace format's code identifier for a build: the start of its artifact hash. */
 export const codeId = (artifactHash: string) => artifactHash.replace('sha256:', '').slice(0, 12);
@@ -93,18 +93,20 @@ export interface Backup {
   puzzles: PuzzleRecord[];
   plugins: PluginRecord[];
   runs: RunRecord[];
-  experiments?: ExperimentRecord[];
   settings: Settings | null;
 }
 
-export type ImportStore = 'puzzles' | 'plugins' | 'runs' | 'experiments';
+export type ImportStore = 'puzzles' | 'plugins' | 'runs';
 
 export interface ImportPlan {
   backup: Backup;
   /** Existing records with the same ID. Overwritten only on request. */
   conflicts: { store: ImportStore; key: string }[];
   counts: Record<ImportStore, number>;
-  /** Run and experiment records of an older backup (schemaVersion 1–3) that are not imported: their traces use the old cell states. */
+  /**
+   * Records that are not imported: runs of an older backup (schemaVersion 1–3), whose traces use the old cell states,
+   * and experiments of any backup (the app no longer has experiments).
+   */
   dropped: { runs: number; experiments: number };
 }
 
@@ -114,8 +116,8 @@ export const MAX_IMPORT_BYTES = 50 * 1024 * 1024;
  * Checks the shape of a backup and compares it with the stored records. `lookup` reads the current record.
  * Older backups are converted: in schemaVersion 1 each plugin gets its latest version as its build, and before
  * schemaVersion 3 dotted IDs become class names and folders (the backup's settings follow). Before schemaVersion 4
- * the puzzles' initial cells are renamed to black and white, and runs and experiments are left out (their traces
- * were recorded with the old cell states).
+ * the puzzles' initial cells are renamed to black and white, and runs are left out (their traces were recorded with the
+ * old cell states). Experiments (written by schemaVersion 4 backups of earlier builds) are never imported.
  * Imported code is never compiled or run here.
  */
 export async function planBackupImport(
@@ -123,7 +125,7 @@ export async function planBackupImport(
   lookup: (store: ImportStore, key: string) => Promise<unknown>,
 ): Promise<ImportPlan> {
   if (text.length > MAX_IMPORT_BYTES) throw new Error('バックアップが大きすぎます（上限 50 MB）。');
-  const data = JSON.parse(text) as Omit<Backup, 'schemaVersion'> & { schemaVersion: number; pluginVersions?: LegacyVersion[] };
+  const data = JSON.parse(text) as Omit<Backup, 'schemaVersion'> & { schemaVersion: number; pluginVersions?: LegacyVersion[]; experiments?: unknown };
   if (data?.format !== BACKUP_FORMAT || ![1, 2, 3, 4].includes(data.schemaVersion))
     throw new Error('このアプリのバックアップ（schemaVersion 1〜4）ではありません。');
   for (const name of ['puzzles', 'plugins', 'runs'] as const) {
@@ -145,18 +147,15 @@ export async function planBackupImport(
     throw new Error('コンパイル済みプラグインの形式が不正です。');
   if (!data.runs.every(r => has(r, 'id') && Array.isArray(r.trace?.steps))) throw new Error('実行記録の形式が不正です。');
   const old = data.schemaVersion < 4;
-  const experiments = old ? [] : data.experiments ?? [];
-  if (!Array.isArray(experiments) || !experiments.every(e => has(e, 'id') && Array.isArray(e.runs) && Array.isArray(e.definition?.conditions)))
-    throw new Error('実験の形式が不正です。');
   const validRole = (role: unknown) => role === undefined || role === 'deduction' || role === 'completion' || role === 'strategy';
   if (!plugins.every(p => validRole(p.role) && validRole(p.build?.role))) throw new Error('未知のプラグインの種類があります。');
 
   const backup: Backup = {
     format: BACKUP_FORMAT, schemaVersion: 4, exportedAt: data.exportedAt,
-    puzzles: old ? data.puzzles.map(upgradeCellStates) : data.puzzles, plugins, runs: old ? [] : data.runs, experiments,
+    puzzles: old ? data.puzzles.map(upgradeCellStates) : data.puzzles, plugins, runs: old ? [] : data.runs,
     settings: data.settings ? renameInSettings(upgradeSettings(data.settings), upgraded.renamed, upgraded.folders) : null,
   };
-  const stores: ImportStore[] = ['puzzles', 'plugins', 'runs', 'experiments'];
+  const stores: ImportStore[] = ['puzzles', 'plugins', 'runs'];
   const conflicts: ImportPlan['conflicts'] = [];
   for (const store of stores) {
     const keys = (backup[store] as { id: string }[]).map(r => String(r.id));
@@ -164,14 +163,11 @@ export async function planBackupImport(
     if (duplicate !== undefined) throw new Error(`${store} に ${duplicate} が複数あります。`);
     for (const key of keys) if (await lookup(store, key)) conflicts.push({ store, key });
   }
-  const dropped = old ? { runs: data.runs.length, experiments: Array.isArray(data.experiments) ? data.experiments.length : 0 } : { runs: 0, experiments: 0 };
-  return { backup, conflicts, counts: Object.fromEntries(stores.map(s => [s, (backup[s] ?? []).length])) as Record<ImportStore, number>, dropped };
+  const dropped = { runs: old ? data.runs.length : 0, experiments: Array.isArray(data.experiments) ? data.experiments.length : 0 };
+  return { backup, conflicts, counts: Object.fromEntries(stores.map(s => [s, backup[s].length])) as Record<ImportStore, number>, dropped };
 }
 
-/**
- * The records to write. Existing records are kept unless `overwrite`. An imported experiment is a record only: one
- * exported while running is imported as paused.
- */
+/** The records to write. Existing records are kept unless `overwrite`. */
 export function importWrites(plan: ImportPlan, overwrite: boolean): { store: ImportStore; value: unknown }[] {
   const skip = new Set(overwrite ? [] : plan.conflicts.map(c => `${c.store}:${c.key}`));
   const writes: { store: ImportStore; value: unknown }[] = [];
@@ -181,6 +177,5 @@ export function importWrites(plan: ImportPlan, overwrite: boolean): { store: Imp
   each('puzzles', plan.backup.puzzles);
   each('plugins', plan.backup.plugins);
   each('runs', plan.backup.runs);
-  each('experiments', (plan.backup.experiments ?? []).map(e => ({ ...e, state: e.state === 'running' ? 'paused' : e.state })));
   return writes;
 }

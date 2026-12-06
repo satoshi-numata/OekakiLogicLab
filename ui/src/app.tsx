@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { Database } from './db';
 import type { CompilerClient, DotnetWorker, ExecutionClient } from './dotnet';
-import type { BatchRunner } from './experiment/batch';
 import type { RunController } from './run';
 import type { Settings } from './types';
 
@@ -12,8 +11,6 @@ export interface Services {
   compiler: CompilerClient;
   exec: ExecutionClient;
   run: RunController;
-  /** Experiments; boots its own execution Worker on first use. */
-  batch: BatchRunner;
 }
 
 interface AppContextValue extends Services {
@@ -37,11 +34,6 @@ export function useApp(): AppContextValue {
 export function useWorker(worker: DotnetWorker) {
   const state = useSyncExternalStore(cb => worker.subscribe(cb), () => worker.state);
   return { state, error: worker.error };
-}
-
-export function useBatch() {
-  const { batch } = useApp();
-  return useSyncExternalStore(cb => batch.subscribe(cb), () => batch.state);
 }
 
 export function useRun() {

@@ -4,9 +4,7 @@ import { AppContext, useWorker, type Services } from './app';
 import { Database } from './db';
 import { CompilerClient, DotnetWorker, ExecutionClient } from './dotnet';
 import { setupMonaco } from './monaco';
-import { BatchRunner } from './experiment/batch';
-import { DataPage } from './pages/DataPage';
-import { ExperimentsPage } from './pages/ExperimentsPage';
+import { SettingsPage } from './pages/SettingsPage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
 import { RunsPage } from './pages/RunsPage';
 import { SolvePage } from './pages/SolvePage';
@@ -18,11 +16,10 @@ import './app.css';
 
 const routes = [
   { path: 'solve', label: '推論' },
-  { path: 'puzzles', label: '問題' },
-  { path: 'studio', label: 'プラグイン' },
+  { path: 'puzzles', label: '問題の作成' },
+  { path: 'studio', label: 'プラグインの開発' },
   { path: 'runs', label: '記録' },
-  { path: 'experiments', label: '実験' },
-  { path: 'data', label: 'データ' },
+  { path: 'settings', label: '設定' },
 ] as const;
 
 function parseHash() {
@@ -82,8 +79,7 @@ function App({ services, initialSettings }: { services: Services; initialSetting
     puzzles: <PuzzlesPage params={route.params} />,
     studio: <StudioPage params={route.params} />,
     runs: <RunsPage params={route.params} />,
-    experiments: <ExperimentsPage params={route.params} />,
-    data: <DataPage />,
+    settings: <SettingsPage />,
   }[route.path];
 
   return (
@@ -135,8 +131,7 @@ async function boot() {
   const exec = new ExecutionClient(executionWorker);
   const run = new RunController(db, exec, () => getSettings());
   setupMonaco(() => (compilerWorker.state === 'ready' ? compiler : null));
-  const batch = new BatchRunner(db);
-  const services: Services = { db, compilerWorker, executionWorker, compiler, exec, run, batch };
+  const services: Services = { db, compilerWorker, executionWorker, compiler, exec, run };
   (window as unknown as { __lab: Services }).__lab = services; // for automated browser checks
   root.render(<StrictMode><App services={services} initialSettings={settings} /></StrictMode>);
 }

@@ -59,7 +59,7 @@ async page => {
       await d.saveAs('.playwright-cli/' + file);
     };
     await download('実行記録 JSON を書き出す', 'roles-trace.json');
-    await go('data');
+    await go('settings');
     await download('バックアップを書き出す', 'roles-backup.json');
     assert(errors.length === 0, errors.join('\n'));
     return { status: saved.status, step: saved.steps[0].pluginId, decision: saved.termination.pluginId, plugins: saved.plugins.length };
