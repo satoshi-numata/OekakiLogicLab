@@ -506,6 +506,10 @@ async page => {
     await tab.keyboard.press(`${mod}+z`);
     check('the board and line templates bring in System.Collections.Generic (for IReadOnlyList<int> clues)',
       referenceRecord.draft.includes('using System.Collections.Generic;') && lineSource.includes('using System.Collections.Generic;'), null);
+    check('the templates explain in comments how to read the clues and their count',
+      lineSource.includes('// IReadOnlyList<int> clues = line.Clues;') && lineSource.includes('line.Clues.Count')
+        && referenceRecord.draft.includes('board.GetRow(y).Clues') && referenceRecord.draft.includes('board.GetColumn(x).Clues')
+        && referenceRecord.draft.includes('board.GetRow(y).Clues.Count') && referenceRecord.draft.includes('line.Clues[0]'), null);
 
     // ---- Explorer rows and deleting from the list ----------------------------------------------------
     const rowText = (await referenceRow.innerText()).trim();

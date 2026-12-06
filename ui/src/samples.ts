@@ -70,6 +70,11 @@ public sealed class ${className} : LineDeductionPlugin
 
     public override void DeduceLine(ILine line)
     {
+        // ヒントは line.Clues で読む（黒のかたまりの長さを左から・上から順に並べたもの。空なら黒マスなし）。例:
+        // IReadOnlyList<int> clues = line.Clues; // 「3 1」なら [3, 1]
+        // var count = line.Clues.Count;          // ヒントの個数
+        // var first = line.Clues[0];             // 1 つ目のヒント（Count が 0 のときは読めない）
+        // line.Id はこの行・列（LineRef.Row(y)・LineRef.Column(x)）、line.Length はマスの数
         for (var i = 0; i < line.Length; i++)
         {
             // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
@@ -98,8 +103,14 @@ public sealed class ${className} : BoardDeductionPlugin
 
     public override void Deduce(IBoard board)
     {
+        // 行・列のヒントは各行・各列の Clues で読む（黒のかたまりの長さを左から・上から順に並べたもの。空なら黒マスなし）。例:
+        // IReadOnlyList<int> rowClues = board.GetRow(y).Clues;       // y 行目のヒント（「3 1」なら [3, 1]）
+        // IReadOnlyList<int> columnClues = board.GetColumn(x).Clues; // x 列目のヒント
+        // var count = board.GetRow(y).Clues.Count;                   // y 行目のヒントの個数
+        // 盤面の大きさは board.Width・board.Height、行は board.Rows、列は board.Columns
         foreach (var line in board.Lines)
         {
+            // line.Clues がこの行・列（line.Id）のヒント。例: var first = line.Clues[0]; // 1 つ目（Count が 0 のときは読めない）
             // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
             // line.SetAnswer(0, CellState.White);             // 白に確定（黒なら CellState.Black）
             // line.SetAnswer(0, CellState.Black, 0, "理由"); // この行・列の 1 つ目のヒントから黒に確定。理由は履歴に出る
