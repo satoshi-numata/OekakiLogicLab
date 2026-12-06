@@ -6,11 +6,12 @@ import {
   applyAssignments, cellKey, clueText, cluesFromPicture, download, emptyRows, fileSafe, formatTime, newId, now, parseClueText,
   puzzleJson, readFile, readPuzzleJson, setCell,
 } from '../model';
-import type { Assignment, PuzzleIssue, PuzzleRecord } from '../types';
+import { puzzleKindLabels, puzzleKindOf, type Assignment, type PuzzleIssue, type PuzzleKind, type PuzzleRecord } from '../types';
 
 const MAX = 100;
 
 interface Draft {
+  kind: PuzzleKind;
   id: string;
   title: string;
   width: number;
@@ -28,17 +29,17 @@ interface Draft {
 }
 
 const toDraft = (p: PuzzleRecord, isNew = false): Draft => ({
-  id: p.id, title: p.title, width: p.width, height: p.height, rowText: clueText(p.rowClues), columnText: clueText(p.columnClues),
+  kind: puzzleKindOf(p), id: p.id, title: p.title, width: p.width, height: p.height, rowText: clueText(p.rowClues), columnText: clueText(p.columnClues),
   tags: p.tags.join(', '), sourceKind: p.source?.kind ?? '', license: p.source?.license ?? '', reference: p.source?.reference ?? '',
   author: p.source?.author ?? '', initialCells: p.initialCells, createdAt: p.createdAt, isNew,
 });
 
-function blank(): Draft {
+function blank(kind: PuzzleKind): Draft {
   const time = now();
-  return toDraft({
-    id: newId('puzzle'), title: '新しい問題', width: 10, height: 10, rowClues: Array(10).fill([]), columnClues: Array(10).fill([]),
-    initialCells: [], source: { kind: 'original', license: null }, tags: [], createdAt: time, updatedAt: time,
-  }, true);
+  const common = { id: newId('puzzle'), initialCells: [], source: { kind: 'original', license: null }, tags: [], createdAt: time, updatedAt: time };
+  return toDraft(kind === 'line'
+    ? { ...common, kind, title: '新しいラインの問題', width: 10, height: 1, rowClues: [[]], columnClues: [] }
+    : { ...common, title: '新しい問題', width: 10, height: 10, rowClues: Array(10).fill([]), columnClues: Array(10).fill([]) }, true);
 }
 
 type Mode = 'picture' | 'initial';
@@ -71,11 +72,13 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [puzzles]);
 
-  const parsedRows = draft ? parseClueText(draft.rowText, draft.height, '行') : null;
-  const parsedColumns = draft ? parseClueText(draft.columnText, draft.width, '列') : null;
+  const isLine = draft?.kind === 'line';
+  const parsedRows = draft ? parseClueText(draft.rowText, draft.height, isLine ? 'ライン' : '行') : null;
+  const parsedColumns = draft ? (isLine ? { clues: [], errors: [] } : parseClueText(draft.columnText, draft.width, '列')) : null;
   const parseErrors = [...(parsedRows?.errors ?? []), ...(parsedColumns?.errors ?? [])];
 
   const record = (d: Draft): PuzzleRecord => ({
+    ...(d.kind === 'line' ? { kind: 'line' as const } : {}),
     id: d.id, title: d.title.trim() || '無題の問題', width: d.width, height: d.height,
     rowClues: parsedRows!.clues, columnClues: parsedColumns!.clues,
     initialCells: d.initialCells.filter(c => c.x < d.width && c.y < d.height),
@@ -112,7 +115,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
   const resize = (width: number, height: number) => {
     if (!draft) return;
     width = Math.max(1, Math.min(MAX, Math.round(width) || 1));
-    height = Math.max(1, Math.min(MAX, Math.round(height) || 1));
+    height = draft.kind === 'line' ? 1 : Math.max(1, Math.min(MAX, Math.round(height) || 1));
     setPicture(p => Array.from({ length: height }, (_, y) => Array.from({ length: width }, (_, x) => p[y]?.[x] ?? '.').join('')));
     change({ width, height });
   };
@@ -175,7 +178,8 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
     <section className="page puzzles">
       <div className="page-head">
         <h1>問題</h1>
-        <button onClick={() => confirmLeave() && open(blank())}>新規作成</button>
+        <button onClick={() => confirmLeave() && open(blank('board'))}>ボードの問題を作成</button>
+        <button onClick={() => confirmLeave() && open(blank('line'))} title="1 本のラインとそのヒントだけの問題。スタジオでライン単位の Deduction を試すのに使います">ラインの問題を作成</button>
         <button onClick={importJson}>JSON を読み込む</button>
       </div>
       <div className="split">
@@ -183,28 +187,47 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
           {sorted.length === 0 && <Empty>問題がありません。</Empty>}
           {sorted.map(p => (
             <button key={p.id} aria-current={draft?.id === p.id ? 'true' : undefined} onClick={() => draft?.id !== p.id && confirmLeave() && open(toDraft(p))}>
-              <strong>{p.title}</strong>
-              <small>{p.width}×{p.height}{p.tags.length ? ' · ' + p.tags.join('、') : ''} · {formatTime(p.updatedAt)}</small>
+              <span className="list-title">
+                <span className={`kind-badge ${puzzleKindOf(p)}`}>{puzzleKindLabels[puzzleKindOf(p)]}</span>
+                <strong>{p.title}</strong>
+              </span>
+              <small>{puzzleKindOf(p) === 'line' ? `長さ ${p.width} · ヒント ${p.rowClues[0]?.join(' ') || '0'}` : `${p.width}×${p.height}`}{p.tags.length ? ' · ' + p.tags.join('、') : ''} · {formatTime(p.updatedAt)}</small>
             </button>
           ))}
         </nav>
 
         {draft && parsedRows && parsedColumns && board ? (
           <div className="editor-pane">
+            <p className="puzzle-kind">
+              <span className={`kind-badge ${draft.kind}`}>{puzzleKindLabels[draft.kind]}</span>
+              <span className="muted">{isLine
+                ? '1 本のラインとそのヒントだけの問題です。スタジオで、ライン単位の Deduction の「コンパイル」の横から選んで実行します。'
+                : '行と列のヒントを持つ盤面の問題です。'}</span>
+            </p>
             <div className="form-grid">
               <Field label="題名"><input value={draft.title} onChange={e => change({ title: e.target.value })} /></Field>
-              <Field label="幅（列数）"><input type="number" min={1} max={MAX} value={draft.width} onChange={e => resize(Number(e.target.value), draft.height)} /></Field>
-              <Field label="高さ（行数）"><input type="number" min={1} max={MAX} value={draft.height} onChange={e => resize(draft.width, Number(e.target.value))} /></Field>
+              {isLine ? (
+                <Field label="長さ（マス数）"><input type="number" min={1} max={MAX} value={draft.width} onChange={e => resize(Number(e.target.value), 1)} /></Field>
+              ) : (
+                <>
+                  <Field label="幅（列数）"><input type="number" min={1} max={MAX} value={draft.width} onChange={e => resize(Number(e.target.value), draft.height)} /></Field>
+                  <Field label="高さ（行数）"><input type="number" min={1} max={MAX} value={draft.height} onChange={e => resize(draft.width, Number(e.target.value))} /></Field>
+                </>
+              )}
               <Field label="タグ" hint="カンマ区切り"><input value={draft.tags} onChange={e => change({ tags: e.target.value })} /></Field>
             </div>
-            <div className="clue-editors">
+            {isLine ? (
+              <Field label="ヒント" hint="数字を空白で区切る（左から）。空または 0 は黒マスなし。">
+                <input value={draft.rowText} spellCheck={false} onChange={e => change({ rowText: e.target.value.replace(/\r?\n/g, ' ') })} aria-label="ラインのヒント" />
+              </Field>
+            ) : <div className="clue-editors">
               <Field label={`行ヒント（上から ${draft.height} 行）`} hint="1 行に 1 本。数字を空白で区切る。空行または 0 は黒マスなし。">
                 <textarea rows={Math.min(14, draft.height + 1)} value={draft.rowText} spellCheck={false} onChange={e => change({ rowText: e.target.value })} aria-label="行ヒント" />
               </Field>
               <Field label={`列ヒント（左から ${draft.width} 列）`} hint="1 行に 1 列分。上から下の順に書く。">
                 <textarea rows={Math.min(14, draft.width + 1)} value={draft.columnText} spellCheck={false} onChange={e => change({ columnText: e.target.value })} aria-label="列ヒント" />
               </Field>
-            </div>
+            </div>}
             <details className="source">
               <summary>出典・ライセンス</summary>
               <div className="form-grid">
@@ -225,14 +248,14 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
 
             <div className="toolbar">
               <button className="primary" onClick={save} disabled={parseErrors.length > 0 || !dirty}>保存</button>
-              <button onClick={() => confirmLeave() && navigate(`solve?puzzle=${encodeURIComponent(draft.id)}`)} disabled={draft.isNew}>推論で開く</button>
+              {!isLine && <button onClick={() => confirmLeave() && navigate(`solve?puzzle=${encodeURIComponent(draft.id)}`)} disabled={draft.isNew}>推論で開く</button>}
               <button onClick={() => download(fileSafe(draft.title || draft.id) + '.puzzle.json', puzzleJson(record(draft)))} disabled={parseErrors.length > 0}>JSON を書き出す</button>
               <button onClick={() => { if (confirmLeave()) open({ ...toDraft(record(draft)), id: newId('puzzle'), title: draft.title + ' のコピー', isNew: true, createdAt: now() }); }} disabled={parseErrors.length > 0}>複製</button>
               <button className="danger" onClick={remove} disabled={draft.isNew}>削除</button>
               {dirty && <span className="muted">未保存の変更があります</span>}
             </div>
 
-            {json && issues?.length === 0 && <ValidationPanel key={json} puzzle={record(draft)} json={json} />}
+            {!isLine && json && issues?.length === 0 && <ValidationPanel key={json} puzzle={record(draft)} json={json} />}
             <div className="mode-tabs" role="tablist" aria-label="盤面の編集">
               <button role="tab" aria-selected={mode === 'picture'} onClick={() => setMode('picture')}>絵を描いてヒントを作る</button>
               <button role="tab" aria-selected={mode === 'initial'} onClick={() => setMode('initial')}>初期マスを置く</button>
@@ -242,7 +265,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
                 <span className="muted">クリック・ドラッグで黒を塗る（右クリックで消す）。絵は保存されず、ヒントだけが問題になります。</span>
                 <button onClick={() => {
                   const { rowClues, columnClues } = cluesFromPicture(picture.map(r => [...r].map(c => c === '#')));
-                  change({ rowText: clueText(rowClues), columnText: clueText(columnClues) });
+                  change(isLine ? { rowText: clueText(rowClues) } : { rowText: clueText(rowClues), columnText: clueText(columnClues) });
                 }}>絵からヒントを作る</button>
                 <button onClick={() => setPicture(emptyRows(draft.width, draft.height))}>絵を消す</button>
               </div>
@@ -251,7 +274,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
             )}
             <div className="board-scroll">
               <BoardView
-                width={draft.width} height={draft.height} rowClues={parsedRows.clues} columnClues={parsedColumns.clues}
+                width={draft.width} height={draft.height} rowClues={parsedRows.clues} columnClues={parsedColumns.clues} line={isLine}
                 rows={board} cellSize={settings.cellSize} label={mode === 'picture' ? '下絵' : '初期マス'}
                 highlights={{ problemCells: issueCells, problemLines: issueLines }}
                 paint={mode === 'picture' ? {

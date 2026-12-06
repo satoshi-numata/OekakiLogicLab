@@ -7,7 +7,7 @@ import { MAX_RUNS, buildConditions, conditionCount, designLabels, designNotes, r
 import { refOf } from '../builds';
 import { cluesFromPicture, formatTime, newId, now, puzzleBody, sha256 } from '../model';
 import {
-  COMPILER, type Condition, type DesignKind, type ExperimentDefinition, type ExperimentRecord, type Limits,
+  COMPILER, puzzleKindOf, type Condition, type DesignKind, type ExperimentDefinition, type ExperimentRecord, type Limits,
   type PluginBuild, type PluginRecord, type PluginRef, type PuzzleRecord,
 } from '../types';
 
@@ -25,7 +25,8 @@ const pinned = (plugin: Compiled): PluginRef => {
 export function NewExperiment({ onCreated }: { onCreated: (id: string, start: boolean) => void }) {
   const { db, settings, notify, dataChanged } = useApp();
   const [catalog, reloadCatalog] = useData(async () => ({
-    puzzles: (await db.all('puzzles')).sort((a, b) => a.title.localeCompare(b.title, 'ja')),
+    // Experiments run board puzzles; line puzzles are for trying a line-unit Deduction in the studio.
+    puzzles: (await db.all('puzzles')).filter(p => puzzleKindOf(p) === 'board').sort((a, b) => a.title.localeCompare(b.title, 'ja')),
     plugins: await db.all('plugins'),
   }), []);
   const [title, setTitle] = useState(() => '実験 ' + formatTime(now()));

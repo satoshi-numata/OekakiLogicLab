@@ -33,6 +33,8 @@ public sealed class ReasoningSession
     private readonly IReadOnlyList<PluginBinding> bindings;
     private PluginBinding completion = new("BasicCompletion", "1", new BasicCompletion());
     private PluginBinding strategy = new("BasicStrategy", "1", new BasicStrategy());
+    // A line puzzle (LineRun): only this line is shown to the line-unit plugin, and only it is checked against its clues.
+    private readonly LineRef? only;
 
     /// <summary>問題の初期盤面から実行を始める。問題に不備があれば <see cref="RunStatus.InvalidInput"/> で始まる。</summary>
     public ReasoningSession(Puzzle puzzle, IEnumerable<PluginBinding> plugins, EngineOptions? options = null, TimeProvider? timeProvider = null)
@@ -45,8 +47,13 @@ public sealed class ReasoningSession
     public ReasoningSession(Board start, IEnumerable<PluginBinding> plugins, EngineOptions? options = null, TimeProvider? timeProvider = null)
         : this(start?.Puzzle ?? throw new ArgumentNullException(nameof(start)), start, plugins, options, timeProvider) { }
 
-    private ReasoningSession(Puzzle puzzle, Board? start, IEnumerable<PluginBinding> plugins, EngineOptions? options, TimeProvider? timeProvider)
+    /// <summary>A run on one line of <paramref name="start"/> (a line puzzle's board): see <see cref="LineRun.Start"/>.</summary>
+    internal static ReasoningSession ForLine(Board start, PluginBinding plugin, EngineOptions? options, TimeProvider? timeProvider) =>
+        new(start.Puzzle, start, [plugin], options, timeProvider, LineRef.Row(0));
+
+    private ReasoningSession(Puzzle puzzle, Board? start, IEnumerable<PluginBinding> plugins, EngineOptions? options, TimeProvider? timeProvider, LineRef? only = null)
     {
+        this.only = only;
         ArgumentNullException.ThrowIfNull(puzzle);
         ArgumentNullException.ThrowIfNull(plugins);
         Puzzle = puzzle;
@@ -214,7 +221,8 @@ public sealed class ReasoningSession
     /// <summary>Calls a line-unit plugin for each row (top to bottom), then each column (left to right), until one changes the board.</summary>
     private Attempt ByLine(LineDeductionPlugin plugin, Call call)
     {
-        foreach (var line in call.Board.Lines)
+        IEnumerable<IReadOnlyLine> lines = only is { } one ? [call.Board.GetLine(one)] : call.Board.Lines;
+        foreach (var line in lines)
         {
             if (Interruption(call) is { } stop) return new(null, stop);
             var attempt = Invoke(call, line.Id, work => plugin.InferLine(work.GetLine(line.Id)));
@@ -244,7 +252,7 @@ public sealed class ReasoningSession
         IReadOnlyList<LineRef> lines = line is { } l ? [l] : [];
         if (work.Violation is { } violation)
             return new(null, Fail(RunStatus.InvalidDeduction, violation.Code,
-                (line is { } at ? $"{WorkingBoard.Describe(at)}の InferLine: " : "") + violation.Message, plugin) with { Cell = violation.Cell, Lines = lines });
+                Named((line is { } at ? $"{WorkingBoard.Describe(at)}の InferLine: " : "") + violation.Message), plugin) with { Cell = violation.Cell, Lines = lines });
         if (work.Interruption is { } interrupted) return new(null, interrupted);
         if (thrown is not null) return new(null, PluginError("plugin.exception", thrown, plugin) with { Lines = lines });
         if (Interruption(call) is { } stop) return new(null, stop);
@@ -310,8 +318,25 @@ public sealed class ReasoningSession
         return null;
     }
 
+    /// <summary>Messages name the line of a line puzzle "ライン" rather than the row that carries it.</summary>
+    private string Named(string message) => only is { } line ? message.Replace(WorkingBoard.Describe(line), "ライン") : message;
+
+    /// <summary>A line puzzle ends when its line is known: SOLVED if it matches its clues, otherwise CONTRADICTION.</summary>
+    private void CheckLine(LineRef id)
+    {
+        var line = Board!.GetLine(id);
+        if (!ClueCheck.IsComplete(line)) return;
+        if (ClueCheck.Matches(line)) Finish(new(RunStatus.Solved, "solved", "ラインのすべてのマスが確定し、ヒントと一致しました。"));
+        else Finish(new Termination(RunStatus.Contradiction, "contradiction.line", "確定したラインがヒントと一致しません。") { Lines = [id] });
+    }
+
     private void CheckBoard(CancellationToken cancellationToken)
     {
+        if (only is { } line)
+        {
+            CheckLine(line);
+            return;
+        }
         var board = Board!;
         if (!InvokePolicy(completion, () => ((ICompletionPlugin)completion.Algorithm).Check(board),
             cancellationToken, out var verdict)) return;

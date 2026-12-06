@@ -4,14 +4,15 @@ import { BoardView } from '../components/BoardView';
 import { HistoryList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
 import { cellKey, countKnown, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
 import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
-import type { CellState, LineupEntry, PluginRecord } from '../types';
+import { puzzleKindOf, type CellState, type LineupEntry, type PluginRecord } from '../types';
 
 const phaseLabels = { idle: '未開始', starting: '準備中', ready: '開始済み', running: '実行中', paused: '一時停止中', done: '終了' };
 
 export function SolvePage({ params }: { params: URLSearchParams }) {
   const { db, run, settings, updateSettings, navigate, executionWorker } = useApp();
   const state = useRun();
-  const [puzzles] = useData(() => db.all('puzzles'), []);
+  // Line puzzles are run from the studio, by a line-unit Deduction: the solve page lists board puzzles only.
+  const [puzzles] = useData(async () => (await db.all('puzzles')).filter(p => puzzleKindOf(p) === 'board'), []);
   const [catalog] = useData(async () => ({ plugins: await db.all('plugins') }), []);
   const [viewRevision, setViewRevision] = useState<number | null>(null);
   /** Writes of the selected step shown so far (undefined: the whole step). */

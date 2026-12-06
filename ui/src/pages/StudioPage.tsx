@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, Field, useApp, useData, useWorker } from '../app';
 import { decodeBase64, type Marker } from '../dotnet';
-import { now, sha256 } from '../model';
-import { assemblyName } from '../builds';
+import { now, puzzleJson, sha256 } from '../model';
+import { assemblyName, codeId } from '../builds';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
-import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, masteryLevels, roleLabels, roleOfKind, type Origin, type PluginBuild, type PluginRecord } from '../types';
+import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, masteryLevels, puzzleKindOf, roleLabels, roleOfKind, type Origin, type PluginBuild, type PluginRecord } from '../types';
+import { LineRunView, type LineRun } from '../components/LineRunView';
 import { Divider } from '../components/Divider';
 import { PluginExplorer } from '../components/PluginExplorer';
 import { NewFolderDialog } from '../components/NewFolderDialog';
@@ -18,7 +19,7 @@ import { resolve } from '../reference/apiReference';
 const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
-type BottomTab = 'diagnostics' | 'info';
+type BottomTab = 'diagnostics' | 'info' | 'line';
 // The sidebar always shows the plugin list above the API reference; the editor and its bottom panel fill the rest.
 // Only the bottom panel folds (to its tab bar).
 interface StudioLayout {
@@ -39,7 +40,7 @@ function loadLayout(): StudioLayout {
     const layout = { ...DEFAULT_LAYOUT };
     for (const key of Object.keys(DEFAULT_LAYOUT) as (keyof StudioLayout)[])
       if (typeof stored[key] === typeof DEFAULT_LAYOUT[key] && (typeof stored[key] !== 'number' || Number.isFinite(stored[key]))) (layout as Record<string, unknown>)[key] = stored[key];
-    if (!['diagnostics', 'info'].includes(layout.tab)) layout.tab = 'diagnostics';
+    if (!['diagnostics', 'info', 'line'].includes(layout.tab)) layout.tab = 'diagnostics';
     return layout;
   } catch {
     return { ...DEFAULT_LAYOUT };
@@ -67,6 +68,12 @@ function useMeasured<T extends HTMLElement>() {
   return { ref, element, size };
 }
 
+/** Running a line-unit Deduction on a line puzzle: under way, its result, or why it could not run. */
+type LineRunState =
+  | { kind: 'busy'; pluginId: string }
+  | { kind: 'done'; pluginId: string; run: LineRun }
+  | { kind: 'error'; pluginId: string; message: string };
+
 type CompileState =
   | { kind: 'idle' }
   | { kind: 'busy'; message: string }
@@ -74,8 +81,13 @@ type CompileState =
   | { kind: 'error'; message: string; markers?: Marker[] };
 
 export function StudioPage({ params }: { params: URLSearchParams }) {
-  const { db, compiler, compilerWorker, exec, notify, settings, updateSettings, dataChanged, run } = useApp();
+  const { db, compiler, compilerWorker, exec, executionWorker, notify, settings, updateSettings, dataChanged, run } = useApp();
   const compilerReady = useWorker(compilerWorker).state === 'ready';
+  const executionReady = useWorker(executionWorker).state === 'ready';
+  const [linePuzzles] = useData(async () => (await db.all('puzzles')).filter(p => puzzleKindOf(p) === 'line')
+    .sort((a, b) => a.title.localeCompare(b.title, 'ja')), []);
+  const [linePuzzleId, setLinePuzzleId] = useState('');
+  const [lineRun, setLineRun] = useState<LineRunState | null>(null);
   const [plugins, reloadPlugins] = useData(() => db.all('plugins'), []);
   const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
   const [artifactHashes, reloadArtifacts] = useData(async () => new Set((await db.all('artifacts')).map(a => a.hash)), []);
@@ -340,6 +352,30 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     }
   };
 
+  /** Runs the last compiled code of a line-unit Deduction on the chosen line puzzle; the result goes to its own tab. */
+  const runLine = async () => {
+    const plugin = selected;
+    const build = plugin?.build;
+    const puzzle = linePuzzles?.find(p => p.id === linePuzzleId) ?? linePuzzles?.[0];
+    if (!plugin || !build || !puzzle) return;
+    const sourceChanged = (models.current.get(plugin.id)?.getValue() ?? plugin.draft) !== build.source;
+    setLineRun({ kind: 'busy', pluginId: plugin.id });
+    patchLayout({ tab: 'line', bottomCollapsed: false });
+    try {
+      const artifact = await db.get('artifacts', build.artifactHash);
+      if (!artifact) throw new Error('コンパイル済みのコードが見つかりません。コンパイルし直してください。');
+      await exec.ensureLoaded([{ hash: artifact.hash, image: artifact.image, entryType: artifact.entryType }], settings.watchdogMs);
+      const result = await exec.runLine({
+        puzzle: JSON.parse(puzzleJson(puzzle)),
+        plugin: { pluginId: plugin.id, version: codeId(build.artifactHash), artifactHash: build.artifactHash },
+        limits: settings.limits,
+      }, (settings.limits.runMs ?? 30_000) + settings.watchdogMs);
+      setLineRun({ kind: 'done', pluginId: plugin.id, run: { puzzle, pluginId: plugin.id, code: codeId(build.artifactHash), sourceChanged, result } });
+    } catch (error) {
+      setLineRun({ kind: 'error', pluginId: plugin.id, message: error instanceof Error ? error.message : String(error) });
+    }
+  };
+
   const createFolder = async (path: string) => {
     await updateSettings({ folders: [...settings.folders, path] });
     setCreatingFolder(false);
@@ -444,10 +480,24 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const warnings = (markers?.length ?? 0) - errors;
 
   const kind = selected ? kindOf(selected) : 'board';
+  // The line-run tab belongs to a line-unit Deduction; the result shown is this plugin's.
+  const shownLineRun = lineRun && lineRun.pluginId === selected?.id ? lineRun : null;
+  const lineStatus = shownLineRun?.kind === 'done' ? shownLineRun.run.result.status : undefined;
   const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
     { id: 'diagnostics', label: 'コード診断', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
     { id: 'info', label: 'プラグイン情報', badge: metaDirty ? '未保存' : undefined, tone: metaDirty ? 'warn' : undefined },
+    ...(kind === 'line' ? [{
+      id: 'line' as const, label: 'ラインの実行',
+      badge: shownLineRun?.kind === 'busy' ? '…' : shownLineRun?.kind === 'error' ? '失敗' : lineStatus,
+      tone: shownLineRun?.kind === 'error' ? 'error' : lineStatus === 'SOLVED' ? 'ok' : lineStatus === 'STALLED' ? 'warn' : lineStatus ? 'error' : undefined,
+    }] : []),
   ];
+  const tab: BottomTab = layout.tab === 'line' && kind !== 'line' ? 'diagnostics' : layout.tab;
+  const chosenLine = linePuzzles?.find(p => p.id === linePuzzleId) ?? linePuzzles?.[0];
+  const lineBlocked = !selected?.build ? 'コンパイルすると実行できます。'
+    : !chosenLine ? '「問題」でラインの問題を作成してください。'
+    : run.active ? '推論の実行中は使えません（実行を終えるかリセットしてください）。'
+    : !executionReady ? '実行 Worker を準備中です。' : '';
 
   return (
     <section className="page studio">
@@ -502,6 +552,17 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <button className="primary" onClick={compile} disabled={!compilerReady || compileState.kind === 'busy'}>コンパイル</button>
                   <button onClick={() => { editor.current?.focus(); editor.current?.trigger('button', 'editor.action.triggerSuggest', {}); }} disabled={!compilerReady}>補完</button>
                   <button onClick={() => { editor.current?.focus(); lookup.current(true); }} disabled={!compilerReady} title="カーソル位置の API をリファレンスで開きます">調べる <kbd>F1</kbd></button>
+                  {kind === 'line' && (
+                    <span className="line-run" role="group" aria-label="ラインの問題で実行">
+                      <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => setLinePuzzleId(e.target.value)} disabled={!linePuzzles?.length}>
+                        {linePuzzles?.length
+                          ? linePuzzles.map(p => <option key={p.id} value={p.id}>{p.title}（長さ {p.width} · ヒント {p.rowClues[0]?.join(' ') || '0'}）</option>)
+                          : <option value="">ラインの問題がありません</option>}
+                      </select>
+                      <button onClick={runLine} disabled={!!lineBlocked || shownLineRun?.kind === 'busy'}
+                        title={lineBlocked || '前回コンパイルしたコードで、選んだラインの問題を解きます。結果は下の「ラインの実行」タブに出ます'}>実行</button>
+                    </span>
+                  )}
                   <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                 </div>
                 <div className={`compile-state ${compileState.kind}`} role="status" data-testid="compile-state">
@@ -518,10 +579,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
               <section id="studio-bottom" className={`studio-bottom${layout.bottomCollapsed ? ' collapsed' : ''}`} style={layout.bottomCollapsed ? undefined : { height: bottomHeight }}>
                 <div className="bottom-tabs" role="tablist" aria-label="エディタの下の欄">
-                  {tabs.map(tab => (
-                    <button key={tab.id} type="button" role="tab" id={`tab-${tab.id}`} aria-controls="studio-bottom-panel"
-                      aria-selected={layout.tab === tab.id && !layout.bottomCollapsed} onClick={() => selectTab(tab.id)}>
-                      {tab.label}{tab.badge !== undefined && <span className={`count ${tab.tone ?? ''}`}>{tab.badge}</span>}
+                  {tabs.map(item => (
+                    <button key={item.id} type="button" role="tab" id={`tab-${item.id}`} aria-controls="studio-bottom-panel"
+                      aria-selected={tab === item.id && !layout.bottomCollapsed} onClick={() => selectTab(item.id)}>
+                      {item.label}{item.badge !== undefined && <span className={`count ${item.tone ?? ''}`}>{item.badge}</span>}
                     </button>
                   ))}
                   <button type="button" className="fold" onClick={() => patchLayout({ bottomCollapsed: !layout.bottomCollapsed })}
@@ -530,8 +591,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   </button>
                 </div>
                 {!layout.bottomCollapsed && (
-                  <div className="bottom-body" role="tabpanel" id="studio-bottom-panel" aria-labelledby={`tab-${layout.tab}`}>
-                    {layout.tab === 'diagnostics' && (
+                  <div className="bottom-body" role="tabpanel" id="studio-bottom-panel" aria-labelledby={`tab-${tab}`}>
+                    {tab === 'diagnostics' && (
                       <div className="diagnostics" data-testid="diagnostics" aria-label="コード診断">
                         <p className="muted">{markers === null ? '解析中…' : `エラー ${errors} · 警告 ${warnings}`}</p>
                         {markers !== null && markers.length === 0 && <p className="ok">エラー・警告なし</p>}
@@ -545,7 +606,14 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                       </div>
                     )}
 
-                    {layout.tab === 'info' && (
+                    {tab === 'line' && (
+                      shownLineRun?.kind === 'done' ? <LineRunView run={shownLineRun.run} cellSize={Math.max(settings.cellSize, 24)} />
+                        : shownLineRun?.kind === 'busy' ? <p className="muted" role="status">実行中…</p>
+                        : shownLineRun?.kind === 'error' ? <p className="error" role="alert" data-testid="line-run-error">実行できませんでした: {shownLineRun.message}</p>
+                        : <p className="muted">エディタの下でラインの問題を選んで「実行」を押すと、前回コンパイルしたコードでそのラインを解き、手ごとの書込みと理由をここに表示します。</p>
+                    )}
+
+                    {tab === 'info' && (
                       <div aria-label="プラグイン情報">
                         <dl className="summary plugin-feature" data-testid="plugin-feature">
                           <dt>特徴</dt>

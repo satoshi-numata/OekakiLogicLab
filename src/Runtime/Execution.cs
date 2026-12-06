@@ -162,6 +162,52 @@ public static partial class ExecutionService
     }
 
     /// <summary>
+    /// Runs a line-unit Deduction on a line puzzle to the end (studio). Config: { puzzle: &lt;line puzzle JSON&gt;,
+    /// plugin: { pluginId, version, artifactHash }, limits }. Returns the status, the termination, the steps and the
+    /// start of the line ("#", "x", "."). Independent of the run started by <see cref="Start"/>, which it leaves as it is.
+    /// </summary>
+    [JSExport]
+    public static string RunLine(string configJson)
+    {
+        try
+        {
+            var config = JsonNode.Parse(configJson)!.AsObject();
+            var puzzle = Interchange.ParseLinePuzzle(config["puzzle"]!.ToJsonString());
+            if (!puzzle.IsValid) return Error("puzzle.invalid", "ラインの問題に構造上の不備があります: " + string.Join(" ", puzzle.Validate().Select(i => i.Message)));
+            var node = config["plugin"]!;
+            var id = (string)node["pluginId"]!;
+            var hash = (string)node["artifactHash"]!;
+            if (!Artifacts.TryGetValue(hash, out var type)) return Error("artifact.missing", $"{id} の成果物が読み込まれていません。");
+            if (!typeof(LineDeductionPlugin).IsAssignableFrom(type)) return Error("artifact.role", "ラインの問題を解けるのはライン単位の Deduction（LineDeductionPlugin）だけです。");
+            object algorithm;
+            try
+            {
+                algorithm = Activator.CreateInstance(type)!;
+            }
+            catch (Exception ex) when (ex is TargetInvocationException or MemberAccessException or TypeLoadException)
+            {
+                return Error("plugin.create", $"{id} を生成できません: {ex.GetBaseException().Message}");
+            }
+            var line = LineRun.Start(puzzle, new PluginBinding(id, (string)node["version"]!, algorithm) { ArtifactHash = hash },
+                Interchange.ParseLimits(config["limits"]?.ToJsonString()));
+            line.Run();
+            var start = line.InitialBoard!.GetRow(0);
+            return Ok(new JsonObject
+            {
+                ["status"] = Interchange.StatusName(line.Status),
+                ["termination"] = line.Termination is null ? null : JsonNode.Parse(Interchange.SerializeTermination(line.Termination)),
+                ["steps"] = new JsonArray(line.Steps.Select(s => JsonNode.Parse(Interchange.SerializeStep(s))).ToArray()),
+                ["initialLine"] = string.Concat(start.Select(s => s switch { CellState.Black => '#', CellState.White => 'x', _ => '.' })),
+                ["computeMs"] = line.ComputeTime.TotalMilliseconds,
+            });
+        }
+        catch (Exception ex) when (ex is InterchangeFormatException or JsonException or InvalidOperationException or NullReferenceException or FormatException)
+        {
+            return Error("config.invalid", ex.Message);
+        }
+    }
+
+    /// <summary>
     /// Calls <see cref="Plugin.Describe"/> on a new instance of a loaded artifact: the plugin's own description. A class
     /// that implements a role interface without inheriting <see cref="Plugin"/> has none.
     /// </summary>

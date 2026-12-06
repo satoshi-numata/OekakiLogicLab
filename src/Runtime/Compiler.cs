@@ -286,8 +286,10 @@ public static partial class CompilerService
     {
         try
         {
-            var document = Interchange.ParsePuzzle(json);
-            return "{\"ok\":true,\"issues\":" + Interchange.SerializeIssues(document.Puzzle.Validate()) + "}";
+            var issues = Interchange.PuzzleKindOf(json) == "line"
+                ? Interchange.ParseLinePuzzle(json).Validate()
+                : Interchange.ParsePuzzle(json).Puzzle.Validate();
+            return "{\"ok\":true,\"issues\":" + Interchange.SerializeIssues(issues) + "}";
         }
         catch (InterchangeFormatException ex)
         {

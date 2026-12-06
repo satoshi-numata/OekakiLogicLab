@@ -48,6 +48,7 @@ public static class Interchange
     public static PuzzleDocument ParsePuzzle(string json) => Read(json, root =>
     {
         RequireSchema(root);
+        if (ReadKind(root) == "line") throw Error("ラインの問題（kind: line）は盤面の問題として読めません。");
         return new PuzzleDocument(ReadPuzzle(root))
         {
             PuzzleId = OptionalString(root, "puzzleId"),
@@ -63,6 +64,29 @@ public static class Interchange
                 ? Array(tags, "tags").Select(t => t.ValueKind == JsonValueKind.String ? t.GetString()! : throw Error("tags は文字列の配列です。")).ToArray()
                 : [],
         };
+    });
+
+    /// <summary>問題 JSON の種類: ラインの問題なら <c>line</c>、それ以外（<c>kind</c> なし）は <c>board</c>。</summary>
+    public static string PuzzleKindOf(string json) => Read(json, ReadKind);
+
+    /// <summary>
+    /// ラインの問題 JSON を読む。形は盤面の問題と同じで、<c>"kind": "line"</c>、<c>height</c> が 1、<c>rowClues</c> が 1 本、
+    /// <c>columnClues</c> が空（または省略）、初期マスの <c>y</c> が 0。<c>width</c> がラインの長さになる。
+    /// </summary>
+    public static LinePuzzle ParseLinePuzzle(string json) => Read(json, root =>
+    {
+        RequireSchema(root);
+        if (ReadKind(root) != "line") throw Error("ラインの問題（kind: line）ではありません。");
+        if (RequiredInt(root, "height") != 1) throw Error("ラインの問題の height は 1 です。");
+        var rows = ReadClues(Property(root, "rowClues"), "rowClues");
+        if (rows.Length != 1) throw Error("ラインの問題の rowClues は 1 本です。");
+        if (root.TryGetProperty("columnClues", out var columns) && columns.ValueKind != JsonValueKind.Null && Array(columns, "columnClues").Any())
+            throw Error("ラインの問題は列のヒント（columnClues）を持ちません。");
+        var initial = root.TryGetProperty("initialCells", out var cells) && cells.ValueKind != JsonValueKind.Null
+            ? ReadAssignments(cells, "initialCells")
+            : [];
+        if (initial.Any(c => c.Cell.Y != 0)) throw Error("ラインの問題の初期マスの y は 0 です。");
+        return new LinePuzzle(RequiredInt(root, "width"), rows[0], initial.Select(c => new LineCell(c.Cell.X, c.State)));
     });
 
     /// <summary>問題 JSON を書く。</summary>
@@ -518,6 +542,13 @@ public static class Interchange
             : [];
         return new Puzzle(width, height, rows, columns, initial);
     }
+
+    private static string ReadKind(JsonElement root) => OptionalString(root, "kind") switch
+    {
+        null or "board" => "board",
+        "line" => "line",
+        var other => throw Error($"問題の kind は board か line です: {other}"),
+    };
 
     private static int[][] ReadClues(JsonElement element, string name) => Array(element, name).Select(line =>
     {

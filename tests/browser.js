@@ -298,7 +298,7 @@ async page => {
 
     // ---- Puzzle editor ----------------------------------------------------------------------
     await go('puzzles');
-    await button('新規作成').click();
+    await button('ボードの問題を作成').click();
     await tab.getByLabel('幅（列数）').fill('5');
     await tab.getByLabel('高さ（行数）').fill('5');
     for (const [x, y] of [[0, 0], [1, 0], [2, 1], [4, 4]]) await tab.locator(`.cell[data-x="${x}"][data-y="${y}"]`).click();

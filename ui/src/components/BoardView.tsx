@@ -36,6 +36,8 @@ interface Props {
   cellSize: number;
   highlights?: Highlights;
   label: string;
+  /** A line puzzle: one row and no column clues; cells are named by their position on the line. */
+  line?: boolean;
   /** Painting: on pointer down, `next` picks the state; dragging applies it to the cells passed over. */
   paint?: { next: (current: CellState, secondary: boolean) => CellState; apply: (cell: Cell, state: CellState) => void };
 }
@@ -59,7 +61,7 @@ function ClueNumbers({ clues, axis, line, used }: { clues: number[]; axis: 'row'
     : <span key={i}>{n}</span>)}</>;
 }
 
-export function BoardView({ width, height, rowClues, columnClues, rows, cellSize, highlights = {}, label, paint }: Props) {
+export function BoardView({ width, height, rowClues, columnClues, rows, cellSize, highlights = {}, label, line = false, paint }: Props) {
   const painting = useRef<CellState | null>(null);
   useEffect(() => {
     const end = () => { painting.current = null; };
@@ -74,8 +76,10 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
     '--cell': `${cellSize}px`,
     '--clue-font': `${clueFont}px`,
     gridTemplateColumns: `minmax(${Math.ceil(maxRowClues * clueFont * 1.35 + 8)}px, auto) repeat(${width}, var(--cell))`,
-    gridTemplateRows: `minmax(${Math.ceil(maxColumnClues * clueFont * 1.3 + 6)}px, auto) repeat(${height}, var(--cell))`,
+    gridTemplateRows: line ? `repeat(${height}, var(--cell))` : `minmax(${Math.ceil(maxColumnClues * clueFont * 1.3 + 6)}px, auto) repeat(${height}, var(--cell))`,
   } as CSSProperties;
+  // The grid row of board row y: under the column clues, or at the top of a line.
+  const top = line ? 1 : 2;
 
   const cellAt = (target: EventTarget): Cell | null => {
     const el = (target as HTMLElement).closest?.('[data-x]') as HTMLElement | null;
@@ -109,9 +113,9 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
           data-x={x}
           data-y={y}
           role="gridcell"
-          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'black' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}${tag ? ` タグ ${tag.title}` : ''}${reason ? ` 理由 ${reason}` : ''}`}
+          aria-label={`${line ? `${x + 1} マス目` : cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'black' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}${tag ? ` タグ ${tag.title}` : ''}${reason ? ` 理由 ${reason}` : ''}`}
           title={[mark?.title, tag && `タグ ${tag.title}`, reason && `理由: ${reason}`].filter(Boolean).join('\n') || undefined}
-          style={{ gridColumn: x + 2, gridRow: y + 2 }}
+          style={{ gridColumn: x + 2, gridRow: y + top }}
         >
           {mark && <span className="overlay" style={{ background: mark.color }}>{cellSize >= 20 && mark.text}</span>}
           {tag && <span className="tag" data-tag={tag.text}>{tag.text}</span>}
@@ -144,8 +148,8 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
         if (cell && stateOf(rows[cell.y][cell.x]) !== painting.current) paint.apply(cell, painting.current);
       } : undefined}
     >
-      <div className="corner" style={{ gridColumn: 1, gridRow: 1 }} />
-      {columnClues.map((clues, x) => (
+      {!line && <div className="corner" style={{ gridColumn: 1, gridRow: 1 }} />}
+      {!line && columnClues.map((clues, x) => (
         <div
           key={'c' + x}
           className={'clue column' + (lineHit(highlights.lines, 'column', x) ? ' active' : '') + (lineHit(highlights.problemLines, 'column', x) ? ' problem' : '') + (x % 5 === 4 && x !== width - 1 ? ' edge-r' : '')}
@@ -159,8 +163,8 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
         <div
           key={'r' + y}
           className={'clue row' + (lineHit(highlights.lines, 'row', y) ? ' active' : '') + (lineHit(highlights.problemLines, 'row', y) ? ' problem' : '') + (y % 5 === 4 && y !== height - 1 ? ' edge-b' : '')}
-          style={{ gridColumn: 1, gridRow: y + 2 }}
-          aria-label={`${y + 1} 行目のヒント ${clues.length ? clues.join(' ') : '0'}${usedLabel(highlights.clues, 'row', y)}`}
+          style={{ gridColumn: 1, gridRow: y + top }}
+          aria-label={`${line ? 'ライン' : `${y + 1} 行目`}のヒント ${clues.length ? clues.join(' ') : '0'}${usedLabel(highlights.clues, 'row', y)}`}
         >
           <ClueNumbers clues={clues} axis="row" line={y} used={highlights.clues} />
         </div>

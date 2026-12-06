@@ -122,6 +122,15 @@ export function describeOperation(o: Operation): string {
   return o.reason ? `${what} — ${o.reason}` : what;
 }
 
+/** A write on a line puzzle, named by its position on the line (the line is carried as row 0). */
+export function describeLineOperation(o: Operation): string {
+  const at = `${o.x + 1} マス目`;
+  const what = o.op === 'cell'
+    ? `${at}を${o.state === 'black' ? '黒' : '白'}に確定${o.clue ? `（${o.clue.index + 1} つ目のヒントから）` : ''}`
+    : o.tag === null ? `${at}のレイヤー ${o.layer} のタグを消す` : `${at}のレイヤー ${o.layer} にタグ「${o.tag}」`;
+  return o.reason ? `${what} — ${o.reason}` : what;
+}
+
 // ---- Puzzle JSON (design document 13.2) -----------------------------------------------------
 
 export function puzzleBody(p: PuzzleBody): PuzzleBody {
@@ -132,6 +141,7 @@ export function puzzleJson(p: PuzzleRecord | PuzzleBody): string {
   const record = p as Partial<PuzzleRecord>;
   return JSON.stringify({
     schemaVersion: 1,
+    ...(record.kind === 'line' ? { kind: 'line' } : {}),
     ...(record.id ? { puzzleId: record.id } : {}),
     ...(record.title ? { title: record.title } : {}),
     ...puzzleBody(p),
@@ -156,13 +166,15 @@ export function readPuzzleJson(text: string): Omit<PuzzleRecord, 'createdAt' | '
     });
   };
   const initial = Array.isArray(data.initialCells) ? data.initialCells : [];
+  if (data.kind !== undefined && data.kind !== 'board' && data.kind !== 'line') throw new Error('kind は board か line です。');
   return {
+    ...(data.kind === 'line' ? { kind: 'line' as const } : {}),
     id: typeof data.puzzleId === 'string' && data.puzzleId ? data.puzzleId : newId('puzzle'),
     title: typeof data.title === 'string' ? data.title : '無題の問題',
     width: ints(data.width, 'width'),
     height: ints(data.height, 'height'),
     rowClues: clues(data.rowClues, 'rowClues'),
-    columnClues: clues(data.columnClues, 'columnClues'),
+    columnClues: data.kind === 'line' && data.columnClues === undefined ? [] : clues(data.columnClues, 'columnClues'),
     initialCells: initial.map((c: Assignment) => {
       if (c.state !== 'black' && c.state !== 'white') throw new Error('initialCells の state は black か white です。');
       return { x: ints(c.x, 'x'), y: ints(c.y, 'y'), state: c.state };

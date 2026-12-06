@@ -78,6 +78,14 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .list > button strong { font-size: 14px; }
 .list > button small { color: var(--muted); font-size: 12px; }
 .list > button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: #f6fbf9; }
+/* Puzzle kind: a board (rows and columns) or a single line. */
+.kind-badge { display: inline-block; justify-self: start; font-size: 11px; font-weight: 600; line-height: 1.5; padding: 0 7px; border-radius: 8px; border: 1px solid; white-space: nowrap; }
+.kind-badge.board { color: #2b4f86; background: #e8eff9; border-color: #b8cbe8; }
+.kind-badge.line { color: #7a4a00; background: #fbf0dc; border-color: #e6c88f; }
+.list-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.list-title strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.puzzle-kind { display: flex; align-items: center; gap: 8px; margin: 0 0 8px; }
+.puzzle-kind .muted { margin: 0; }
 .editor-pane { display: grid; gap: 14px; min-width: 0; }
 .clue-editors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .source summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
@@ -447,3 +455,16 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
   .bar { height: auto; flex-wrap: wrap; padding-block: 8px; }
   nav[aria-label="ページ"] { margin-left: 0; order: 3; width: 100%; overflow-x: auto; }
 }
+
+/* Studio: running a line-unit Deduction on a line puzzle. */
+.line-run { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; }
+.line-run select { max-width: 280px; }
+.line-run-result { display: grid; gap: 6px; }
+.line-run-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
+.line-run-head .muted { margin: 0; }
+.line-run-message { margin: 0; font-size: 13px; }
+.line-steps { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 6px; max-height: 220px; overflow: auto; }
+.line-steps button { width: 100%; text-align: left; border: 0; border-radius: 0; border-bottom: 1px solid #edf2f0; font-weight: normal; display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 0 8px; padding: 5px 8px; font-size: 12.5px; }
+.line-steps .num { color: var(--muted); font-variant-numeric: tabular-nums; }
+.line-steps .ops { white-space: normal; line-height: 1.5; }
+.line-steps [aria-current="step"] button { background: #fff6dc; box-shadow: inset 3px 0 0 var(--changed); }

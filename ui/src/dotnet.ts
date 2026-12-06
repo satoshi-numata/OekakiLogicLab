@@ -164,6 +164,16 @@ export interface Snapshot {
   statistics: PluginStatistics[];
 }
 
+/** A line-unit Deduction run on a line puzzle (studio): its steps, how it ended, and the line it started from. */
+export interface LineRunResult {
+  status: RunStatus;
+  termination: Termination | null;
+  steps: StepEvent[];
+  /** The line at the start: "#" black, "x" white, "." unknown. */
+  initialLine: string;
+  computeMs: number;
+}
+
 /** A Try: the step the plugin would make on the current board (null if it changes nothing), or its failure. */
 export interface TryResult { failure: Termination | null; step: StepEvent | null }
 
@@ -199,6 +209,14 @@ export class ExecutionClient {
 
   try(pluginId: string, version: string, artifactHash: string, timeoutMs: number): Promise<TryResult> {
     return this.invoke<TryResult>('Try', [pluginId, version, artifactHash], timeoutMs);
+  }
+
+  /**
+   * Runs a line-unit Deduction on a line puzzle to the end, apart from the run that `start` began (which it leaves as it
+   * is). Config: { puzzle: line puzzle JSON, plugin: { pluginId, version, artifactHash }, limits }.
+   */
+  runLine(config: unknown, timeoutMs: number): Promise<LineRunResult> {
+    return this.invoke<LineRunResult>('RunLine', [JSON.stringify(config)], timeoutMs);
   }
 
   /** The plugin's own description (Plugin.Describe), or null for a v1 plugin. Runs plugin code: use the watchdog. */

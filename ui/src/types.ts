@@ -123,7 +123,19 @@ export interface PluginStatistics {
 
 export interface PuzzleSource { kind: string; license: string | null; reference?: string; author?: string }
 
+/**
+ * A board puzzle (rows and columns), or a line puzzle: one line with its clues and no columns, kept in the board shape
+ * (height 1, `rowClues` holds its clues, `columnClues` is empty). A line puzzle is run by a line-unit Deduction in the
+ * studio; the solve page and experiments use board puzzles only.
+ */
+export type PuzzleKind = 'board' | 'line';
+export const puzzleKindLabels: Record<PuzzleKind, string> = { board: 'ボード', line: 'ライン' };
+/** The kind of a puzzle (puzzles saved without one are board puzzles). */
+export const puzzleKindOf = (p: { kind?: PuzzleKind }): PuzzleKind => p.kind ?? 'board';
+
 export interface PuzzleRecord extends PuzzleBody {
+  /** Absent for a board puzzle. */
+  kind?: PuzzleKind;
   id: string;
   title: string;
   source: PuzzleSource | null;

@@ -1,0 +1,174 @@
+// Line puzzles in Chrome: a puzzle of one line is made on the puzzle page (marked ライン; board puzzles are marked ボード),
+// stays out of the solve page and experiments, and is run from the studio by a line-unit Deduction, with the result in its
+// own tab. The fixtures copy an answer written here, write past the end, or write nothing; they contain no reasoning.
+// Run with `playwright-cli -s=<session> run-code --filename=tests/line-puzzles-browser.js`.
+async page => {
+  const context = await page.context().browser().newContext();
+  try {
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', e => errors.push(String(e)));
+    const checks = [];
+    const check = (name, passed, detail) => {
+      if (!passed) throw new Error(name + ': ' + JSON.stringify(detail));
+      checks.push(name);
+    };
+    const url = page.url().split('#')[0];
+    const go = path => tab.evaluate(p => { location.hash = '#/' + p; }, path);
+    const button = name => tab.getByRole('button', { name, exact: true });
+    await tab.goto(url + '#/puzzles');
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
+
+    // ---- Making a line puzzle -------------------------------------------------------------------
+    const list = tab.getByRole('navigation', { name: '問題の一覧' });
+    const boardBadges = await list.locator('.kind-badge.board').count();
+    check('every saved puzzle is marked ボード, and there are two ways to create one',
+      boardBadges > 0 && boardBadges === await list.getByRole('button').count() && (await list.locator('.kind-badge.board').first().innerText()) === 'ボード'
+        && await button('ボードの問題を作成').count() === 1 && await button('ラインの問題を作成').count() === 1, boardBadges);
+    await button('ラインの問題を作成').click();
+    const editor = {
+      badge: await tab.locator('.puzzle-kind .kind-badge').innerText(),
+      length: await tab.getByLabel('長さ（マス数）').count(), height: await tab.getByLabel('高さ（行数）').count(),
+      columns: await tab.getByLabel('列ヒント').count(), clue: await tab.getByLabel('ラインのヒント', { exact: true }).count(),
+      solve: await button('推論で開く').count(),
+    };
+    check('a line puzzle is edited by its length and one clue field, with no columns',
+      editor.badge === 'ライン' && editor.length === 1 && editor.height === 0 && editor.columns === 0 && editor.clue === 1 && editor.solve === 0, editor);
+    await tab.getByLabel('題名').fill('L5');
+    await tab.getByLabel('長さ（マス数）').fill('5');
+    await tab.getByLabel('ラインのヒント', { exact: true }).fill('3 2');
+    await tab.waitForFunction(() => document.querySelector('.validation .errors'), null, { timeout: 20000 });
+    const tooLong = await tab.locator('.validation').innerText();
+    check('the structure of a line is checked in the compiler Worker with line messages',
+      tooLong.includes('clue.length') && tooLong.includes('ラインの長さは 5'), tooLong);
+    await tab.getByLabel('ラインのヒント', { exact: true }).fill('3');
+    await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
+    await tab.getByRole('tab', { name: '初期マスを置く' }).click();
+    await tab.locator('.cell[data-x="2"][data-y="0"]').click();
+    const lineBoard = {
+      cells: await tab.locator('.board .cell').count(), columnClues: await tab.locator('.board .clue.column').count(),
+      clue: await tab.locator('.board .clue.row').getAttribute('aria-label'), black: await tab.locator('.board .cell.black').count(),
+    };
+    check('the line is drawn as one row of cells with its clue and no column clues',
+      lineBoard.cells === 5 && lineBoard.columnClues === 0 && lineBoard.clue === 'ラインのヒント 3' && lineBoard.black === 1, lineBoard);
+    await button('保存').click();
+    const item = list.getByRole('button', { name: /L5/ });
+    await item.waitFor();
+    const stored = await tab.evaluate(async () => (await window.__lab.db.all('puzzles')).find(p => p.title === 'L5'));
+    check('a saved line puzzle is marked ライン in the list and kept in the board shape with kind line',
+      (await item.locator('.kind-badge').innerText()) === 'ライン' && (await item.innerText()).includes('長さ 5 · ヒント 3')
+        && stored.kind === 'line' && stored.width === 5 && stored.height === 1 && JSON.stringify(stored.rowClues) === '[[3]]'
+        && stored.columnClues.length === 0 && JSON.stringify(stored.initialCells) === '[{"x":2,"y":0,"state":"black"}]', stored);
+    await button('ボードの問題を作成').click();
+    check('a board puzzle is still made with rows and columns', await tab.getByLabel('列ヒント').count() === 1
+      && (await tab.locator('.puzzle-kind .kind-badge').innerText()) === 'ボード', null);
+
+    // ---- Line puzzles stay out of the solve page and experiments ------------------------------------------
+    await go('solve');
+    await tab.getByLabel('問題を選択').waitFor();
+    const solveOptions = await tab.getByLabel('問題を選択').locator('option').allTextContents();
+    await go('experiments?new');
+    const puzzleSet = tab.getByRole('region', { name: '問題集合' });
+    await puzzleSet.waitFor();
+    const experimentText = await puzzleSet.innerText();
+    check('the solve page and new experiments list board puzzles only',
+      solveOptions.length > 0 && !solveOptions.some(o => o.startsWith('L5')) && !experimentText.includes('L5') && experimentText.includes('十字'), { solveOptions, experimentText });
+
+    // ---- Running a line-unit Deduction on it in the studio ---------------------------------------------
+    await go('studio');
+    const create = async (id, kind, body) => {
+      await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
+      await tab.getByLabel('新しいプラグインの親クラス').selectOption(kind);
+      await tab.getByLabel('新しいプラグインのクラス名').fill(id);
+      await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
+      await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor({ timeout: 10000 });
+      if (body === null) return;
+      await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+      await tab.keyboard.press('ControlOrMeta+a');
+      await tab.keyboard.insertText(`using OekakiLogic.Api;
+public sealed class ${id} : LineDeductionPlugin
+{
+    public override void InferLine(ILine line)
+    {
+        ${body}
+    }
+}
+`);
+    };
+    const compile = async () => {
+      await button('コンパイル').click();
+      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
+    };
+    const runGroup = tab.getByRole('group', { name: 'ラインの問題で実行' });
+    const runLine = async () => {
+      await runGroup.getByRole('button', { name: '実行', exact: true }).click();
+      await tab.waitForFunction(() => document.querySelector('[data-testid=line-run-result], [data-testid=line-run-error]'), null, { timeout: 30000 });
+    };
+    const result = () => tab.getByTestId('line-run-result');
+
+    await create('BoardOnly', 'board', null);
+    check('a board-unit Deduction has no line run', await runGroup.count() === 0 && await tab.getByRole('tab', { name: /ラインの実行/ }).count() === 0, null);
+
+    // Test fixture: copies the answer written here, one unknown cell per call, left to right.
+    await create('LineCopy', 'line', `const string Answer = "x###x";
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (line.GetAnswer(i) != CellState.Unknown) continue;
+            if (Answer[i] == '#') line.SetAnswer(i, CellState.Black, 0, "fixture " + (i + 1));
+            else line.SetAnswer(i, CellState.White, reason: "fixture " + (i + 1));
+            return;
+        }`);
+    const before = {
+      options: await runGroup.getByLabel('ラインの問題').locator('option').allTextContents(),
+      disabled: await runGroup.getByRole('button', { name: '実行', exact: true }).isDisabled(),
+      title: await runGroup.getByRole('button', { name: '実行', exact: true }).getAttribute('title'),
+    };
+    check('next to Compile, a line-unit Deduction offers the line puzzles and a Run button that waits for a compile',
+      before.options.some(o => o.startsWith('L5（長さ 5 · ヒント 3）')) && before.disabled && before.title.includes('コンパイル'), before);
+    await compile();
+    await runGroup.getByLabel('ラインの問題').selectOption({ label: 'L5（長さ 5 · ヒント 3）' });
+    await runLine();
+    const solved = {
+      tab: await tab.getByRole('tab', { name: /ラインの実行/ }).getAttribute('aria-selected'),
+      head: await result().locator('.line-run-head').innerText(),
+      steps: await result().getByRole('list', { name: 'ラインの実行の手' }).getByRole('listitem').allInnerTexts(),
+      black: await result().locator('.cell.black').count(), columns: await result().locator('.clue.column').count(),
+      reason: await result().locator('.cell[data-x="4"]').getAttribute('title'),
+    };
+    check('Run solves the line with the compiled code and shows each step, its writes and their reasons in its own tab',
+      solved.tab === 'true' && solved.head.includes('L5') && solved.head.includes('SOLVED') && solved.head.includes('4 手')
+        && solved.steps.length === 5 && solved.steps[1].includes('1 マス目を白に確定 — fixture 1')
+        && solved.steps[2].includes('2 マス目を黒に確定（1 つ目のヒントから） — fixture 2')
+        && solved.black === 3 && solved.columns === 0 && solved.reason.includes('理由: fixture 5'), solved);
+    await result().getByRole('list', { name: 'ラインの実行の手' }).getByRole('button').first().click();
+    check('choosing a step shows the line at that point (the start has its one initial black cell)',
+      await result().locator('.cell.black').count() === 1 && await result().locator('.cell.unknown').count() === 4, null);
+
+    // Edited but not compiled: the last compiled code runs, and the result says so.
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press('ControlOrMeta+End');
+    await tab.keyboard.insertText('\n// edited');
+    await runLine();
+    check('after editing without compiling, the run uses the compiled code and says so',
+      (await result().innerText()).includes('実行したのは前回コンパイルしたコード') && (await result().locator('.line-run-head').innerText()).includes('SOLVED'), null);
+
+    await create('LinePast', 'line', 'line.SetAnswer(line.Length, CellState.Black);');
+    await compile();
+    await runLine();
+    const past = await result().innerText();
+    check('a write past the end of the line ends as INVALID_DEDUCTION and names the line',
+      past.includes('INVALID_DEDUCTION') && past.includes('ラインの InferLine: ラインの位置 5 はありません'), past);
+
+    await create('LineQuiet', 'line', '');
+    await compile();
+    await runLine();
+    const quiet = await result().locator('.line-run-head').innerText();
+    check('a line plugin that writes nothing stalls with no step', quiet.includes('STALLED') && quiet.includes('0 手')
+      && await result().locator('.cell.unknown').count() === 4, quiet);
+
+    check('no page errors', errors.length === 0, errors);
+    return { passed: checks.length, checks };
+  } finally {
+    await context.close();
+  }
+}
