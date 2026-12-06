@@ -2,7 +2,7 @@
 
 プロジェクト名は `web_oekaki-logic-lab`。人間が紙とペンで行うお絵描きロジックの推論を C# プラグインとして書き、その組合せで何が解け、どこで手詰まりになるかを観察する実験環境です。
 
-第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いてコンパイルし、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。第3段階で独立した正当性検証器を加え、第4段階で問題集合に対する一括実験・組合せ探索・統計・推論の可視化を加えました（一括実験の画面は第6段階でなくし、推論の可視化は「記録」に残っています）。
+第1段階で盤面・推論・プラグイン契約（`OekakiLogic.Api`）と推論エンジン（`OekakiLogic.Engine`、実行方式 `priority-restart-v1`）を定め、第2段階でブラウザのアプリにしました。問題を作り、C# でプラグインを書いてコンパイルし、並べた順に推論を 1 手ずつ・まとめて実行し、履歴・根拠・記録を見返せます。データはブラウザの IndexedDB に保存され、JSON で書き出し・読み込みできます。第3段階で独立した正当性検証器を加え、第4段階で問題集合に対する一括実験・組合せ探索・統計・推論の可視化を加えました（一括実験の画面は第6段階でなくし、推論の可視化は「記録」に残っています。以前のビルドで保存した実験は、IndexedDB v8 への移行で削除します）。
 
 [第6段階報告書（スタジオの UI・UX）](docs/phase-6-report.html) · [第5段階報告書（全体監査）](docs/phase-5-report.html) · [第4段階報告書](docs/phase-4-report.html) · [第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
 
