@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Empty, Field, useApp, useData, useWorker } from '../app';
+import { Empty, useApp, useData, useWorker } from '../app';
 import { decodeBase64, type Marker } from '../dotnet';
 import { now, puzzleJson, sha256 } from '../model';
 import { assemblyName, codeId } from '../builds';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
-import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, masteryLevels, puzzleKindOf, roleLabels, roleOfKind, type Origin, type PluginBuild, type PluginRecord } from '../types';
+import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, puzzleKindOf, roleLabels, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
 import { LineRunView, type LineRun } from '../components/LineRunView';
 import { Divider } from '../components/Divider';
 import { PluginExplorer } from '../components/PluginExplorer';
@@ -16,10 +16,8 @@ import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { resolve } from '../reference/apiReference';
 
-const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
-
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
-type BottomTab = 'diagnostics' | 'info' | 'line';
+type BottomTab = 'diagnostics' | 'line';
 // The sidebar always shows the plugin list above the API reference; the editor and its bottom panel fill the rest.
 // Only the bottom panel folds (to its tab bar).
 interface StudioLayout {
@@ -40,7 +38,7 @@ function loadLayout(): StudioLayout {
     const layout = { ...DEFAULT_LAYOUT };
     for (const key of Object.keys(DEFAULT_LAYOUT) as (keyof StudioLayout)[])
       if (typeof stored[key] === typeof DEFAULT_LAYOUT[key] && (typeof stored[key] !== 'number' || Number.isFinite(stored[key]))) (layout as Record<string, unknown>)[key] = stored[key];
-    if (!['diagnostics', 'info', 'line'].includes(layout.tab)) layout.tab = 'diagnostics';
+    if (!['diagnostics', 'line'].includes(layout.tab)) layout.tab = 'diagnostics';
     return layout;
   } catch {
     return { ...DEFAULT_LAYOUT };
@@ -91,8 +89,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [plugins, reloadPlugins] = useData(() => db.all('plugins'), []);
   const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
   const [artifactHashes, reloadArtifacts] = useData(async () => new Set((await db.all('artifacts')).map(a => a.hash)), []);
-  const [meta, setMeta] = useState<PluginRecord | null>(null);
-  const [metaDirty, setMetaDirty] = useState(false);
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
   const [creatingOpen, setCreatingOpen] = useState(false);
@@ -164,8 +160,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const folders = useMemo(() => allFolders(settings.folders, plugins ?? []), [settings.folders, plugins]);
 
   useEffect(() => {
-    setMeta(selected);
-    setMetaDirty(false);
     setCompileState({ kind: 'idle' });
     if (selected) setTargetFolder(selected.folder);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -273,9 +267,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     }
     const time = now();
     await db.put('plugins', {
-      id: p.id, folder: p.folder, rationale: '', origin: 'human',
+      id: p.id, folder: p.folder,
       role: roleOfKind(p.kind), ...(p.kind === 'board' || p.kind === 'line' ? { unit: p.kind } : {}),
-      mastery: masteryLevels[0], notes: '', draft: pluginTemplate(p.id, p.kind), draftUpdatedAt: time, createdAt: time,
+      draft: pluginTemplate(p.id, p.kind), draftUpdatedAt: time, createdAt: time,
     });
     creating.current = true;
     setCreatingOpen(false);
@@ -399,26 +393,12 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const keep = plugin.folder && !settings.folders.includes(plugin.folder) ? [plugin.folder] : [];
     await db.put('plugins', { ...plugin, folder });
     if (keep.length) await updateSettings({ folders: [...settings.folders, ...keep] });
-    if (id === selected?.id) {
-      setTargetFolder(folder);
-      setMeta(m => (m && m.id === id ? { ...m, folder } : m));
-    }
+    if (id === selected?.id) setTargetFolder(folder);
     reloadPlugins();
     dataChanged();
   };
 
-  const saveMeta = async () => {
-    if (!meta || meta.id !== selected?.id) return;
-    const current = await db.get('plugins', meta.id);
-    if (!current) return;
-    await db.put('plugins', { ...current, rationale: meta.rationale, origin: meta.origin, mastery: meta.mastery, notes: meta.notes });
-    setMetaDirty(false);
-    reloadPlugins();
-    dataChanged();
-    notify('プラグイン情報を保存しました。');
-  };
-
-  /** Opens the confirmation for deleting a plugin (from the list's trash button or the info tab). */
+  /** Opens the confirmation for deleting a plugin (from the list's trash button). */
   const requestDelete = (id: string) => {
     const plugin = sorted.find(p => p.id === id);
     if (plugin) setDeleting(plugin);
@@ -469,13 +449,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const bottomMax = center.size.height ? center.size.height - BAR - EDITOR_MIN_HEIGHT : 600;
   const bottomHeight = clamp(layout.bottom, BOTTOM_MIN, bottomMax);
 
-  // The form shows the stored record until the person edits it.
-  const form = meta && meta.id === selected?.id ? meta : selected;
-  const editMeta = (patch: Partial<PluginRecord>) => {
-    setMeta(m => (selected ? { ...(m && m.id === selected.id ? m : selected), ...patch } : m));
-    setMetaDirty(true);
-  };
-
   const errors = markers?.filter(m => m.severity === 'Error').length ?? 0;
   const warnings = (markers?.length ?? 0) - errors;
 
@@ -485,7 +458,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const lineStatus = shownLineRun?.kind === 'done' ? shownLineRun.run.result.status : undefined;
   const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
     { id: 'diagnostics', label: 'コード診断', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
-    { id: 'info', label: 'プラグイン情報', badge: metaDirty ? '未保存' : undefined, tone: metaDirty ? 'warn' : undefined },
     ...(kind === 'line' ? [{
       id: 'line' as const, label: 'ラインの実行',
       badge: shownLineRun?.kind === 'busy' ? '…' : shownLineRun?.kind === 'error' ? '失敗' : lineStatus,
@@ -534,7 +506,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         />
 
         <div ref={center.ref} className="studio-center">
-          {selected && form ? (
+          {selected ? (
             <>
               <div className="code">
                 <div className="editor-area">
@@ -550,8 +522,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                 </div>
                 <div className="actions">
                   <button className="primary" onClick={compile} disabled={!compilerReady || compileState.kind === 'busy'}>コンパイル</button>
-                  <button onClick={() => { editor.current?.focus(); editor.current?.trigger('button', 'editor.action.triggerSuggest', {}); }} disabled={!compilerReady}>補完</button>
-                  <button onClick={() => { editor.current?.focus(); lookup.current(true); }} disabled={!compilerReady} title="カーソル位置の API をリファレンスで開きます">調べる <kbd>F1</kbd></button>
                   {kind === 'line' && (
                     <span className="line-run" role="group" aria-label="ラインの問題で実行">
                       <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => setLinePuzzleId(e.target.value)} disabled={!linePuzzles?.length}>
@@ -611,41 +581,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                         : shownLineRun?.kind === 'busy' ? <p className="muted" role="status">実行中…</p>
                         : shownLineRun?.kind === 'error' ? <p className="error" role="alert" data-testid="line-run-error">実行できませんでした: {shownLineRun.message}</p>
                         : <p className="muted">エディタの下でラインの問題を選んで「実行」を押すと、前回コンパイルしたコードでそのラインを解き、手ごとの書込みと理由をここに表示します。</p>
-                    )}
-
-                    {tab === 'info' && (
-                      <div aria-label="プラグイン情報">
-                        <dl className="summary plugin-feature" data-testid="plugin-feature">
-                          <dt>特徴</dt>
-                          <dd>{selected.build
-                            ? selected.build.description ?? <span className="muted">（なし）</span>
-                            : <span className="muted">コンパイルすると、<code>Describe()</code> が返す文字列がここに出ます。</span>}</dd>
-                        </dl>
-                        <div className="form-grid">
-                          <Field label="フォルダー" hint="変えるとすぐに移動します（一覧でドラッグしても移動できます）">
-                            <select aria-label="プラグインのフォルダー" value={selected.folder} onChange={e => move(selected.id, e.target.value)}>
-                              <option value="">（最上位）</option>
-                              {folders.map(f => <option key={f} value={f}>{f}</option>)}
-                            </select>
-                          </Field>
-                          <Field label="由来">
-                            <select value={form.origin} onChange={e => editMeta({ origin: e.target.value as Origin })}>
-                              {Object.entries(origins).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-                            </select>
-                          </Field>
-                          <Field label="習得度">
-                            <select value={form.mastery} onChange={e => editMeta({ mastery: e.target.value })}>
-                              {masteryLevels.map(m => <option key={m}>{m}</option>)}
-                            </select>
-                          </Field>
-                        </div>
-                        <Field label="根拠（なぜ正しいか・紙とペンでの考え方）"><textarea rows={3} value={form.rationale} onChange={e => editMeta({ rationale: e.target.value })} /></Field>
-                        <Field label="メモ"><textarea rows={2} value={form.notes} onChange={e => editMeta({ notes: e.target.value })} /></Field>
-                        <div className="toolbar">
-                          <button className="primary" onClick={saveMeta} disabled={!metaDirty}>情報を保存</button>
-                          <button className="danger" onClick={() => requestDelete(selected.id)}>プラグインを削除</button>
-                        </div>
-                      </div>
                     )}
                   </div>
                 )}

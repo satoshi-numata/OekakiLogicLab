@@ -184,15 +184,19 @@ async page => {
     const bottomAfter = await box('#studio-bottom');
     check('dragging the bottom divider up makes the bottom panel taller', Math.abs(bottomAfter.height - bottomBefore.height - 80) <= 4, { before: bottomBefore.height, after: bottomAfter.height });
     await drag(bottomDivider, 0, bottomAfter.height + 40);
-    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^プラグイン情報/ }).isVisible(), null);
-    await tab.getByRole('tab', { name: /^プラグイン情報/ }).click();
-    check('choosing a tab reopens the panel on that tab', (await tab.locator('#studio-bottom-panel').innerText()).includes('情報を保存'), null);
+    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^コード診断/ }).isVisible(), null);
+    await tab.getByRole('tab', { name: /^コード診断/ }).click();
+    check('choosing a tab reopens the panel on that tab', await tab.locator('#studio-bottom-panel [data-testid=diagnostics]').count() === 1, null);
+    const bottomTabs = await tab.getByRole('tab').allInnerTexts();
+    const actions = await tab.locator('.code .actions button').allInnerTexts();
+    check('the bottom panel has no プラグイン情報 tab, and コンパイル has no 補完 or 調べる button beside it',
+      !bottomTabs.some(t => t.includes('プラグイン情報')) && !actions.some(t => /補完|調べる/.test(t)) && actions.includes('コンパイル'), { bottomTabs, actions });
 
     const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout.v2')));
     await tab.reload();
     await tab.locator('[data-plugin-id="Reference"][aria-current=true]').waitFor({ timeout: 20000 });
     const reloaded = await width('#studio-side');
-    check('pane sizes survive a reload', Math.abs(reloaded - sideAfter) <= 2 && saved.tab === 'info', { saved, reloaded });
+    check('pane sizes survive a reload', Math.abs(reloaded - sideAfter) <= 2 && saved.tab === 'diagnostics', { saved, reloaded });
 
     await tab.locator(sideDivider).dblclick();
     check('double-clicking a divider restores the default size', Math.abs(await width('#studio-side') - 400) <= 2, await width('#studio-side'));
@@ -214,10 +218,6 @@ async page => {
     check('the list is a file tree: Reference.cs sits at the top level, marked as current; no folder is made from the name',
       await explorer.locator('.tree-row.is-folder').count() === 0 && (await referenceRow.innerText()).trim() === 'Reference.cs' && await referenceRow.getAttribute('aria-current') === 'true',
       await explorer.innerText());
-    const showTab = async name => {
-      const handle = tab.getByRole('tab', { name: new RegExp('^' + name) });
-      if ((await handle.getAttribute('aria-selected')) !== 'true') await handle.click();
-    };
     const pluginOf = id => tab.evaluate(id => new Promise((ok, fail) => {
       const open = indexedDB.open('oekaki-logic-lab');
       open.onerror = () => fail(open.error);
@@ -306,16 +306,16 @@ async page => {
     check('a folder folds and unfolds, and the folding is remembered',
       foldedRows === 1 && storedFold === '["rules"]' && await explorer.locator('.tree-row.is-file').count() === 2, { foldedRows, storedFold });
 
-    // Moving: drag a file onto a folder, or choose the folder in the info tab.
+    // Moving: drag a file onto a folder, or onto the list's empty part for the top level.
     await referenceRow.dragTo(folderRow('rules'));
     await explorer.locator('li:has(> [data-folder="rules"]) [data-plugin-id="Reference"]').waitFor({ timeout: 5000 });
     const dragged = (await pluginOf('Reference')).folder;
     check('dragging a file onto a folder moves it there; its class name and ID stay', dragged === 'rules' && await referenceRow.count() === 1, dragged);
-    await referenceRow.click();
-    await showTab('プラグイン情報');
-    await tab.getByLabel('プラグインのフォルダー', { exact: true }).selectOption('');
+    const tree = await explorer.locator('ul.tree').boundingBox();
+    await referenceRow.dragTo(explorer.locator('ul.tree'), { targetPosition: { x: tree.width / 2, y: tree.height - 4 } });
     await explorer.locator('.tree > li > [data-plugin-id="Reference"]').waitFor({ timeout: 5000 });
-    check('choosing the top level in the info tab moves the file back', (await pluginOf('Reference')).folder === '', null);
+    check('dragging a file onto the empty part of the list moves it back to the top level', (await pluginOf('Reference')).folder === '', null);
+    await referenceRow.click();
 
     // Only an empty folder has a trash button.
     await newFolder('scratch', { parent: 'rules/deep' });
@@ -403,7 +403,7 @@ async page => {
     check('a compiled line Deduction is recorded as role deduction, unit line, API v8, with what Describe() returned',
       lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 9 && lineBuild.description === 'このプラグインの特徴', lineBuild);
 
-    // Describe(): the compile asks the plugin for its description and shows it in the info tab and the list.
+    // Describe(): the compile asks the plugin for its description and shows it in the list's tooltip.
     const lineSource = await draftOf('LineSample');
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
@@ -412,11 +412,8 @@ async page => {
     await button('コンパイル').click();
     // The status line still says the first compile succeeded, so wait for the stored compile to change.
     for (let i = 0; i < 300 && (await pluginOf('LineSample')).build.description !== 'テスト用の説明'; i++) await tab.waitForTimeout(200);
-    await showTab('プラグイン情報');
-    const feature = await tab.locator('[data-testid=plugin-feature]').innerText();
-    check('the info tab and the row tooltip show what Describe() returns', feature.includes('テスト用の説明')
-      && (await explorer.locator('[data-plugin-id="LineSample"]').getAttribute('title')).includes('テスト用の説明'), feature);
-    await showTab('コード診断');
+    const tooltip = await explorer.locator('[data-plugin-id="LineSample"]').getAttribute('title');
+    check('the row tooltip shows what Describe() returns', tooltip.includes('テスト用の説明'), tooltip);
 
     // As in C#, the class must be named after the file.
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();

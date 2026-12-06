@@ -1,14 +1,12 @@
 // The studio's plugin list, shown as a file tree like the C/C++ Playground's explorer. Each plugin is one file named
 // after its class (EdgeFill.cs). Folders are made and named by the person; a file is moved by dragging it onto a
-// folder (or onto the empty part of the list for the top level), or from the "プラグイン情報" tab. Folding is kept
-// per viewer.
+// folder (or onto the empty part of the list for the top level). Folding is kept per viewer.
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { allFolders, baseName, fileName } from '../files';
-import { kindLabels, kindOf, type Origin, type PluginRecord } from '../types';
+import { kindLabels, kindOf, type PluginRecord } from '../types';
 
 const FOLDED_KEY = 'oekaki-logic-lab.studio-explorer-folded';
 const DRAG_TYPE = 'application/x-oekaki-plugin';
-const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
 
 interface Folder { name: string; path: string; folders: Folder[]; files: PluginRecord[] }
 
@@ -159,7 +157,7 @@ export function PluginExplorer(props: Props) {
               aria-current={plugin.id === selectedId ? 'true' : undefined} onClick={() => onSelect(plugin.id)}
               draggable onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, plugin.id); e.dataTransfer.effectAllowed = 'move'; }}
               onDragEnd={() => setDropTarget(null)}
-              title={`${name}${description ? `\n${description}` : ''}\n${kindLabels[kind]} · ${plugin.build ? 'コンパイル済み' : '未コンパイル'} · ${origins[plugin.origin]}`}
+              title={`${name}${description ? `\n${description}` : ''}\n${kindLabels[kind]} · ${plugin.build ? 'コンパイル済み' : '未コンパイル'}`}
             >
               <span className="tree-chevron" />
               <span className="tree-file-icon"><SourceFileIcon /></span>

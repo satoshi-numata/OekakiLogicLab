@@ -144,9 +144,6 @@ export interface PuzzleRecord extends PuzzleBody {
   updatedAt: string;
 }
 
-export type Origin = 'human' | 'ai' | 'joint' | 'fixture';
-export const masteryLevels = ['未記入', '未理解', '理解', '例題で再現', '未知問題で使用', '定着'] as const;
-
 export interface PluginRecord {
   role?: PluginRole;
   /** For a Deduction: the unit chosen at creation, then the one its latest compile reported. */
@@ -155,10 +152,6 @@ export interface PluginRecord {
   id: string;
   /** The folder the file is in: '' for the top, otherwise names joined by '/' (e.g. "rules/lines"). */
   folder: string;
-  rationale: string;
-  origin: Origin;
-  mastery: string;
-  notes: string;
   draft: string;
   draftUpdatedAt: string;
   createdAt: string;

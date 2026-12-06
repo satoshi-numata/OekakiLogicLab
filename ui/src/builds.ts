@@ -43,9 +43,20 @@ export function buildsFromVersions(versions: LegacyVersion[]): Map<string, Plugi
   }]));
 }
 
-/** A plugin record of either format: the old `latestVersion` counter is dropped, and `build` is filled from versions. */
-export function upgradePlugin(plugin: PluginRecord & { latestVersion?: number }, builds: Map<string, PluginBuild>): PluginRecord {
-  const { latestVersion: _, ...rest } = plugin;
+/** Fields of a plugin record that earlier builds kept and this one drops. */
+interface LegacyPluginFields {
+  /** Numbered versions (before DB v5 and backup schemaVersion 2). */
+  latestVersion?: number;
+  /** The "プラグイン情報" tab (before DB v9): a plugin's information is now in its C# source. */
+  rationale?: string; origin?: string; mastery?: string; notes?: string;
+}
+
+/**
+ * A plugin record of any earlier format: the old `latestVersion` counter and the information fields (由来・習得度・
+ * 根拠・メモ) are dropped, and `build` is filled from versions.
+ */
+export function upgradePlugin(plugin: PluginRecord & LegacyPluginFields, builds: Map<string, PluginBuild>): PluginRecord {
+  const { latestVersion: _v, rationale: _r, origin: _o, mastery: _m, notes: _n, ...rest } = plugin;
   const build = rest.build ?? builds.get(plugin.id);
   return build ? { ...rest, build } : rest;
 }

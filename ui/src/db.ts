@@ -11,7 +11,7 @@ import {
 import { renameInSettings, upgradeIds } from './files';
 
 export const DB_NAME = 'oekaki-logic-lab';
-export const DB_VERSION = 8;
+export const DB_VERSION = 9;
 
 export interface Stores {
   puzzles: PuzzleRecord;
@@ -53,7 +53,8 @@ export class Database {
       const open = indexedDB.open(name, DB_VERSION);
       open.onupgradeneeded = event => {
         const db = open.result;
-        // Migrations run by old version. Only v7 and v8 drop data, each as asked.
+        // Migrations run by old version. Only v7, v8 and v9 drop data, each as asked.
+        // v9: plugins lose 由来・習得度・根拠・メモ (rationale, origin, mastery, notes); their information is in the source.
         // v8: the experiments store (batch runs, removed from the app) is deleted with its records.
         // v7: cell states are "black" and "white" (were "filled" and "empty"). Puzzles' initial cells are renamed;
         // runs are deleted (their traces use the old states and an older plugin API).
@@ -100,6 +101,12 @@ export class Database {
           all.onsuccess = () => { for (const puzzle of all.result as PuzzleRecord[]) puzzles.put(upgradeCellStates(puzzle)); };
         }
         if (event.oldVersion < 8 && db.objectStoreNames.contains('experiments')) db.deleteObjectStore('experiments');
+        if (event.oldVersion >= 6 && event.oldVersion < 9) {
+          // Before v6 the plugins were rewritten through upgradePlugin above, which drops these fields too.
+          const plugins = open.transaction!.objectStore('plugins');
+          const all = plugins.getAll();
+          all.onsuccess = () => { for (const plugin of all.result as PluginRecord[]) plugins.put(upgradePlugin(plugin, new Map())); };
+        }
       };
       open.onsuccess = () => resolve(new Database(open.result));
       open.onerror = () => reject(open.error);

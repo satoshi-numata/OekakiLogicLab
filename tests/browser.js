@@ -82,7 +82,7 @@ async page => {
       await tab.keyboard.press(mod + '+a');
       await tab.keyboard.insertText(text);
     };
-    // The studio shows diagnostics and plugin info as tabs under the editor.
+    // The studio shows diagnostics (and, for a line Deduction, its line run) as tabs under the editor.
     const showTab = async (page, name) => {
       const handle = page.getByRole('tab', { name: new RegExp('^' + name) });
       if ((await handle.getAttribute('aria-selected')) !== 'true') await handle.click();

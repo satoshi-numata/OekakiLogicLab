@@ -85,6 +85,14 @@ test('an import keeps existing records unless overwriting', async () => {
   assert.deepEqual(importWrites(plan, false).filter(w => w.store === 'plugins').map(w => w.value.id), ['Q']);
 });
 
+test('plugin information (由来・習得度・根拠・メモ) of earlier builds is dropped: it belongs in the C# source', async () => {
+  const info = { rationale: 'why', origin: 'human', mastery: '理解', notes: 'memo' };
+  const upgraded = upgradePlugin({ id: 'P', folder: 'f', draft: 'd', ...info }, new Map());
+  assert.deepEqual(upgraded, { id: 'P', folder: 'f', draft: 'd' });
+  const plan = await planBackupImport(JSON.stringify(backup({ plugins: [{ id: 'P', folder: '', draft: 'd', ...info }] })), lookupFrom({}));
+  assert.deepEqual(Object.keys(plan.backup.plugins[0]).sort(), ['draft', 'folder', 'id']);
+});
+
 test('a backup with numbered versions (schemaVersion 1) is read with each plugin\'s latest version as its build', async () => {
   const old = { ...backup({ plugins: [{ id: 'human.p', draft: 'd', latestVersion: 2 }], settings: { lineup: [{ pluginId: 'human.p', version: '2', enabled: true }], completion: null, strategy: null } }),
     schemaVersion: 1, pluginVersions: [version('human.p', 1), version('human.p', 2, 'class Two {}')] };

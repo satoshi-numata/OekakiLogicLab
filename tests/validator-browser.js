@@ -129,9 +129,10 @@ public class Fixture : BoardDeductionPlugin
       }));
       Object.assign(migrated, await previous.evaluate(storesOf));
       assert(migrated.runs === 0 && migrated.states === 'black,white', 'v1 store not upgraded to v7: ' + JSON.stringify(migrated));
-      assert(migrated.version === 8 && !migrated.stores.includes('experiments'), 'v1 store not upgraded to v8: ' + JSON.stringify(migrated));
+      assert(migrated.version === 9 && !migrated.stores.includes('experiments'), 'v1 store not upgraded to v9: ' + JSON.stringify(migrated));
     } finally { await old.close(); }
-    // A v7 store from a build that had experiments: v8 deletes the experiments store and keeps everything else.
+    // A v7 store from a build that had experiments and plugin information: v8 deletes the experiments store, v9 drops
+    // the plugins' 由来・習得度・根拠・メモ, and everything else is kept.
     const v7 = await page.context().browser().newContext();
     try {
       const previous = await v7.newPage();
@@ -147,6 +148,8 @@ public class Fixture : BoardDeductionPlugin
             const store = db.createObjectStore(name, { keyPath });
             if (name === 'runs') { store.createIndex('puzzleId', 'puzzleId'); store.put(record); }
             if (name === 'experiments') store.put({ id: 'old-experiment', state: 'done', runs: [], definition: { conditions: [] } });
+            if (name === 'plugins') store.put({ id: 'Old', folder: 'kept', draft: 'class Old {}', draftUpdatedAt: 't', createdAt: 't',
+              rationale: 'why', origin: 'human', mastery: '理解', notes: 'memo' });
           }
         };
         open.onerror = () => reject(open.error);
@@ -154,11 +157,16 @@ public class Fixture : BoardDeductionPlugin
       }), record);
       await previous.goto(page.url().split('#')[0] + '#/runs');
       await previous.waitForFunction(() => window.__lab?.db, null, { timeout: 30000 });
-      const migrated = { runs: await previous.evaluate(async () => (await window.__lab.db.all('runs')).length), ...await previous.evaluate(storesOf) };
-      assert(migrated.runs === 1 && migrated.version === 8 && !migrated.stores.includes('experiments'),
-        'v7 store not upgraded to v8 (experiments deleted, runs kept): ' + JSON.stringify(migrated));
+      const migrated = {
+        runs: await previous.evaluate(async () => (await window.__lab.db.all('runs')).length),
+        plugin: await previous.evaluate(() => window.__lab.db.get('plugins', 'Old')),
+        ...await previous.evaluate(storesOf),
+      };
+      assert(migrated.runs === 1 && migrated.version === 9 && !migrated.stores.includes('experiments')
+        && JSON.stringify(Object.keys(migrated.plugin).sort()) === '["createdAt","draft","draftUpdatedAt","folder","id"]' && migrated.plugin.folder === 'kept',
+        'v7 store not upgraded to v9 (experiments deleted, plugin information dropped, runs kept): ' + JSON.stringify(migrated));
     } finally { await v7.close(); }
     assert(errors.length === 0, errors.join('\n'));
-    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 → v8 migration (runs deleted, puzzles renamed, no experiments), v7 → v8 (experiments deleted, runs kept), puzzle multiplicity, end boards and unsatisfiable clues. A13 inputs exported.';
+    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 → v9 migration (runs deleted, puzzles renamed, no experiments), v7 → v9 (experiments and plugin information deleted, runs kept), puzzle multiplicity, end boards and unsatisfiable clues. A13 inputs exported.';
   } finally { await ctx.close(); }
 }
