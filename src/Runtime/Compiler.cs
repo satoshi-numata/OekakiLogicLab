@@ -65,8 +65,9 @@ public static partial class CompilerService
     /// Says what to write instead of only "inaccessible" (DeductionPlugin cannot be inherited directly), "no suitable
     /// method found to override" (no plugin method takes a CancellationToken; Deduce and DeduceLine take a writable board
     /// or line, and were named Infer and InferLine before API 9), "type not found" (Deduction and Evidence are gone),
-    /// "indexer is read only" (cells are set with SetAnswer) or
-    /// "no member Explain" (reasons go with each write).
+    /// "indexer is read only" (cells are set with SetAnswer),
+    /// "no member Explain" (reasons go with each write) or "type not found" for a collection type such as
+    /// IReadOnlyList&lt;T&gt; (line.Clues is one; it needs using System.Collections.Generic).
     /// </summary>
     private static string Explain(Diagnostic d) =>
         d.Id is "CS0122" or "CS1729" && DirectDeductionBase().IsMatch(d.GetMessage())
@@ -83,7 +84,12 @@ public static partial class CompilerService
             ? "添字（line[i]・board[x, y]）は読むだけです。マスを確定するときは line.SetAnswer(i, CellState.Black) か board.SetAnswer(x, y, CellState.Black) と書きます。元にしたヒントがあれば、その番号も渡せます（line.SetAnswer(i, CellState.Black, 0)、board.SetAnswer(x, y, CellState.Black, Axis.Row, 0)）。"
             : d.Id == "CS1061" && ExplainCall().IsMatch(d.GetMessage())
             ? "Explain はなくなりました。理由は書込みごとに、SetAnswer・SetTag の最後の引数 reason に書きます（例: line.SetAnswer(i, CellState.Black, 0, \"両端からの重なり\")、ヒントの番号がなければ line.SetAnswer(i, CellState.White, reason: \"…\")）。"
+            : d.Id == "CS0246" && GenericCollection().Match(d.GetMessage()) is { Success: true } collection
+            ? $"{collection.Groups[1].Value} は System.Collections.Generic の型です。ファイルの先頭に using System.Collections.Generic; を加えてください（line.Clues は IReadOnlyList<int> です。var clues = line.Clues; と書けば using は要りません）。"
             : d.GetMessage();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"'((?:IReadOnlyList|IReadOnlyCollection|IReadOnlyDictionary|IEnumerable|IEnumerator|IList|ICollection|IDictionary|ISet|IReadOnlySet|List|Dictionary|HashSet|SortedSet|SortedDictionary|Queue|Stack|LinkedList|KeyValuePair|PriorityQueue|Comparer|EqualityComparer)<,*>)'")]
+    private static partial System.Text.RegularExpressions.Regex GenericCollection();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"'(IBoard|ILine)'.*'Explain'")]
     private static partial System.Text.RegularExpressions.Regex ExplainCall();

@@ -56,6 +56,7 @@ public sealed class ${className} : StrategyPlugin
 }
 `;
   if (kind === 'line') return `using System;
+using System.Collections.Generic;
 using OekakiLogic.Api;
 
 // ライン単位の推論プラグインのひな形。行・列を 1 本ずつ受け取り、その行・列のマスを確定し、推論タグを書き込める。
@@ -82,6 +83,7 @@ public sealed class ${className} : LineDeductionPlugin
 }
 `;
   return `using System;
+using System.Collections.Generic;
 using OekakiLogic.Api;
 
 // ボード単位の推論プラグインのひな形。盤面全体を読み、複数の行・列にまたがる推論も書ける。
