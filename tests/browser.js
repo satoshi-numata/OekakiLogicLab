@@ -88,7 +88,7 @@ async page => {
     const create = async id => {
       await go('studio');
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-      await tab.getByLabel('新しいプラグインの ID').fill(id);
+      await tab.getByLabel('新しいプラグインのクラス名').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
       await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor({ timeout: 10000 });
     };
@@ -101,7 +101,7 @@ async page => {
       return Date.now() - start;
     };
 
-    await create('test.scratch');
+    await create('Scratch');
     await waitClean();
     check('template compiles cleanly in the editor', true, await diagnostics().innerText());
     const completion = async (prefix, expected, excluded) => {
@@ -130,8 +130,8 @@ async page => {
     check('A07 diagnostic position of the type error', diagText.includes(`${brokenLine} 行 ${brokenColumn} 列 · CS0029`), { diagText, brokenLine, brokenColumn });
     await button('コンパイル').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
-    check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('test.scratch')) === undefined && (await compileState()).includes('まだ実行には使えません'), await compileState());
-    const messy = plugin('Messy', 'for(var i=0;i<board.Width;i++){ct.ThrowIfCancellationRequested();}\n  yield break;');
+    check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('Scratch')) === undefined && (await compileState()).includes('まだ実行には使えません'), await compileState());
+    const messy = plugin('Scratch', 'for(var i=0;i<board.Width;i++){ct.ThrowIfCancellationRequested();}\n  yield break;');
     await setSource(messy);
     await waitClean();
     check('there is no format button (Monaco formats with Shift+Alt+F)', await button('整形').count() === 0, null);
@@ -143,23 +143,23 @@ async page => {
     let formatted = '';
     for (let i = 0; i < 50 && !formatted.includes('for (var i = 0; i < board.Width; i++)'); i++) {
       await tab.waitForTimeout(100);
-      formatted = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'test.scratch')).draft);
+      formatted = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'Scratch')).draft);
     }
     check('A07 formatting changes layout only', squash(formatted) === squash(messy), { formatted });
     timings.compileMs = await compile(null, 'コンパイルしました');
-    const firstBuild = await buildOf('test.scratch');
+    const firstBuild = await buildOf('Scratch');
     check('formatted source compiles; the plugin keeps that compile as its code', firstBuild?.source === formatted && firstBuild.artifactHash.startsWith('sha256:'), await compileState());
     timings.compileSameMs = await compile(null, 'ソースは変わっていません');
-    check('compiling unchanged source keeps the same compile', (await buildOf('test.scratch')).compiledAt === firstBuild.compiledAt, await compileState());
+    check('compiling unchanged source keeps the same compile', (await buildOf('Scratch')).compiledAt === firstBuild.compiledAt, await compileState());
     check('there are no versions: no version tab under the editor', await tab.getByRole('tab', { name: /^版/ }).count() === 0
       && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('コード診断'), null);
 
     // Plugins used in the runs below.
-    for (const [id, source] of [['test.fixed-cross', fixedCross], ['test.throws', throws], ['test.loops', loops], ['test.endless', endless]]) {
+    for (const [id, source] of [['FixedCross', fixedCross], ['Throws', throws], ['Loops', loops], ['Endless', endless]]) {
       await create(id);
       await compile(source, 'コンパイルしました');
     }
-    const fixedHash = (await buildOf('test.fixed-cross')).artifactHash;
+    const fixedHash = (await buildOf('FixedCross')).artifactHash;
     check('test plugins compiled', true, null);
 
     // ---- Solve: lineup, steps, history, A08 code pinned at start -------------------------------
@@ -172,7 +172,7 @@ async page => {
     };
     const reset = async () => { if (await button('リセット').isEnabled()) await button('リセット').click(); };
     await reset();
-    await only('test.fixed-cross');
+    await only('FixedCross');
     await button('1 手進める').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=run-meta]')?.textContent.startsWith('1 手'), null, { timeout: 30000 });
     const changed = await tab.locator('.cell.changed').count();
@@ -181,12 +181,12 @@ async page => {
 
     // Edit and compile code that throws while the run is paused at step 1.
     await go('studio');
-    await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="test.fixed-cross"]').click();
-    await tab.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor();
+    await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="FixedCross"]').click();
+    await tab.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor();
     await compile(throws.replace('Throws', 'FixedCross'), 'コンパイルしました');
     check('A08 compiling during a paused run reports that the run keeps the code it started with', (await compileState()).includes('開始時のコードのまま'), await compileState());
     await go('solve');
-    check('A08 the run names the plugins it started with', (await tab.locator('.note.pinned').innerText()).includes('test.fixed-cross'), await tab.locator('.note.pinned').innerText());
+    check('A08 the run names the plugins it started with', (await tab.locator('.note.pinned').innerText()).includes('FixedCross'), await tab.locator('.note.pinned').innerText());
     await button('実行').click();
     await waitStatus('SOLVED');
     const pinnedRun = await tab.evaluate(async () => (await window.__lab.db.all('runs')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1).trace.plugins);
@@ -203,7 +203,7 @@ async page => {
     await button('設定を保存').click();
     await go('solve');
     await reset();
-    await only('test.loops');
+    await only('Loops');
     const start = Date.now();
     await button('実行').click();
     await waitStatus('TIMEOUT', 30000);
@@ -214,20 +214,20 @@ async page => {
     timings.executionRestartMs = Date.now() - restart;
     // Put the working code back: the same source compiles to the same artifact.
     await go('studio');
-    await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="test.fixed-cross"]').click();
-    await tab.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor();
+    await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="FixedCross"]').click();
+    await tab.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor();
     await compile(fixedCross, 'コンパイルしました');
-    check('compiling the earlier source again gives the earlier artifact hash', (await buildOf('test.fixed-cross')).artifactHash === fixedHash, null);
+    check('compiling the earlier source again gives the earlier artifact hash', (await buildOf('FixedCross')).artifactHash === fixedHash, null);
     await go('solve');
     await reset();
-    await only('test.fixed-cross');
+    await only('FixedCross');
     await button('実行').click();
     await waitStatus('SOLVED');
     check('A05 UI recovers after the Worker restart', true, await meta());
 
     // Stop while a plugin does not return.
     await reset();
-    await only('test.loops');
+    await only('Loops');
     await button('実行').click();
     await tab.waitForTimeout(500);
     await button('停止').click();
@@ -237,15 +237,15 @@ async page => {
 
     // Endless enumeration of an already-known cell.
     await reset();
-    await only('test.endless');
+    await only('Endless');
     await button('実行').click();
     await tab.waitForFunction(() => /LIMIT_REACHED|TIMEOUT/.test(document.querySelector('[data-testid=run-status]')?.textContent), null, { timeout: 30000 });
     check('A05 endless enumeration ends by a limit', true, await status());
 
     // Try: preview without changing the board.
     await reset();
-    await only('test.fixed-cross');
-    await tab.locator('.lineup li', { hasText: 'test.fixed-cross' }).getByRole('button', { name: '試す' }).click();
+    await only('FixedCross');
+    await tab.locator('.lineup li', { hasText: 'FixedCross' }).getByRole('button', { name: '試す' }).click();
     await tab.locator('[aria-label=試行の結果]').waitFor({ timeout: 20000 });
     check('Try previews 5 cells and does not advance the run', (await tab.locator('.cell.preview').count()) === 5 && (await meta()).startsWith('0 手'), await meta());
 
@@ -330,12 +330,12 @@ async page => {
       imported.compiled === 5 && imported.artifacts === 0 && imported.runs === runsBefore && imported.watchdogMs === 4000
         && imported.lineup.length === 5 && imported.lineup.every(e => !e.enabled) && imported.puzzle?.kind === 'original'
         && imported.generation === generation, imported);
-    await o.evaluate(() => { location.hash = '#/studio?id=test.fixed-cross'; });
-    await o.locator('[data-plugin-id="test.fixed-cross"][aria-current=true]').waitFor({ timeout: 10000 });
+    await o.evaluate(() => { location.hash = '#/studio?id=FixedCross'; });
+    await o.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor({ timeout: 10000 });
     await o.waitForFunction(() => document.documentElement.dataset.compiler === 'ready', null, { timeout: 90000 });
     await o.getByRole('button', { name: 'コンパイル', exact: true }).click();
     await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
-    const rebuilt = await o.evaluate(async () => ({ build: (await window.__lab.db.get('plugins', 'test.fixed-cross')).build, artifacts: (await window.__lab.db.all('artifacts')).length }));
+    const rebuilt = await o.evaluate(async () => ({ build: (await window.__lab.db.get('plugins', 'FixedCross')).build, artifacts: (await window.__lab.db.all('artifacts')).length }));
     check('A15 compiling an imported plugin rebuilds its recorded artifact hash', rebuilt.build.artifactHash === fixedHash && rebuilt.artifacts === 1, rebuilt);
     const origin = new URL(url).origin;
     const foreign = requests.filter(r => !(r.url.startsWith(origin + '/') || r.url.startsWith('blob:') || r.url.startsWith('data:')) || r.method !== 'GET');

@@ -8,6 +8,12 @@ public abstract class Plugin
     /// <see cref="DeductionPlugin"/> can no longer be inherited directly (API v2 sources do not compile).
     /// </summary>
     public const int ApiVersion = 3;
+
+    /// <summary>
+    /// A short text on what this plugin does, shown in the studio and on the Solve page. The app calls it once after each
+    /// successful compile (in the execution Worker). Override it to describe the plugin.
+    /// </summary>
+    public virtual string Describe() => "このプラグインの特徴";
 }
 
 public interface IDeductionPlugin : IAlgorithm { }

@@ -162,6 +162,34 @@ public static partial class ExecutionService
         }
     }
 
+    /// <summary>
+    /// Calls <see cref="Plugin.Describe"/> on a new instance of a loaded artifact: the plugin's own description. A plugin
+    /// written on the v1 interface (not on <see cref="Plugin"/>) has none.
+    /// </summary>
+    [JSExport]
+    public static string Describe(string artifactHash)
+    {
+        if (!Artifacts.TryGetValue(artifactHash, out var type)) return Error("artifact.missing", "成果物が読み込まれていません。");
+        if (!typeof(Plugin).IsAssignableFrom(type)) return Ok(new JsonObject { ["description"] = null });
+        Plugin plugin;
+        try
+        {
+            plugin = (Plugin)Activator.CreateInstance(type)!;
+        }
+        catch (Exception ex) when (ex is TargetInvocationException or MemberAccessException)
+        {
+            return Error("plugin.create", $"{type.Name} を生成できません: {ex.GetBaseException().Message}");
+        }
+        try
+        {
+            return Ok(new JsonObject { ["description"] = plugin.Describe() });
+        }
+        catch (Exception ex)
+        {
+            return Error("plugin.describe", $"{type.Name}.Describe() が {ex.GetType().Name} を投げました: {ex.Message}");
+        }
+    }
+
     [JSExport]
     public static string Trace() =>
         session is null ? Error("session.none", "実行が開始されていません。") : Interchange.SerializeTrace(session.ToTrace());

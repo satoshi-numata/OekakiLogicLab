@@ -7,9 +7,11 @@ import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
 import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, masteryLevels, roleLabels, roleOfKind, type Origin, type PluginBuild, type PluginRecord } from '../types';
 import { Divider } from '../components/Divider';
-import { PluginExplorer, folderOf } from '../components/PluginExplorer';
+import { PluginExplorer } from '../components/PluginExplorer';
+import { NewFolderDialog } from '../components/NewFolderDialog';
+import { allFolders, fileName, simpleName } from '../files';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { NewPluginDialog, className, originOf, type NewPlugin } from '../components/NewPluginDialog';
+import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { resolve } from '../reference/apiReference';
 
@@ -72,7 +74,7 @@ type CompileState =
   | { kind: 'error'; message: string; markers?: Marker[] };
 
 export function StudioPage({ params }: { params: URLSearchParams }) {
-  const { db, compiler, compilerWorker, notify, settings, updateSettings, dataChanged, run } = useApp();
+  const { db, compiler, compilerWorker, exec, notify, settings, updateSettings, dataChanged, run } = useApp();
   const compilerReady = useWorker(compilerWorker).state === 'ready';
   const [plugins, reloadPlugins] = useData(() => db.all('plugins'), []);
   const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
@@ -82,6 +84,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
   const [creatingOpen, setCreatingOpen] = useState(false);
+  const [creatingFolder, setCreatingFolder] = useState(false);
+  /** Where a new plugin or folder goes: the folder last clicked in the explorer, or the open plugin's folder. */
+  const [targetFolder, setTargetFolder] = useState('');
   /** The plugin waiting for the person to confirm its deletion. */
   const [deleting, setDeleting] = useState<PluginRecord | null>(null);
   /** Bumped by Cmd/Ctrl+S: shows the "saved automatically" notice at the editor's bottom right (0: hidden). */
@@ -144,10 +149,13 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     if (plugins && sorted.length && (!selectedId || (!selected && !creating.current))) setSelectedId(sorted[0].id);
   }, [plugins, selected, selectedId, sorted]);
 
+  const folders = useMemo(() => allFolders(settings.folders, plugins ?? []), [settings.folders, plugins]);
+
   useEffect(() => {
     setMeta(selected);
     setMetaDirty(false);
     setCompileState({ kind: 'idle' });
+    if (selected) setTargetFolder(selected.folder);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.id]);
 
@@ -247,15 +255,15 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
   // ---- Actions ------------------------------------------------------------------------------
   const create = async (p: NewPlugin) => {
-    if (await db.get('plugins', p.id)) {
+    if ((await db.all('plugins')).some(other => other.id.toLowerCase() === p.id.toLowerCase())) {
       notify(`${p.id} は既にあります。`, 'error');
       return;
     }
     const time = now();
     await db.put('plugins', {
-      id: p.id, title: p.title, description: p.description, rationale: '', origin: originOf(p.id), author: p.author.trim(), methodCategory: p.methodCategory.trim(),
+      id: p.id, folder: p.folder, rationale: '', origin: 'human',
       role: roleOfKind(p.kind), ...(p.kind === 'board' || p.kind === 'line' ? { unit: p.kind } : {}),
-      mastery: masteryLevels[0], notes: '', draft: pluginTemplate(className(p.id, p.kind), p.kind), draftUpdatedAt: time, createdAt: time,
+      mastery: masteryLevels[0], notes: '', draft: pluginTemplate(p.id, p.kind), draftUpdatedAt: time, createdAt: time,
     });
     creating.current = true;
     setCreatingOpen(false);
@@ -294,11 +302,25 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         setCompileState({ kind: 'error', message: `このプラグインの種類は ${roleLabels[selected.role ?? 'deduction']} です。ソースの役割を確認してください。` });
         return;
       }
+      // As in C#, the class is named after its file.
+      if (simpleName(result.entryType) !== selected.id) {
+        setCompileState({ kind: 'error', message: `クラス名 ${simpleName(result.entryType)} を、ファイル名 ${fileName(selected.id)} と同じ ${selected.id} にしてください。` });
+        return;
+      }
       const image = decodeBase64(result.image);
       const artifactHash = await sha256(image);
+      // The plugin describes itself: Describe() runs in the execution Worker, under the watchdog.
+      let description: string | null = null;
+      let describeError = '';
+      try {
+        await exec.ensureLoaded([{ hash: artifactHash, image, entryType: result.entryType }], settings.watchdogMs);
+        description = await exec.describe(artifactHash, settings.watchdogMs);
+      } catch (error) {
+        describeError = `Describe() の結果を取得できませんでした（${error instanceof Error ? error.message : String(error)}）。`;
+      }
       const build: PluginBuild = {
         role: result.role, ...(result.unit ? { unit: result.unit } : {}), source, sourceHash, artifactHash,
-        entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(),
+        entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(), description,
       };
       const plugin = (await db.get('plugins', selected.id)) ?? selected;
       await db.batch(put => {
@@ -312,17 +334,48 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       reloadArtifacts();
       dataChanged();
       const pinned = run.active ? '（実行中の推論は開始時のコードのまま続きます）' : '';
-      setCompileState({ kind: 'ok', message: `コンパイルしました。${pinned}` });
+      setCompileState({ kind: 'ok', message: `コンパイルしました。${pinned}${describeError}` });
     } catch (error) {
       setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
     }
+  };
+
+  const createFolder = async (path: string) => {
+    await updateSettings({ folders: [...settings.folders, path] });
+    setCreatingFolder(false);
+    setTargetFolder(path);
+  };
+
+  /** Removes an empty folder. Its parent stays, even if it was only there because of this one. */
+  const deleteFolder = async (path: string) => {
+    if ((plugins ?? []).some(p => p.folder === path || p.folder.startsWith(path + '/'))) return;
+    const parent = path.split('/').slice(0, -1).join('/');
+    const rest = settings.folders.filter(f => f !== path && !f.startsWith(path + '/'));
+    await updateSettings({ folders: parent && !rest.includes(parent) ? [...rest, parent] : rest });
+    if (targetFolder === path || targetFolder.startsWith(path + '/')) setTargetFolder(parent);
+  };
+
+  /** Moves a plugin to another folder. Its ID (class name) stays, so runs and settings keep naming it. */
+  const move = async (id: string, folder: string) => {
+    const plugin = await db.get('plugins', id);
+    if (!plugin || plugin.folder === folder) return;
+    // The folder it leaves stays in the list.
+    const keep = plugin.folder && !settings.folders.includes(plugin.folder) ? [plugin.folder] : [];
+    await db.put('plugins', { ...plugin, folder });
+    if (keep.length) await updateSettings({ folders: [...settings.folders, ...keep] });
+    if (id === selected?.id) {
+      setTargetFolder(folder);
+      setMeta(m => (m && m.id === id ? { ...m, folder } : m));
+    }
+    reloadPlugins();
+    dataChanged();
   };
 
   const saveMeta = async () => {
     if (!meta || meta.id !== selected?.id) return;
     const current = await db.get('plugins', meta.id);
     if (!current) return;
-    await db.put('plugins', { ...current, title: meta.title, description: meta.description, rationale: meta.rationale, origin: meta.origin, author: meta.author, methodCategory: meta.methodCategory, mastery: meta.mastery, notes: meta.notes });
+    await db.put('plugins', { ...current, rationale: meta.rationale, origin: meta.origin, mastery: meta.mastery, notes: meta.notes });
     setMetaDirty(false);
     reloadPlugins();
     dataChanged();
@@ -404,7 +457,11 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         style={{ gridTemplateColumns: `${sideWidth}px ${BAR}px minmax(0, 1fr)` }}
       >
         <div ref={side.ref} id="studio-side" className="studio-side">
-          <PluginExplorer plugins={plugins} selectedId={selected?.id ?? null} onSelect={setSelectedId} onCreate={() => setCreatingOpen(true)} onDelete={requestDelete} style={{ height: listHeight }} />
+          <PluginExplorer
+            plugins={plugins} folders={settings.folders} selectedId={selected?.id ?? null} targetFolder={targetFolder}
+            onSelect={setSelectedId} onSelectFolder={setTargetFolder} onCreate={() => setCreatingOpen(true)} onCreateFolder={() => setCreatingFolder(true)}
+            onDelete={requestDelete} onDeleteFolder={deleteFolder} onMove={move} style={{ height: listHeight }}
+          />
           <Divider
             orientation="horizontal" label="プラグイン一覧と API リファレンスの境界" controls="studio-list" pane="before"
             size={listHeight} min={LIST_MIN} max={listMax} defaultSize={DEFAULT_LAYOUT.list}
@@ -490,22 +547,30 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
                     {layout.tab === 'info' && (
                       <div aria-label="プラグイン情報">
+                        <dl className="summary plugin-feature" data-testid="plugin-feature">
+                          <dt>特徴</dt>
+                          <dd>{selected.build
+                            ? selected.build.description ?? <span className="muted">（なし）</span>
+                            : <span className="muted">コンパイルすると、<code>Describe()</code> が返す文字列がここに出ます。</span>}</dd>
+                        </dl>
                         <div className="form-grid">
-                          <Field label="名前"><input value={form.title} onChange={e => editMeta({ title: e.target.value })} /></Field>
+                          <Field label="フォルダー" hint="変えるとすぐに移動します（一覧でドラッグしても移動できます）">
+                            <select aria-label="プラグインのフォルダー" value={selected.folder} onChange={e => move(selected.id, e.target.value)}>
+                              <option value="">（最上位）</option>
+                              {folders.map(f => <option key={f} value={f}>{f}</option>)}
+                            </select>
+                          </Field>
                           <Field label="由来">
                             <select value={form.origin} onChange={e => editMeta({ origin: e.target.value as Origin })}>
                               {Object.entries(origins).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
                             </select>
                           </Field>
-                          <Field label="作者"><input value={form.author} onChange={e => editMeta({ author: e.target.value })} /></Field>
-                          <Field label="手法の分類"><input value={form.methodCategory} onChange={e => editMeta({ methodCategory: e.target.value })} placeholder="例: 端からの確定" /></Field>
                           <Field label="習得度">
                             <select value={form.mastery} onChange={e => editMeta({ mastery: e.target.value })}>
                               {masteryLevels.map(m => <option key={m}>{m}</option>)}
                             </select>
                           </Field>
                         </div>
-                        <Field label="説明（何をするルールか）"><textarea rows={2} value={form.description} onChange={e => editMeta({ description: e.target.value })} /></Field>
                         <Field label="根拠（なぜ正しいか・紙とペンでの考え方）"><textarea rows={3} value={form.rationale} onChange={e => editMeta({ rationale: e.target.value })} /></Field>
                         <Field label="メモ"><textarea rows={2} value={form.notes} onChange={e => editMeta({ notes: e.target.value })} /></Field>
                         <div className="toolbar">
@@ -526,7 +591,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       </div>
       {deleting && (
         <ConfirmDialog title="プラグインを削除" confirmLabel="削除" danger onConfirm={() => remove(deleting.id)} onCancel={() => setDeleting(null)}>
-          <p><code>{deleting.id}</code>{deleting.title && deleting.title !== deleting.id.split('.').pop() ? `（${deleting.title}）` : ''} を削除しますか？</p>
+          <p><code>{fileName(deleting.id)}</code> を削除しますか？</p>
           <p className="muted">
             ソース{deleting.build ? 'とコンパイル済みのコード' : ''}を削除します。元に戻せません。
             実行の設定（推論の並び・完成判定・選択戦略）からも外れます。実行記録は残ります。
@@ -535,9 +600,12 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       )}
       {creatingOpen && (
         <NewPluginDialog
-          prefix={selected ? `${folderOf(selected.id)}.` : 'human.'}
+          folder={targetFolder} folders={folders}
           existing={new Set(sorted.map(p => p.id))} onCreate={create} onClose={() => setCreatingOpen(false)}
         />
+      )}
+      {creatingFolder && (
+        <NewFolderDialog parent={targetFolder} folders={folders} onCreate={createFolder} onClose={() => setCreatingFolder(false)} />
       )}
     </section>
   );

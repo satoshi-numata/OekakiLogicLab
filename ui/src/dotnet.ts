@@ -200,6 +200,11 @@ export class ExecutionClient {
     return this.invoke<TryResult>('Try', [pluginId, version, artifactHash], timeoutMs);
   }
 
+  /** The plugin's own description (Plugin.Describe), or null for a v1 plugin. Runs plugin code: use the watchdog. */
+  async describe(artifactHash: string, timeoutMs: number): Promise<string | null> {
+    return (await this.invoke<{ description: string | null }>('Describe', [artifactHash], timeoutMs)).description;
+  }
+
   async trace(timeoutMs: number): Promise<Trace> {
     const parsed = JSON.parse(await this.worker.call<string>('Trace', [], timeoutMs));
     if (parsed.ok === false) throw new ExecutionError(parsed.code, parsed.message);

@@ -10,6 +10,7 @@ import { boardAt, countKnown, hostTermination, isTerminal } from '../ui/src/trac
 import {
   assemblyName, buildsFromVersions, codeId, importWrites, planBackupImport, refOf, upgradePlugin, upgradeSettings,
 } from '../ui/src/builds.ts';
+import { allFolders, classNameError, declaredClass, folderNameError, renameInSettings, simpleName, upgradeIds } from '../ui/src/files.ts';
 
 // ---- One replay of the record ----------------------------------------------------------------
 
@@ -71,36 +72,83 @@ test('numbered versions become one build per plugin: the latest', () => {
 });
 
 const backup = (extra = {}) => ({
-  format: 'oekaki-logic-lab-backup', schemaVersion: 2, exportedAt: 't',
+  format: 'oekaki-logic-lab-backup', schemaVersion: 3, exportedAt: 't',
   puzzles: [], plugins: [], runs: [], settings: null, ...extra,
 });
 
 const lookupFrom = stored => async (store, key) => stored[store]?.[key];
 
 test('an import keeps existing records unless overwriting', async () => {
-  const stored = { plugins: { p: { id: 'p', draft: '' } } };
-  const incoming = backup({ plugins: [{ id: 'p', draft: 'new draft' }, { id: 'q', draft: 'q' }] });
+  const stored = { plugins: { P: { id: 'P', folder: '', draft: '' } } };
+  const incoming = backup({ plugins: [{ id: 'P', folder: '', draft: 'new draft' }, { id: 'Q', folder: 'f', draft: 'q' }] });
   const plan = await planBackupImport(JSON.stringify(incoming), lookupFrom(stored));
-  assert.deepEqual(plan.conflicts, [{ store: 'plugins', key: 'p' }]);
+  assert.deepEqual(plan.conflicts, [{ store: 'plugins', key: 'P' }]);
   assert.deepEqual(importWrites(plan, true).filter(w => w.store === 'plugins').map(w => w.value.draft), ['new draft', 'q']);
-  assert.deepEqual(importWrites(plan, false).filter(w => w.store === 'plugins').map(w => w.value.id), ['q']);
+  assert.deepEqual(importWrites(plan, false).filter(w => w.store === 'plugins').map(w => w.value.id), ['Q']);
 });
 
 test('a backup with numbered versions (schemaVersion 1) is read with each plugin\'s latest version as its build', async () => {
-  const old = { ...backup({ plugins: [{ id: 'p', draft: 'd', latestVersion: 2 }], settings: { lineup: [{ pluginId: 'p', version: '2', enabled: true }], completion: null, strategy: null } }),
-    schemaVersion: 1, pluginVersions: [version('p', 1), version('p', 2, 'class Two {}')] };
+  const old = { ...backup({ plugins: [{ id: 'human.p', draft: 'd', latestVersion: 2 }], settings: { lineup: [{ pluginId: 'human.p', version: '2', enabled: true }], completion: null, strategy: null } }),
+    schemaVersion: 1, pluginVersions: [version('human.p', 1), version('human.p', 2, 'class Two {}')] };
   const plan = await planBackupImport(JSON.stringify(old), lookupFrom({}));
-  assert.equal(plan.backup.schemaVersion, 2);
+  assert.equal(plan.backup.schemaVersion, 3);
   assert.equal(plan.backup.plugins[0].build.source, 'class Two {}');
   assert.equal('pluginVersions' in plan.backup, false);
-  assert.deepEqual(plan.backup.settings.lineup, [{ pluginId: 'p', enabled: true }]);
+  // The dotted ID becomes the compiled class (A) in the folder "human"; the settings follow.
+  assert.equal(plan.backup.plugins[0].id, 'A');
+  assert.equal(plan.backup.plugins[0].folder, 'human');
+  assert.deepEqual(plan.backup.settings.lineup, [{ pluginId: 'A', enabled: true }]);
+  assert.deepEqual(plan.backup.settings.folders, ['human']);
 });
 
 test('IDs are unique in a backup, and builds must name their code', async () => {
   const puzzles = backup({ puzzles: [{ id: 'x', width: 1, rowClues: [[]] }, { id: 'x', width: 1, rowClues: [[]] }] });
   await assert.rejects(planBackupImport(JSON.stringify(puzzles), lookupFrom({})), /複数あります/);
-  const broken = backup({ plugins: [{ id: 'p', draft: '', build: { source: 's' } }] });
+  const broken = backup({ plugins: [{ id: 'P', folder: '', draft: '', build: { source: 's' } }] });
   await assert.rejects(planBackupImport(JSON.stringify(broken), lookupFrom({})), /形式が不正/);
+});
+
+// ---- Plugin files: class names and folders ---------------------------------------------------------
+
+test('a class name is a C# identifier, not a keyword or an API type, and unique regardless of case', () => {
+  assert.equal(classNameError('EdgeFill', ['Other'], ['Deduction']), null);
+  assert.match(classNameError('', []), /入れて/);
+  assert.match(classNameError('human.edge', []), /英数字/);
+  assert.match(classNameError('1st', []), /英数字/);
+  assert.match(classNameError('class', []), /キーワード/);
+  assert.match(classNameError('Deduction', [], ['Deduction']), /API/);
+  assert.match(classNameError('BasicStrategy', []), /API/);
+  assert.match(classNameError('EdgeFill', ['EdgeFill']), /既にあります/);
+  assert.match(classNameError('edgefill', ['EdgeFill']), /大文字と小文字/);
+  assert.equal(simpleName('Ns.Outer+EdgeFill'), 'EdgeFill');
+  assert.equal(declaredClass('using X;\npublic sealed class EdgeFill : BoardDeductionPlugin {}'), 'EdgeFill');
+});
+
+test('folder names: no slashes, no duplicates in the same parent; every parent of a folder is listed', () => {
+  assert.equal(folderNameError('deep', 'rules', ['rules', 'rules/deep2']), null);
+  assert.match(folderNameError('Deep', 'rules', ['rules', 'rules/deep']), /既にあります/);
+  assert.match(folderNameError('a/b', '', []), /\//);
+  assert.match(folderNameError(' a', '', []), /空白/);
+  assert.match(folderNameError('..', '', []), /使えません/);
+  assert.deepEqual(allFolders(['made'], [{ folder: 'a/b/c' }, { folder: '' }]), ['a', 'a/b', 'a/b/c', 'made']);
+});
+
+test('dotted IDs become class names and folders once; plugins that have a folder are kept', () => {
+  const build = entryType => ({ role: 'deduction', source: 's', sourceHash: 'h', artifactHash: 'a', entryType });
+  const { plugins, renamed, folders } = upgradeIds([
+    { id: 'Kept', folder: 'x', draft: '' },
+    { id: 'human.edge-fill', title: '端', author: 'me', description: 'd', methodCategory: 'm', draft: '', build: build('Ns.EdgeFill') },
+    { id: 'ai.overlap', draft: 'public sealed class Overlap : LineDeductionPlugin {}' },
+    { id: 'test.two-ways', draft: '' },
+    { id: 'test.kept', draft: 'class Kept {}' },
+    { id: 'class', draft: '' },
+  ]);
+  assert.deepEqual(plugins.map(p => [p.id, p.folder]), [['Kept', 'x'], ['EdgeFill', 'human'], ['Overlap', 'ai'], ['TwoWays', 'test'], ['Kept2', 'test'], ['Class', '']]);
+  assert.equal(['title', 'author', 'description', 'methodCategory'].some(k => k in plugins[1]), false);
+  assert.deepEqual([...renamed], [['human.edge-fill', 'EdgeFill'], ['ai.overlap', 'Overlap'], ['test.two-ways', 'TwoWays'], ['test.kept', 'Kept2'], ['class', 'Class']]);
+  assert.deepEqual(folders.sort(), ['ai', 'human', 'test']);
+  const settings = renameInSettings({ lineup: [{ pluginId: 'human.edge-fill', enabled: true }], completion: 'ai.overlap', strategy: null, folders: ['made'] }, renamed, folders);
+  assert.deepEqual(settings, { lineup: [{ pluginId: 'EdgeFill', enabled: true }], completion: 'Overlap', strategy: null, folders: ['made', 'ai', 'human', 'test'] });
 });
 
 test('a running experiment is imported as paused', async () => {

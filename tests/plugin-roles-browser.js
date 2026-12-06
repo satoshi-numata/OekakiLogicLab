@@ -13,8 +13,8 @@ async page => {
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready');
     const create = async (id, role, code) => {
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-      await tab.getByLabel('新しいプラグインの種類').selectOption(role);
-      await tab.getByLabel('新しいプラグインの ID').fill(id);
+      await tab.getByLabel('新しいプラグインの親クラス').selectOption(role);
+      await tab.getByLabel('新しいプラグインのクラス名').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
       await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor();
       const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
@@ -24,18 +24,18 @@ async page => {
       await button('コンパイル').click();
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'));
     };
-    for (const [id, x] of [['test.first', 0], ['test.second', 1]]) {
-      await create(id, 'board', `public sealed class Fixed : BoardDeductionPlugin {
+    for (const [id, x] of [['First', 0], ['Second', 1]]) {
+      await create(id, 'board', `public sealed class ${id} : BoardDeductionPlugin {
         public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) {
           yield return new Deduction([new CellAssignment(${x}, ${x}, CellState.Filled)], Evidence.FromLine(LineRef.Row(${x}), "fixed"));
         }
       }`);
     }
-    await create('test.reverse', 'strategy', `public sealed class Reverse : StrategyPlugin {
+    await create('Reverse', 'strategy', `public sealed class Reverse : StrategyPlugin {
       public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken ct)
         => remaining[remaining.Count - 1];
     }`);
-    await create('test.judge', 'completion', `public sealed class Judge : CompletionPlugin {
+    await create('Judge', 'completion', `public sealed class Judge : CompletionPlugin {
       public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken ct)
         => board[1,1] == CellState.Filled ? CompletionStatus.Contradiction : CompletionStatus.Incomplete;
     }`);
@@ -45,15 +45,15 @@ async page => {
     const strategy = tab.getByRole('combobox', { name: '選択戦略', exact: true });
     assert(await judge.inputValue() === '' && await strategy.inputValue() === '', 'defaults were replaced implicitly');
     assert(await tab.locator('.lineup li').count() === 2, 'unexpected policy in deduction list');
-    await judge.selectOption('test.judge');
-    await strategy.selectOption('test.reverse');
+    await judge.selectOption('Judge');
+    await strategy.selectOption('Reverse');
     await button('実行').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=run-status]')?.textContent.includes('CONTRADICTION'));
     await tab.getByRole('link', { name: '記録を開く' }).click();
     const saved = await tab.evaluate(async () => (await window.__lab.db.all('runs'))[0].trace);
-    assert(saved.steps.length === 1 && saved.steps[0].pluginId === 'test.second' && saved.termination.pluginId === 'test.judge', 'wrong execution sequence');
-    assert(saved.plugins.some(p => p.role === 'strategy' && p.pluginId === 'test.reverse' && /^[0-9a-f]{12}$/.test(p.version) && p.artifactHash?.includes(p.version))
-      && saved.plugins.some(p => p.role === 'completion' && p.pluginId === 'test.judge' && p.artifactHash?.includes(p.version)), 'missing pinned policies');
+    assert(saved.steps.length === 1 && saved.steps[0].pluginId === 'Second' && saved.termination.pluginId === 'Judge', 'wrong execution sequence');
+    assert(saved.plugins.some(p => p.role === 'strategy' && p.pluginId === 'Reverse' && /^[0-9a-f]{12}$/.test(p.version) && p.artifactHash?.includes(p.version))
+      && saved.plugins.some(p => p.role === 'completion' && p.pluginId === 'Judge' && p.artifactHash?.includes(p.version)), 'missing pinned policies');
     const download = async (label, file) => {
       const [d] = await Promise.all([tab.waitForEvent('download'), button(label).click()]);
       await d.saveAs('.playwright-cli/' + file);

@@ -117,13 +117,12 @@ export interface PluginRecord {
   role?: PluginRole;
   /** For a Deduction: the unit chosen at creation, then the one its latest compile reported. */
   unit?: DeductionUnit;
-  id: string; // e.g. human.my-rule
-  title: string;
-  description: string;
+  /** The C# class name, which is also the file name (`${id}.cs`). Unique among the plugins, ignoring case. */
+  id: string;
+  /** The folder the file is in: '' for the top, otherwise names joined by '/' (e.g. "rules/lines"). */
+  folder: string;
   rationale: string;
   origin: Origin;
-  author: string;
-  methodCategory: string;
   mastery: string;
   notes: string;
   draft: string;
@@ -145,6 +144,8 @@ export interface PluginBuild {
   apiVersion: number;
   compiler: string;
   compiledAt: string;
+  /** What the plugin's Describe() returned after the compile (null for a v1 plugin or when the call failed). */
+  description?: string | null;
 }
 
 export interface ArtifactRecord { hash: string; image: Uint8Array; entryType: string }
@@ -173,6 +174,8 @@ export interface Settings {
   watchdogMs: number;
   cellSize: number;
   lastPuzzleId: string | null;
+  /** Folders made in the studio's explorer ('/'-joined paths). Folders holding a plugin are shown even if absent. */
+  folders: string[];
 }
 
 export const defaultSettings: Settings = {
@@ -182,6 +185,7 @@ export const defaultSettings: Settings = {
   watchdogMs: 8000,
   cellSize: 26,
   lastPuzzleId: null,
+  folders: [],
 };
 
 export const PLUGIN_API_VERSION = 3;

@@ -86,6 +86,20 @@ public sealed class PluginRoleTests
             c => c.IsFamily || c.IsPublic || c.IsFamilyOrAssembly);
     }
 
+    private sealed class Described : CompletionPlugin
+    {
+        public override string Describe() => "fixture";
+        public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken token) => CompletionStatus.Incomplete;
+    }
+
+    [Fact]
+    public void Describe_has_a_default_and_can_be_overridden()
+    {
+        Assert.Equal("このプラグインの特徴", new FixedCell(0).Describe());
+        Assert.Equal("このプラグインの特徴", new LineFixture(_ => []).Describe());
+        Assert.Equal("fixture", new Described().Describe());
+    }
+
     [Fact]
     public void Strategy_selects_remaining_deductions_and_restarts_after_progress()
     {

@@ -1,27 +1,27 @@
-// The studio's plugin list, shown as a file tree like the C/C++ Playground's explorer: each dot-separated part of a
-// plugin ID but the last is a folder (human.edge-fill → human/edge-fill.cs). Folders fold; the state is kept per viewer.
-import { useEffect, useMemo, useState } from 'react';
+// The studio's plugin list, shown as a file tree like the C/C++ Playground's explorer. Each plugin is one file named
+// after its class (EdgeFill.cs). Folders are made and named by the person; a file is moved by dragging it onto a
+// folder (or onto the empty part of the list for the top level), or from the "プラグイン情報" tab. Folding is kept
+// per viewer.
+import { useEffect, useMemo, useState, type DragEvent } from 'react';
+import { allFolders, baseName, fileName } from '../files';
 import { kindLabels, kindOf, type Origin, type PluginRecord } from '../types';
 
 const FOLDED_KEY = 'oekaki-logic-lab.studio-explorer-folded';
+const DRAG_TYPE = 'application/x-oekaki-plugin';
 const origins: Record<Origin, string> = { human: '人間', ai: 'AI', joint: '共同', fixture: 'テスト用' };
-const folderHints: Record<string, string> = { human: '人間', ai: 'AI', test: 'テスト用', joint: '共同' };
 
 interface Folder { name: string; path: string; folders: Folder[]; files: PluginRecord[] }
 
-function buildTree(plugins: PluginRecord[]): Folder {
+function buildTree(plugins: PluginRecord[], made: string[]): Folder {
   const root: Folder = { name: '', path: '', folders: [], files: [] };
-  for (const plugin of plugins) {
-    const parts = plugin.id.split('.');
-    let folder = root;
-    for (const part of parts.slice(0, -1)) {
-      const path = folder.path ? `${folder.path}.${part}` : part;
-      let child = folder.folders.find(f => f.name === part);
-      if (!child) folder.folders.push(child = { name: part, path, folders: [], files: [] });
-      folder = child;
-    }
-    folder.files.push(plugin);
+  const byPath = new Map<string, Folder>([['', root]]);
+  for (const path of allFolders(made, plugins)) {
+    const parent = byPath.get(path.split('/').slice(0, -1).join('/'))!;
+    const folder: Folder = { name: baseName(path), path, folders: [], files: [] };
+    parent.folders.push(folder);
+    byPath.set(path, folder);
   }
+  for (const plugin of plugins) byPath.get(plugin.folder ?? '')!.files.push(plugin);
   const sort = (folder: Folder) => {
     folder.folders.sort((a, b) => a.name.localeCompare(b.name));
     folder.files.sort((a, b) => a.id.localeCompare(b.id));
@@ -30,11 +30,6 @@ function buildTree(plugins: PluginRecord[]): Folder {
   sort(root);
   return root;
 }
-
-const fileName = (id: string) => `${id.split('.').pop()}.cs`;
-
-/** The folder part of a plugin ID ("human" for "human.edge-fill"). */
-export const folderOf = (id: string) => id.split('.').slice(0, -1).join('.');
 
 function loadFolded(): Set<string> {
   try {
@@ -48,6 +43,7 @@ function loadFolded(): Set<string> {
 // ---- Icons (inline SVG: the app makes no requests to other origins) ------------------------------
 const svg = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
 export const NewFileIcon = () => <svg {...svg}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M12 11v6M9 14h6" /></svg>;
+const NewFolderIcon = () => <svg {...svg}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 10.5v5M9.5 13h5" /></svg>;
 const Chevron = () => <svg {...svg} width={14} height={14}><path d="m6 9 6 6 6-6" /></svg>;
 const FolderIcon = ({ open }: { open: boolean }) => open
   ? <svg {...svg}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5a2 2 0 0 0-1.9 1.4L3 19z" /><path d="M3 19 5.6 11.4A2 2 0 0 1 7.5 10H22l-2.6 7.6A2 2 0 0 1 17.5 19z" /></svg>
@@ -65,34 +61,65 @@ const TrashIcon = () => <svg {...svg} width={15} height={15}><path d="M4 7h16" /
 
 interface Props {
   plugins: PluginRecord[] | undefined;
+  /** Folders made in the explorer (folders holding a plugin are shown anyway). */
+  folders: string[];
   selectedId: string | null;
+  /** Where a new plugin or folder goes: the folder last chosen, or the open plugin's folder. */
+  targetFolder: string;
   onSelect: (id: string) => void;
+  onSelectFolder: (path: string) => void;
   onCreate: () => void;
+  onCreateFolder: () => void;
   /** Asks to delete a plugin (the page confirms first). */
   onDelete: (id: string) => void;
+  onDeleteFolder: (path: string) => void;
+  onMove: (id: string, folder: string) => void;
   style?: React.CSSProperties;
 }
 
-export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, onDelete, style }: Props) {
-  const tree = useMemo(() => buildTree(plugins ?? []), [plugins]);
+export function PluginExplorer(props: Props) {
+  const { plugins, folders, selectedId, targetFolder, onSelect, onSelectFolder, onCreate, onCreateFolder, onDelete, onDeleteFolder, onMove, style } = props;
+  const tree = useMemo(() => buildTree(plugins ?? [], folders), [plugins, folders]);
   const [folded, setFolded] = useState(loadFolded);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
 
   useEffect(() => {
     try { localStorage.setItem(FOLDED_KEY, JSON.stringify([...folded])); } catch { /* a per-viewer convenience */ }
   }, [folded]);
 
   // Keep the selected plugin visible: open the folders it is in.
+  const selectedFolder = plugins?.find(p => p.id === selectedId)?.folder ?? '';
   useEffect(() => {
-    if (!selectedId) return;
-    const parts = selectedId.split('.').slice(0, -1);
-    const ancestors = parts.map((_, i) => parts.slice(0, i + 1).join('.'));
+    if (!selectedFolder) return;
+    const parts = selectedFolder.split('/');
+    const ancestors = parts.map((_, i) => parts.slice(0, i + 1).join('/'));
     setFolded(f => (ancestors.some(a => f.has(a)) ? new Set([...f].filter(p => !ancestors.includes(p))) : f));
-  }, [selectedId]);
+  }, [selectedId, selectedFolder]);
 
   const toggle = (path: string) => setFolded(f => {
     const next = new Set(f);
     if (next.has(path)) next.delete(path); else next.add(path);
     return next;
+  });
+
+  // Drag a file onto a folder row (or the list's empty part for the top level) to move it.
+  const dropProps = (path: string) => ({
+    onDragOver: (e: DragEvent) => {
+      if (!e.dataTransfer.types.includes(DRAG_TYPE)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      setDropTarget(path);
+    },
+    onDragLeave: (e: DragEvent) => { e.stopPropagation(); setDropTarget(t => (t === path ? null : t)); },
+    onDrop: (e: DragEvent) => {
+      const id = e.dataTransfer.getData(DRAG_TYPE);
+      if (!id) return;
+      e.preventDefault();
+      e.stopPropagation();
+      setDropTarget(null);
+      onMove(id, path);
+    },
   });
 
   const indent = (depth: number) => ({ paddingLeft: 10 + depth * 14 });
@@ -101,15 +128,22 @@ export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, onDele
     <>
       {folder.folders.map(child => {
         const open = !folded.has(child.path);
+        const empty = child.folders.length === 0 && child.files.length === 0;
         return (
-          <li key={child.path} role="none">
-            <button type="button" className="tree-row is-folder" style={indent(depth)} aria-expanded={open} onClick={() => toggle(child.path)}
-              title={`${child.path}（${countFiles(child)} 個）`}>
+          <li key={child.path} role="none" className="tree-folder">
+            <button type="button" className={`tree-row is-folder${child.path === targetFolder ? ' is-target' : ''}${dropTarget === child.path ? ' is-drop' : ''}`}
+              style={indent(depth)} aria-expanded={open} data-folder={child.path}
+              onClick={() => { toggle(child.path); onSelectFolder(child.path); }} title={`${child.path}（${countFiles(child)} 個）`} {...dropProps(child.path)}>
               <span className={`tree-chevron${open ? '' : ' folded'}`}><Chevron /></span>
               <span className="tree-folder-icon"><FolderIcon open={open} /></span>
               <span className="tree-name">{child.name}</span>
-              {depth === 0 && folderHints[child.name] && <span className="tree-hint">{folderHints[child.name]}</span>}
             </button>
+            {empty && (
+              <button type="button" className="tree-delete" onClick={() => onDeleteFolder(child.path)}
+                aria-label={`フォルダー ${child.path} を削除`} title={`${child.name} を削除`}>
+                <TrashIcon />
+              </button>
+            )}
             {open && <ul role="group">{renderFolder(child, depth + 1)}</ul>}
           </li>
         );
@@ -117,21 +151,23 @@ export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, onDele
       {folder.files.map(plugin => {
         const kind = kindOf(plugin);
         const name = fileName(plugin.id);
-        const titled = plugin.title && plugin.title !== plugin.id.split('.').pop();
+        const description = plugin.build?.description;
         return (
           <li key={plugin.id} role="none" className="tree-file">
             <button
               type="button" className="tree-row is-file" style={indent(depth)} data-plugin-id={plugin.id}
               aria-current={plugin.id === selectedId ? 'true' : undefined} onClick={() => onSelect(plugin.id)}
-              title={`${plugin.title || plugin.id}\n${kindLabels[kind]} · ${plugin.id} · ${plugin.build ? 'コンパイル済み' : '未コンパイル'} · ${origins[plugin.origin]}`}
+              draggable onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, plugin.id); e.dataTransfer.effectAllowed = 'move'; }}
+              onDragEnd={() => setDropTarget(null)}
+              title={`${name}${description ? `\n${description}` : ''}\n${kindLabels[kind]} · ${plugin.build ? 'コンパイル済み' : '未コンパイル'} · ${origins[plugin.origin]}`}
             >
               <span className="tree-chevron" />
               <span className="tree-file-icon"><SourceFileIcon /></span>
-              <span className="tree-name">{name}{titled && <small>{plugin.title}</small>}</span>
+              <span className="tree-name">{name}</span>
             </button>
             {/* Shown while the row is hovered or has the keyboard focus. */}
             <button type="button" className="tree-delete" onClick={() => onDelete(plugin.id)}
-              aria-label={`${plugin.id} を削除`} title={`${name} を削除`}>
+              aria-label={`${name} を削除`} title={`${name} を削除`}>
               <TrashIcon />
             </button>
           </li>
@@ -144,11 +180,15 @@ export function PluginExplorer({ plugins, selectedId, onSelect, onCreate, onDele
     <nav id="studio-list" className="explorer" aria-label="プラグインの一覧" style={style}>
       <div className="explorer-head">
         <span className="explorer-title">プラグイン{plugins && <small>{plugins.length}</small>}</span>
-        <button type="button" className="icon-button" onClick={onCreate} aria-label="新しいプラグイン" title="新しいプラグインを作成">
+        <button type="button" className="icon-button" onClick={onCreate} aria-label="新しいプラグイン" title={`新しいプラグインを作成（${targetFolder || '最上位'}）`}>
           <NewFileIcon />
         </button>
+        <button type="button" className="icon-button" onClick={onCreateFolder} aria-label="新しいフォルダー" title={`新しいフォルダーを作成（${targetFolder || '最上位'}）`}>
+          <NewFolderIcon />
+        </button>
       </div>
-      <ul className="tree" role="list">
+      <ul className={`tree${dropTarget === '' ? ' is-drop' : ''}`} role="list" {...dropProps('')}
+        onClick={e => { if (e.target === e.currentTarget) onSelectFolder(''); }}>
         {renderFolder(tree, 0)}
       </ul>
       {plugins && plugins.length === 0 && (

@@ -42,19 +42,20 @@ async page => {
 
     // ---- One compile per plugin; backups from the numbered-version days still import ------------------
     await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-    await tab.getByLabel('新しいプラグインの ID').fill('test.audit');
+    await tab.getByLabel('新しいプラグインのクラス名').fill('Audit');
     await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
-    await tab.locator('[data-plugin-id="test.audit"][aria-current=true]').waitFor({ timeout: 10000 });
+    await tab.locator('[data-plugin-id="Audit"][aria-current=true]').waitFor({ timeout: 10000 });
     await compile('コンパイルしました');
     const backup = await tab.evaluate(async () => {
-      const plugin = await window.__lab.db.get('plugins', 'test.audit');
-      const { build, ...rest } = plugin;
-      // A backup written before builds: numbered versions, with v2 the latest. Its settings name v2.
+      const plugin = await window.__lab.db.get('plugins', 'Audit');
+      const { build, folder: _, ...rest } = plugin;
+      // A backup written before builds: numbered versions, with v2 the latest. Its settings name v2. Plugins were
+      // named by dotted IDs then; this one becomes the class Audit in the folder "test".
       const version = (n, note) => ({ ...build, key: `test.audit@${n}`, pluginId: 'test.audit', version: String(n),
         source: build.source + note, sourceHash: 'sha256:v' + n, artifactHash: 'sha256:v' + n });
       return JSON.stringify({
         format: 'oekaki-logic-lab-backup', schemaVersion: 1, exportedAt: 'audit',
-        puzzles: [], plugins: [{ ...rest, draft: 'other machine', latestVersion: 2 }], pluginVersions: [version(1, '\n// v1'), version(2, '\n// v2')], runs: [], experiments: [],
+        puzzles: [], plugins: [{ ...rest, id: 'test.audit', title: 'Audit', author: 'someone', draft: 'other machine', latestVersion: 2 }], pluginVersions: [version(1, '\n// v1'), version(2, '\n// v2')], runs: [], experiments: [],
         settings: { lineup: [{ pluginId: 'test.audit', version: '2', enabled: true }], completion: null, strategy: null },
       });
     });
@@ -64,10 +65,10 @@ async page => {
     const dialog = tab.getByRole('dialog', { name: '取り込みの確認' });
     await dialog.waitFor();
     const planText = await dialog.innerText();
-    check('an old backup is read without versions: the plan counts plugins and names the clash', !planText.includes('版') && planText.includes('test.audit'), planText);
+    check('an old backup is read without versions: the dotted ID becomes the class name, which clashes', !planText.includes('版') && planText.includes('Audit') && !planText.includes('test.audit'), planText);
     await dialog.getByRole('button', { name: '重複は既存を残して取り込む' }).click();
     await tab.waitForFunction(() => !document.querySelector('[role=dialog]'), null, { timeout: 10000 });
-    const kept = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'test.audit')));
+    const kept = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'Audit')));
     check('importing without overwriting keeps the local plugin and its compile', kept.draft !== 'other machine' && !kept.build.source.includes('// v'), kept.build.source.slice(-40));
 
     // The same file again, this time overwriting.
@@ -77,22 +78,30 @@ async page => {
     await dialog.getByRole('button', { name: '重複を上書きして取り込む' }).click();
     await tab.waitForFunction(() => !document.querySelector('[role=dialog]'), null, { timeout: 10000 });
     const replaced = await tab.evaluate(async () => {
-      const plugin = await window.__lab.db.get('plugins', 'test.audit');
-      return { draft: plugin.draft, build: plugin.build.source, latestVersion: plugin.latestVersion ?? null, lineup: (await window.__lab.db.settings()).lineup };
+      const plugin = await window.__lab.db.get('plugins', 'Audit');
+      const settings = await window.__lab.db.settings();
+      return { draft: plugin.draft, build: plugin.build.source, latestVersion: plugin.latestVersion ?? null, folder: plugin.folder,
+        dropped: ['title', 'author', 'description', 'methodCategory'].filter(k => k in plugin), lineup: settings.lineup, folders: settings.folders,
+        stale: !!(await window.__lab.db.get('plugins', 'test.audit')) };
     });
-    check('overwriting takes the plugin with its latest version as its compile; settings name plugins, not versions',
-      replaced.draft === 'other machine' && replaced.build.endsWith('// v2') && replaced.latestVersion === null
-        && replaced.lineup.every(e => !('version' in e)) && replaced.lineup.filter(e => e.pluginId === 'test.audit').length === 1, replaced);
+    check('overwriting takes the plugin with its latest version as its compile; settings name plugins by class, not versions',
+      replaced.draft === 'other machine' && replaced.build.endsWith('// v2') && replaced.latestVersion === null && replaced.folder === 'test'
+        && replaced.dropped.length === 0 && !replaced.stale && replaced.folders.includes('test')
+        && replaced.lineup.every(e => !('version' in e)) && replaced.lineup.filter(e => e.pluginId === 'Audit').length === 1
+        && !replaced.lineup.some(e => e.pluginId === 'test.audit'), replaced);
+    check('the explorer shows the plugin as Audit.cs in the folder test', await tab.evaluate(async () => { location.hash = '#/studio?id=Audit'; await new Promise(r => setTimeout(r, 300));
+      return document.querySelector('[data-plugin-id="Audit"]')?.closest('.tree-folder')?.querySelector('[data-folder]')?.dataset.folder === 'test'
+        && document.querySelector('[data-plugin-id="Audit"]')?.textContent.includes('Audit.cs'); }), null);
 
-    await go('studio?id=test.audit');
-    await tab.locator('[data-plugin-id="test.audit"][aria-current=true]').waitFor({ timeout: 10000 });
+    await go('studio?id=Audit');
+    await tab.locator('[data-plugin-id="Audit"][aria-current=true]').waitFor({ timeout: 10000 });
     const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     await editor.focus();
     await tab.keyboard.press('Escape');
     await tab.keyboard.press(mod + '+a');
     await tab.keyboard.insertText(kept.build.source + '\n// local edit\n');
     await compile('コンパイルしました');
-    const afterCompile = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'test.audit')).build);
+    const afterCompile = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'Audit')).build);
     check('the next compile replaces the plugin\'s compile', afterCompile.source.includes('// local edit') && !afterCompile.source.includes('// v2'),
       { source: afterCompile.source.slice(-60), state: await compileState() });
     check('no page errors', errors.length === 0, errors);

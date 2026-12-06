@@ -21,8 +21,8 @@ async page => {
 
     const create = async (id, code) => {
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-      await tab.getByLabel('新しいプラグインの種類').selectOption('board');
-      await tab.getByLabel('新しいプラグインの ID').fill(id);
+      await tab.getByLabel('新しいプラグインの親クラス').selectOption('board');
+      await tab.getByLabel('新しいプラグインのクラス名').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
       await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor();
       const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
@@ -44,9 +44,9 @@ async page => {
         }
       }
     }`;
-    await create('test.top', rows('Top', 0, 2));
-    await create('test.bottom', rows('Bottom', 2, 4));
-    await create('test.throws', `public sealed class Throws : BoardDeductionPlugin {
+    await create('Top', rows('Top', 0, 2));
+    await create('Bottom', rows('Bottom', 2, 4));
+    await create('Throws', `public sealed class Throws : BoardDeductionPlugin {
       public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) => throw new System.InvalidOperationException("test failure");
     }`);
 
@@ -60,7 +60,7 @@ async page => {
       await tab.getByLabel('実験名').fill(title);
       await button('解除').click();
       for (const name of [/^十字/, /^複数解の例/]) await tab.getByRole('checkbox', { name }).check();
-      for (const id of ['test.top', 'test.bottom', 'test.throws']) {
+      for (const id of ['Top', 'Bottom', 'Throws']) {
         const box = tab.locator('.lineup li', { hasText: id }).getByRole('checkbox');
         if (plugins.includes(id)) await box.check(); else await box.uncheck();
       }
@@ -72,17 +72,17 @@ async page => {
     };
 
     // ---- Ablation (A14): baseline, removal differences, abnormal counts ---------------------------
-    const ablation = await newExperiment('ablation', 'アブレーション', ['test.top', 'test.bottom', 'test.throws']);
+    const ablation = await newExperiment('ablation', 'アブレーション', ['Top', 'Bottom', 'Throws']);
     const run = (e, c, p) => e.runs.find(r => r.conditionId === c && r.puzzleId === p);
     check('ablation ran 4 conditions × 2 puzzles', ablation.runs.length === 8 && ablation.state === 'done', ablation.runs.length);
     check('full set: cross SOLVED, ambiguous PLUGIN_ERROR', run(ablation, 'full', 'sample-cross').status === 'SOLVED' && run(ablation, 'full', 'sample-ambiguous').status === 'PLUGIN_ERROR');
-    check('without throws: ambiguous STALLED', run(ablation, 'drop:test.throws', 'sample-ambiguous').status === 'STALLED');
-    check('without top: cross reaches the throwing plugin', run(ablation, 'drop:test.top', 'sample-cross').status === 'PLUGIN_ERROR' && run(ablation, 'drop:test.top', 'sample-cross').steps === 3);
+    check('without throws: ambiguous STALLED', run(ablation, 'drop:Throws', 'sample-ambiguous').status === 'STALLED');
+    check('without top: cross reaches the throwing plugin', run(ablation, 'drop:Top', 'sample-cross').status === 'PLUGIN_ERROR' && run(ablation, 'drop:Top', 'sample-cross').steps === 3);
     const table = await tab.locator('[data-testid=condition-table]').innerText();
     const line = label => table.split('\n').find(l => l.startsWith(label));
-    check('table: delta for removing top', /全集合 − test\.top\t2\t0\t0\t2\t0\t0%\t−1\b/.test(line('全集合 − test.top')), line('全集合 − test.top'));
-    check('table: lost puzzle listed', line('全集合 − test.top').includes('十字'), line('全集合 − test.top'));
-    check('table: removing throws drops an abnormal end', /全集合 − test\.throws\t2\t1\t1\t0\t0\t50%\t±0/.test(line('全集合 − test.throws')), line('全集合 − test.throws'));
+    check('table: delta for removing top', /全集合 − Top\t2\t0\t0\t2\t0\t0%\t−1\b/.test(line('全集合 − Top')), line('全集合 − Top'));
+    check('table: lost puzzle listed', line('全集合 − Top').includes('十字'), line('全集合 − Top'));
+    check('table: removing throws drops an abnormal end', /全集合 − Throws\t2\t1\t1\t0\t0\t50%\t±0/.test(line('全集合 − Throws')), line('全集合 − Throws'));
     check('every run has condition and trace hashes', ablation.runs.every(r => /^sha256:[0-9a-f]{64}$/.test(r.conditionHash) && /^sha256:[0-9a-f]{64}$/.test(r.traceHash)));
 
     const download = async (label, file) => {
@@ -101,9 +101,9 @@ async page => {
     const conditionsCsv = await csvText('条件 CSV');
     const csvRows = conditionsCsv.trim().split('\n');
     check('conditions CSV: header and one row per condition', csvRows.length === 5 && csvRows[0].startsWith('condition_id,condition_label,baseline'), csvRows[0]);
-    check('conditions CSV: delta_solved of drop:test.top', csvRows.find(r => r.startsWith('drop:test.top')).includes(',-1,'), csvRows);
+    check('conditions CSV: delta_solved of drop:Top', csvRows.find(r => r.startsWith('drop:Top')).includes(',-1,'), csvRows);
     const runsCsv = await csvText('実行 CSV');
-    check('runs CSV: one row per run with plugin columns', runsCsv.trim().split('\n').length === 9 && runsCsv.split('\n')[0].includes('test.top:cells'), runsCsv.split('\n')[0]);
+    check('runs CSV: one row per run with plugin columns', runsCsv.trim().split('\n').length === 9 && runsCsv.split('\n')[0].includes('Top:cells'), runsCsv.split('\n')[0]);
 
     // ---- Verification of stored traces ------------------------------------------------------
     await button('未検証の履歴を検証').click();
@@ -126,16 +126,16 @@ async page => {
     check('re-execution reproduces the stored trace hash', true);
 
     // ---- Subsets: empty set (A01), minimal sets ---------------------------------------------
-    const subsets = await newExperiment('subsets', '部分集合の全探索', ['test.top', 'test.bottom']);
+    const subsets = await newExperiment('subsets', '部分集合の全探索', ['Top', 'Bottom']);
     check('subsets: 4 conditions × 2 puzzles', subsets.runs.length === 8);
     const empty = subsets.runs.filter(r => r.conditionId === 'set:∅');
     check('A01 in batch: empty set leaves every board unchanged', empty.length === 2 && empty.every(r => r.status === 'STALLED' && r.steps === 0 && r.known === 0), empty);
     await tab.getByRole('tab', { name: '組合せ・最小集合' }).click();
     const minimal = await tab.locator('[data-testid=minimal-sets]').innerText();
-    check('cross needs both test plugins', /十字\t1 \/ 4\t2\t\s*\{test\.top, test\.bottom\}\s*\ttest\.top、test\.bottom/.test(minimal), minimal);
+    check('cross needs both test plugins', /十字\t1 \/ 4\t2\t\s*\{Top, Bottom\}\s*\tTop、Bottom/.test(minimal), minimal);
 
     // ---- Orders: both orders give the same final board --------------------------------------
-    await newExperiment('orders', '順序実験', ['test.top', 'test.bottom']);
+    await newExperiment('orders', '順序実験', ['Top', 'Bottom']);
     await tab.getByRole('tab', { name: '順序の影響' }).click();
     const orders = await tab.locator('[data-testid=order-table]').innerText();
     check('cross: 2 orders, 1 kind of result', /十字\t2\t1\t2\t0\t0/.test(orders), orders);

@@ -8,9 +8,10 @@ import {
   BACKUP_FORMAT, buildsFromVersions, importWrites, planBackupImport, upgradePlugin, upgradeSettings,
   type Backup, type ImportPlan, type LegacyVersion,
 } from './builds';
+import { renameInSettings, upgradeIds } from './files';
 
 export const DB_NAME = 'oekaki-logic-lab';
-export const DB_VERSION = 5;
+export const DB_VERSION = 6;
 
 export interface Stores {
   puzzles: PuzzleRecord;
@@ -53,6 +54,8 @@ export class Database {
       open.onupgradeneeded = event => {
         const db = open.result;
         // Migrations run by old version and only add structure, so existing data is never dropped.
+        // v6: a plugin's ID is its class name (also its file name) and it has a folder of its own. Dotted IDs
+        // ("human.edge-fill") become class names with the other parts as the folder; settings follow the new IDs.
         // v5: plugins keep one build (the last compile) instead of numbered versions. Each plugin gets its latest
         // version as its build; settings that named versions are read as plugin IDs (Database.settings).
         // v4 adds the experiments store (batch runs, design 12/13.1).
@@ -66,15 +69,26 @@ export class Database {
           return;
         }
         if (event.oldVersion < 4 && !db.objectStoreNames.contains('experiments')) db.createObjectStore('experiments', { keyPath: 'id' });
-        if (event.oldVersion < 5) {
+        if (event.oldVersion < 6) {
           const tx = open.transaction!;
-          const versions = tx.objectStore('pluginVersions').getAll();
-          versions.onsuccess = () => {
-            const builds = buildsFromVersions(versions.result as LegacyVersion[]);
+          const upgrade = (builds: ReturnType<typeof buildsFromVersions>) => {
             const plugins = tx.objectStore('plugins');
             const all = plugins.getAll();
-            all.onsuccess = () => { for (const plugin of all.result as PluginRecord[]) plugins.put(upgradePlugin(plugin, builds)); };
+            all.onsuccess = () => {
+              const { plugins: upgraded, renamed, folders } = upgradeIds((all.result as PluginRecord[]).map(p => upgradePlugin(p, builds)));
+              // Renamed plugins move to new keys: rewrite the store with the same records under their new IDs.
+              plugins.clear();
+              for (const plugin of upgraded) plugins.put(plugin);
+              const settings = tx.objectStore('settings');
+              const stored = settings.get('settings');
+              stored.onsuccess = () => { if (stored.result) settings.put(renameInSettings(upgradeSettings(stored.result), renamed, folders)); };
+            };
           };
+          if (event.oldVersion >= 5 || !db.objectStoreNames.contains('pluginVersions')) upgrade(new Map());
+          else {
+            const versions = tx.objectStore('pluginVersions').getAll();
+            versions.onsuccess = () => upgrade(buildsFromVersions(versions.result as LegacyVersion[]));
+          }
         }
       };
       open.onsuccess = () => resolve(new Database(open.result));
@@ -136,7 +150,7 @@ export class Database {
 
   async settings(): Promise<Settings> {
     const stored = await this.get('settings', 'settings');
-    return upgradeSettings({ ...defaultSettings, ...stored, limits: { ...defaultSettings.limits, ...stored?.limits } });
+    return upgradeSettings({ ...defaultSettings, ...stored, limits: { ...defaultSettings.limits, ...stored?.limits }, folders: stored?.folders ?? [] });
   }
 
   async saveSettings(update: Partial<Settings>): Promise<Settings> {
@@ -170,7 +184,7 @@ export { BACKUP_FORMAT, type Backup, type ImportPlan } from './builds';
 export async function exportBackup(db: Database): Promise<Backup> {
   return {
     format: BACKUP_FORMAT,
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt: new Date().toISOString(),
     puzzles: await db.all('puzzles'),
     plugins: await db.all('plugins'),

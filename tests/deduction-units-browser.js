@@ -18,8 +18,8 @@ async page => {
     const button = name => tab.getByRole('button', { name, exact: true });
     const create = async (id, body) => {
       await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-      await tab.getByLabel('新しいプラグインの種類').selectOption('line');
-      await tab.getByLabel('新しいプラグインの ID').fill(id);
+      await tab.getByLabel('新しいプラグインの親クラス').selectOption('line');
+      await tab.getByLabel('新しいプラグインのクラス名').fill(id);
       await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
       await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor({ timeout: 10000 });
       await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
@@ -27,7 +27,7 @@ async page => {
       await tab.keyboard.insertText(`using System.Collections.Generic;
 using System.Threading;
 using OekakiLogic.Api;
-public sealed class Fixture : LineDeductionPlugin
+public sealed class ${id} : LineDeductionPlugin
 {
     public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken ct)
     {
@@ -40,8 +40,8 @@ public sealed class Fixture : LineDeductionPlugin
     };
     // Fixed answers for the 2 × 2 sample: (1, 0) is black, offered from column 2; the other one names a cell of row 2
     // while being shown row 1.
-    await create('test.line-fixed', 'if (line.Id == LineRef.Column(1)) yield return new Deduction([line.Assign(0, CellState.Filled)], Evidence.FromLine(line.Id, "fixed"));');
-    await create('test.line-outside', 'if (line.Id == LineRef.Row(0)) yield return new Deduction([new CellAssignment(1, 1, CellState.Filled)], Evidence.FromLine(line.Id, "fixed"));');
+    await create('LineFixed', 'if (line.Id == LineRef.Column(1)) yield return new Deduction([line.Assign(0, CellState.Filled)], Evidence.FromLine(line.Id, "fixed"));');
+    await create('LineOutside', 'if (line.Id == LineRef.Row(0)) yield return new Deduction([new CellAssignment(1, 1, CellState.Filled)], Evidence.FromLine(line.Id, "fixed"));');
 
     await tab.evaluate(() => { location.hash = '#/solve'; });
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
@@ -54,19 +54,19 @@ public sealed class Fixture : LineDeductionPlugin
     const waitStatus = text => tab.waitForFunction(t => document.querySelector('[data-testid=run-status]')?.textContent.includes(t), text, { timeout: 30000 });
     const lastTrace = () => tab.evaluate(async () => (await window.__lab.db.all('runs')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1).trace);
 
-    await only('test.line-fixed');
+    await only('LineFixed');
     await button('実行').click();
     await waitStatus('STALLED');
     const fixed = await lastTrace();
     const step = fixed.steps[0];
     check('a line-unit Deduction runs in the Worker: its answer from column 2 is accepted, then it stalls',
-      fixed.steps.length === 1 && step.pluginId === 'test.line-fixed' && step.assignments.length === 1
+      fixed.steps.length === 1 && step.pluginId === 'LineFixed' && step.assignments.length === 1
         && step.assignments[0].x === 1 && step.assignments[0].y === 0 && step.evidence.lines[0].axis === 'column' && fixed.apiVersion === 3
-        && (fixed.plugins.find(p => p.pluginId === 'test.line-fixed')?.role ?? 'deduction') === 'deduction',
+        && (fixed.plugins.find(p => p.pluginId === 'LineFixed')?.role ?? 'deduction') === 'deduction',
       { steps: fixed.steps, plugins: fixed.plugins, apiVersion: fixed.apiVersion });
 
     if (await button('リセット').isEnabled()) await button('リセット').click();
-    await only('test.line-outside');
+    await only('LineOutside');
     await button('実行').click();
     await waitStatus('INVALID_DEDUCTION');
     const outside = await lastTrace();

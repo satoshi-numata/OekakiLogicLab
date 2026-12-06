@@ -17,7 +17,7 @@ async page => {
     await go('studio');
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready');
     await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-    await tab.getByLabel('新しいプラグインの ID').fill('test.phase3');
+    await tab.getByLabel('新しいプラグインのクラス名').fill('Fixture');
     await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
     const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     await editor.focus();

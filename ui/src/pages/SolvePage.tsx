@@ -194,7 +194,8 @@ interface LineupProps {
 }
 
 function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTry, onOpen }: LineupProps) {
-  const titles = new Map(catalog?.plugins.map(p => [p.id, p.title]) ?? []);
+  /** What each plugin says it does (its Describe(), recorded at its last compile). */
+  const descriptions = new Map(catalog?.plugins.map(p => [p.id, p.build?.description ?? '']) ?? []);
   const move = (index: number, delta: number) => {
     const next = [...lineup];
     const [item] = next.splice(index, 1);
@@ -217,7 +218,7 @@ function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTr
             <li key={entry.pluginId} className={entry.enabled ? '' : 'off'}>
               <label className="check">
                 <input type="checkbox" checked={entry.enabled} disabled={disabled} onChange={e => update(index, { enabled: e.target.checked })} />
-                <span>{titles.get(entry.pluginId) || entry.pluginId}</span>
+                <span className="description">{descriptions.get(entry.pluginId) || entry.pluginId}</span>
               </label>
               <button className="link" onClick={() => onOpen(entry.pluginId)} title="プラグインを開く">{entry.pluginId}</button>
               <span className="order">

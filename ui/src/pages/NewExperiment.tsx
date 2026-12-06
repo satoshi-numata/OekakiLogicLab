@@ -202,7 +202,7 @@ export function NewExperiment({ onCreated }: { onCreated: (id: string, start: bo
                 <li key={c.pluginId} className={c.selected ? '' : 'off'}>
                   <label className="check">
                     <input type="checkbox" checked={c.selected} onChange={e => patch(index, { selected: e.target.checked })} />
-                    <span>{record?.title || c.pluginId}{record && <span className={'tag' + (record.origin === 'ai' ? ' warn' : '')}>{record.origin}</span>}</span>
+                    <span className="description">{record?.build?.description || c.pluginId}{record && <span className={'tag' + (record.origin === 'ai' ? ' warn' : '')}>{record.origin}</span>}</span>
                   </label>
                   <span className="link">{c.pluginId}</span>
                   <span className="order">

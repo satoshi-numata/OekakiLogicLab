@@ -20,12 +20,15 @@ export const samplePuzzles = (): PuzzleRecord[] => [
   sample('sample-ambiguous', '複数解の例', ['#.', '.#'], ['サンプル', '複数解']),
 ];
 
-export function pluginTemplate(className = 'MyAlgorithm', kind: PluginKind = 'board') {
+/** A new plugin's source. The class name must be the plugin's file name. */
+export function pluginTemplate(className = 'MyDeduction', kind: PluginKind = 'board') {
   if (kind === 'completion') return `using System.Threading;
 using OekakiLogic.Api;
 
 public sealed class ${className} : CompletionPlugin
 {
+    public override string Describe() => "このプラグインの特徴";
+
     public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken ct)
     {
         // ヒントと盤面を調べて Complete、Incomplete、Contradiction を返します。
@@ -39,6 +42,8 @@ using OekakiLogic.Api;
 
 public sealed class ${className} : StrategyPlugin
 {
+    public override string Describe() => "このプラグインの特徴";
+
     public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken ct)
     {
         // remaining はこの盤面でまだ試していない推論の ID です。
@@ -54,6 +59,8 @@ using OekakiLogic.Api;
 // このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
 public sealed class ${className} : LineDeductionPlugin
 {
+    public override string Describe() => "このプラグインの特徴";
+
     public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken ct)
     {
         for (var i = 0; i < line.Count; i++)
@@ -74,6 +81,8 @@ using OekakiLogic.Api;
 // このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
 public sealed class ${className} : BoardDeductionPlugin
 {
+    public override string Describe() => "このプラグインの特徴";
+
     public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
     {
         foreach (var line in board.Lines)

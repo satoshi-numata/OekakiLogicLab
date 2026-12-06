@@ -209,11 +209,14 @@ main:has(.studio-workspace) { padding: 0; height: calc(100vh - 60px); min-height
 .tree-file-icon { display: inline-grid; place-items: center; color: #bc85ff; flex: none; }
 .tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
 .tree-row.is-folder .tree-name { font-family: inherit; font-size: 13px; }
-.tree-name small { font-family: "Inter", "Hiragino Sans", system-ui, sans-serif; color: var(--muted); font-size: 11.5px; margin-left: 8px; }
-.tree-hint { font-size: 11px; color: var(--muted); font-weight: normal; }
-/* The trash button sits over the right end of a file row, in room the row keeps free for it. */
-.tree-file { position: relative; }
-.tree-row.is-file { padding-right: 34px; }
+.tree-row.is-folder.is-target .tree-name { text-decoration: underline; text-decoration-color: #c9d8d3; text-underline-offset: 3px; }
+/* Dropping a dragged file: on a folder row, or on the list's empty part for the top level. */
+.tree-row.is-drop, .explorer > .tree.is-drop { background: #dcefe8; outline: 1px dashed var(--accent); outline-offset: -2px; }
+/* The trash button sits over the right end of a row, in room the row keeps free for it (folders: only when empty). */
+.tree-file, .tree-folder { position: relative; }
+.tree-row.is-file, .tree-row.is-folder { padding-right: 34px; }
+.tree-folder > .tree-delete { top: 13px; }
+.tree-folder:hover > .tree-delete, .tree-folder > .tree-delete:focus-visible { opacity: 1; pointer-events: auto; }
 .tree-delete { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); width: 24px; height: 24px; padding: 0; display: grid; place-items: center;
   border: 0; border-radius: 5px; background: none; color: var(--muted); opacity: 0; pointer-events: none; }
 .tree-file:hover .tree-delete, .tree-file:focus-within .tree-delete { opacity: 1; pointer-events: auto; }

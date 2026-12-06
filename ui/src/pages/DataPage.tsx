@@ -59,7 +59,9 @@ export function DataPage() {
       const imported = withSettings && plan.backup.settings
         ? { limits: { ...settings.limits, ...plan.backup.settings.limits }, watchdogMs: plan.backup.settings.watchdogMs ?? settings.watchdogMs, cellSize: plan.backup.settings.cellSize ?? settings.cellSize }
         : {};
-      const next = await updateSettings({ lineup, ...imported });
+      // Folders come with the plugins in them, so they are always taken.
+      const folders = [...new Set([...settings.folders, ...(plan.backup.settings?.folders ?? [])])];
+      const next = await updateSettings({ lineup, folders, ...imported });
       setLimits(next.limits);
       setWatchdogMs(next.watchdogMs);
       setCellSize(next.cellSize);

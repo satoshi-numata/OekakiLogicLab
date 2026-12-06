@@ -159,7 +159,8 @@
       "signature": "public abstract class Plugin",
       "summary": "3 種類のプラグインの共通の基底クラス。直接は継承せず、BoardDeductionPlugin・LineDeductionPlugin・CompletionPlugin・StrategyPlugin のどれかを継承する。",
       "members": [
-        { "name": "ApiVersion", "signature": "public const int ApiVersion = 3", "summary": "この基底クラスが属するプラグイン API の版。コンパイルの記録に使われる。v3 で Deduction がボード単位とライン単位に分かれた。" }
+        { "name": "ApiVersion", "signature": "public const int ApiVersion = 3", "summary": "この基底クラスが属するプラグイン API の版。コンパイルの記録に使われる。v3 で Deduction がボード単位とライン単位に分かれた。" },
+        { "name": "Describe", "signature": "public virtual string Describe()", "summary": "このプラグインの特徴を説明する文字列を返す。コンパイルに成功するたびに 1 回呼ばれ、スタジオのツールチップ・プラグイン情報や推論の並びに表示される。既定は \"このプラグインの特徴\"。", "example": "public override string Describe() => \"行の両端から、ヒントの長さだけ確実に塗れるマスを確定する\";" }
       ]
     },
     {

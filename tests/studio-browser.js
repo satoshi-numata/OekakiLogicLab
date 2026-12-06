@@ -20,9 +20,9 @@ async page => {
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     const button = name => tab.getByRole('button', { name, exact: true });
     await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
-    await tab.getByLabel('新しいプラグインの ID').fill('test.reference');
+    await tab.getByLabel('新しいプラグインのクラス名').fill('Reference');
     await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
-    await tab.locator('[data-plugin-id="test.reference"][aria-current=true]').waitFor({ timeout: 10000 });
+    await tab.locator('[data-plugin-id="Reference"][aria-current=true]').waitFor({ timeout: 10000 });
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
 
     const reference = tab.locator('[data-testid=api-reference]');
@@ -108,7 +108,7 @@ async page => {
 
     await token('Lines').click();
     await cursorTitle('IReadOnlyBoard.Lines');
-    const draft = () => tab.evaluate(async () => (await window.__lab.db.get('plugins', 'test.reference')).draft);
+    const draft = () => tab.evaluate(async () => (await window.__lab.db.get('plugins', 'Reference')).draft);
     const draftWhere = async test => {
       for (let i = 0; i < 50; i++) {
         const text = await draft();
@@ -190,7 +190,7 @@ async page => {
 
     const saved = await tab.evaluate(() => JSON.parse(localStorage.getItem('oekaki-logic-lab.studio-layout.v2')));
     await tab.reload();
-    await tab.locator('[data-plugin-id="test.reference"][aria-current=true]').waitFor({ timeout: 20000 });
+    await tab.locator('[data-plugin-id="Reference"][aria-current=true]').waitFor({ timeout: 20000 });
     const reloaded = await width('#studio-side');
     check('pane sizes survive a reload', Math.abs(reloaded - sideAfter) <= 2 && saved.tab === 'info', { saved, reloaded });
 
@@ -210,53 +210,124 @@ async page => {
     const oldForm = await button('新規作成').count();
     check('the studio has no page heading and no inline create form', headings === 0 && oldForm === 0, { headings, oldForm });
     const explorer = tab.locator('nav[aria-label=プラグインの一覧]');
-    const testFolder = explorer.locator('.tree-row.is-folder', { hasText: 'test' }).first();
-    const referenceRow = explorer.locator('[data-plugin-id="test.reference"]');
-    check('the list is a file tree: the test folder holds reference.cs, marked as current',
-      await testFolder.getAttribute('aria-expanded') === 'true' && (await referenceRow.innerText()).includes('reference.cs') && await referenceRow.getAttribute('aria-current') === 'true',
+    const referenceRow = explorer.locator('[data-plugin-id="Reference"]');
+    check('the list is a file tree: Reference.cs sits at the top level, marked as current; no folder is made from the name',
+      await explorer.locator('.tree-row.is-folder').count() === 0 && (await referenceRow.innerText()).trim() === 'Reference.cs' && await referenceRow.getAttribute('aria-current') === 'true',
       await explorer.innerText());
+    const showTab = async name => {
+      const handle = tab.getByRole('tab', { name: new RegExp('^' + name) });
+      if ((await handle.getAttribute('aria-selected')) !== 'true') await handle.click();
+    };
+    const pluginOf = id => tab.evaluate(id => new Promise((ok, fail) => {
+      const open = indexedDB.open('oekaki-logic-lab');
+      open.onerror = () => fail(open.error);
+      open.onsuccess = () => {
+        const get = open.result.transaction('plugins').objectStore('plugins').get(id);
+        get.onsuccess = () => { ok(get.result ?? null); open.result.close(); };
+      };
+    }), id);
+    const referenceRecord = await pluginOf('Reference');
+    check('a new plugin keeps no name, author, method category or description; its template has Describe()',
+      ['title', 'author', 'methodCategory', 'description'].every(k => !(k in referenceRecord)) && referenceRecord.folder === ''
+        && referenceRecord.draft.includes('public sealed class Reference : BoardDeductionPlugin')
+        && referenceRecord.draft.includes('public override string Describe() => "このプラグインの特徴";'), referenceRecord);
 
+    // Folders are made and named by the person.
     const dialog = tab.getByRole('dialog');
+    const folderRow = path => explorer.locator(`.tree-row.is-folder[data-folder="${path}"]`);
+    const newFolder = async (name, { parent, expectError } = {}) => {
+      await explorer.getByRole('button', { name: '新しいフォルダー', exact: true }).click();
+      await dialog.waitFor({ state: 'visible' });
+      if (parent !== undefined) await dialog.getByLabel('新しいフォルダーの親').selectOption(parent);
+      await dialog.getByLabel('新しいフォルダーの名前').fill(name);
+      if (expectError) {
+        await dialog.getByLabel('新しいフォルダーの名前').blur();
+        const help = await dialog.locator('#new-folder-help').innerText();
+        await tab.keyboard.press('Escape');
+        await dialog.waitFor({ state: 'hidden' });
+        return help;
+      }
+      await dialog.getByRole('button', { name: '作成', exact: true }).click();
+      await dialog.waitFor({ state: 'hidden' });
+      return null;
+    };
+    await newFolder('rules');
+    await folderRow('rules').waitFor();
+    await newFolder('deep');
+    await folderRow('rules/deep').waitFor();
+    const duplicateFolder = await newFolder('Deep', { parent: 'rules', expectError: true });
+    const slashFolder = await newFolder('a/b', { expectError: true });
+    check('a folder is made inside the folder chosen last; a name used there already is refused',
+      await folderRow('rules').getAttribute('aria-expanded') === 'true' && (await folderRow('rules/deep').getAttribute('class')).includes('is-target')
+        && duplicateFolder.includes('既にあります') && slashFolder.includes('/'), { duplicateFolder, slashFolder, tree: await explorer.innerText() });
+
     await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
     await dialog.waitFor({ state: 'visible' });
-    const prefilled = await dialog.getByLabel('新しいプラグインの ID').inputValue();
-    check('the new-plugin icon opens the settings dialog with the current folder filled in', prefilled === 'test.', prefilled);
-    await dialog.getByLabel('新しいプラグインの ID').fill('test.reference');
-    await dialog.getByLabel('新しいプラグインの ID').blur();
-    const duplicate = await dialog.locator('#new-plugin-id-help').innerText();
-    check('a duplicate ID is reported and cannot be created', duplicate.includes('既にあります') && await dialog.getByRole('button', { name: '作成', exact: true }).isDisabled(), duplicate);
+    const folderChoice = await dialog.getByLabel('新しいプラグインのフォルダー').inputValue();
+    const kinds = await dialog.getByLabel('新しいプラグインの親クラス').locator('option').allInnerTexts();
+    const nameHelp = async name => {
+      await dialog.getByLabel('新しいプラグインのクラス名').fill(name);
+      await dialog.getByLabel('新しいプラグインのクラス名').blur();
+      return dialog.locator('#new-plugin-name-help').innerText();
+    };
+    const errorsFor = { same: await nameHelp('Reference'), cased: await nameHelp('reference'), keyword: await nameHelp('class'), dotted: await nameHelp('human.edge'), api: await nameHelp('Deduction') };
+    check('the dialog asks for the parent class, shown by class name with its kind in parentheses',
+      kinds.join('|') === 'BoardDeductionPlugin（ボード単位の推論）|LineDeductionPlugin（ライン単位の推論）|CompletionPlugin（完成判定）|StrategyPlugin（選択戦略）'
+        && await dialog.getByLabel('新しいプラグインの種類').count() === 0, kinds);
+    check('the dialog has no name, author, method category or description fields, and starts in the chosen folder',
+      folderChoice === 'rules/deep' && await dialog.locator('input, select, textarea').count() === 3, { folderChoice });
+    check('the class name is checked: duplicates (also by case), C# keywords, non-identifiers and API type names are refused',
+      errorsFor.same.includes('既にあります') && errorsFor.cased.includes('大文字と小文字') && errorsFor.keyword.includes('キーワード')
+        && errorsFor.dotted.includes('英数字') && errorsFor.api.includes('API') && await dialog.getByRole('button', { name: '作成', exact: true }).isDisabled(), errorsFor);
     await tab.keyboard.press('Escape');
     await dialog.waitFor({ state: 'hidden' });
     check('Escape closes the dialog without creating anything', await explorer.locator('.tree-row.is-file').count() === 1, await explorer.innerText());
 
     await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
-    await dialog.getByLabel('新しいプラグインの種類').selectOption('strategy');
-    await dialog.getByLabel('新しいプラグインの ID').fill('test.tree.deep-one');
-    const preview = await dialog.locator('#new-plugin-id-help').innerText();
-    await dialog.getByLabel('名前').fill('深い例');
+    await dialog.getByLabel('新しいプラグインの親クラス').selectOption('strategy');
+    await dialog.getByLabel('新しいプラグインのクラス名').fill('DeepOne');
+    const preview = await dialog.locator('#new-plugin-name-help').innerText();
     await dialog.getByRole('button', { name: '作成', exact: true }).click();
-    await tab.locator('[data-plugin-id="test.tree.deep-one"][aria-current=true]').waitFor({ timeout: 10000 });
-    const created = await tab.evaluate(() => new Promise((ok, fail) => {
-      const open = indexedDB.open('oekaki-logic-lab');
-      open.onerror = () => fail(open.error);
-      open.onsuccess = () => {
-        const get = open.result.transaction('plugins').objectStore('plugins').get('test.tree.deep-one');
-        get.onsuccess = () => { ok({ title: get.result.title, role: get.result.role, origin: get.result.origin, strategy: get.result.draft.includes('DeepOneStrategy') }); open.result.close(); };
-      };
-    }));
-    check('the dialog previews the file and class, and creates the plugin with its settings',
-      preview.includes('test/tree/deep-one.cs') && preview.includes('DeepOneStrategy') && created.title === '深い例' && created.role === 'strategy' && created.origin === 'fixture' && created.strategy && await dialog.isHidden(),
+    await tab.locator('[data-plugin-id="DeepOne"][aria-current=true]').waitFor({ timeout: 10000 });
+    const created = await pluginOf('DeepOne');
+    check('the dialog previews the file and the class, and the class name becomes the file name',
+      preview.includes('rules/deep/DeepOne.cs') && preview.includes('public sealed class DeepOne : StrategyPlugin')
+        && created.folder === 'rules/deep' && created.role === 'strategy' && created.draft.includes('public sealed class DeepOne : StrategyPlugin') && await dialog.isHidden(),
       { preview, created });
-    const nested = explorer.locator('[data-plugin-id="test.tree.deep-one"]');
-    const treeFolder = explorer.locator('.tree-row.is-folder', { hasText: /^tree/ });
-    check('a nested ID becomes a nested folder in the tree',
-      await treeFolder.count() === 1 && (await nested.innerText()).includes('deep-one.cs') && await nested.getAttribute('aria-current') === 'true', await explorer.innerText());
-    await testFolder.click();
+    const nested = explorer.locator('[data-plugin-id="DeepOne"]');
+    check('the file is shown as DeepOne.cs in its folder',
+      (await nested.innerText()).trim() === 'DeepOne.cs' && await nested.getAttribute('aria-current') === 'true'
+        && await explorer.locator('li:has(> [data-folder="rules/deep"]) [data-plugin-id="DeepOne"]').count() === 1, await explorer.innerText());
+    await folderRow('rules').click();
     const foldedRows = await explorer.locator('.tree-row.is-file').count();
     const storedFold = await tab.evaluate(() => localStorage.getItem('oekaki-logic-lab.studio-explorer-folded'));
-    await testFolder.click();
+    await folderRow('rules').click();
     check('a folder folds and unfolds, and the folding is remembered',
-      foldedRows === 0 && storedFold === '["test"]' && await explorer.locator('.tree-row.is-file').count() === 2, { foldedRows, storedFold });
+      foldedRows === 1 && storedFold === '["rules"]' && await explorer.locator('.tree-row.is-file').count() === 2, { foldedRows, storedFold });
+
+    // Moving: drag a file onto a folder, or choose the folder in the info tab.
+    await referenceRow.dragTo(folderRow('rules'));
+    await explorer.locator('li:has(> [data-folder="rules"]) [data-plugin-id="Reference"]').waitFor({ timeout: 5000 });
+    const dragged = (await pluginOf('Reference')).folder;
+    check('dragging a file onto a folder moves it there; its class name and ID stay', dragged === 'rules' && await referenceRow.count() === 1, dragged);
+    await referenceRow.click();
+    await showTab('プラグイン情報');
+    await tab.getByLabel('プラグインのフォルダー', { exact: true }).selectOption('');
+    await explorer.locator('.tree > li > [data-plugin-id="Reference"]').waitFor({ timeout: 5000 });
+    check('choosing the top level in the info tab moves the file back', (await pluginOf('Reference')).folder === '', null);
+
+    // Only an empty folder has a trash button.
+    await newFolder('scratch', { parent: 'rules/deep' });
+    await folderRow('rules/deep/scratch').waitFor();
+    const trashCount = path => explorer.locator(`li:has(> [data-folder="${path}"]) > .tree-delete`).count();
+    const trashes = { rules: await trashCount('rules'), deep: await trashCount('rules/deep'), scratch: await trashCount('rules/deep/scratch') };
+    await folderRow('rules/deep/scratch').hover();
+    await explorer.getByRole('button', { name: 'フォルダー rules/deep/scratch を削除' }).click();
+    await folderRow('rules/deep/scratch').waitFor({ state: 'detached', timeout: 5000 });
+    check('an empty folder can be deleted from the list; folders with files cannot', trashes.rules === 0 && trashes.deep === 0 && trashes.scratch === 1
+      && await folderRow('rules/deep').count() === 1, trashes);
+    await nested.click();
+    await tab.locator('[data-plugin-id="DeepOne"][aria-current=true]').waitFor({ timeout: 10000 });
 
     // ---- Cmd/Ctrl+S: no "saved" label; a short notice at the editor's bottom right, and the draft is written now ----
     const exportButtons = await button('.cs を書き出す').count();
@@ -265,7 +336,7 @@ async page => {
     const fileBars = await tab.locator('.code > .file').count();
     const editorLabel = await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).getAttribute('aria-label');
     check('there is no file bar above the editor; the editor itself names the open file',
-      fileBars === 0 && (await tab.locator('.studio-center h2').count()) === 0 && editorLabel.includes('test.tree.deep-one.cs'), { fileBars, editorLabel });
+      fileBars === 0 && (await tab.locator('.studio-center h2').count()) === 0 && editorLabel.includes('DeepOne.cs'), { fileBars, editorLabel });
     const idleState = await tab.locator('[data-testid=compile-state]');
     check('before compiling, the status line under the editor is empty and takes no room',
       (await idleState.innerText()) === '' && (await idleState.boundingBox()).height === 0, await idleState.innerText());
@@ -286,7 +357,7 @@ async page => {
     const noticeBox = await notice.boundingBox();
     const areaBox = await tab.locator('.editor-area').boundingBox();
     let flushed = false;
-    for (let i = 0; i < 4 && !flushed; i++) { flushed = (await draftOf('test.tree.deep-one')).includes('// saved-now'); if (!flushed) await tab.waitForTimeout(50); }
+    for (let i = 0; i < 4 && !flushed; i++) { flushed = (await draftOf('DeepOne')).includes('// saved-now'); if (!flushed) await tab.waitForTimeout(50); }
     check("Cmd/Ctrl+S shows the autosave notice at the editor's bottom right and writes the draft at once",
       (await notice.innerText()).includes('自動保存されています') && flushed && tab.url().includes('#/studio')
         && noticeBox.x + noticeBox.width > areaBox.x + areaBox.width - 40 && noticeBox.y + noticeBox.height > areaBox.y + areaBox.height - 40,
@@ -297,19 +368,19 @@ async page => {
 
     // ---- Deduction units: board and line (API v3) ------------------------------------------------
     await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
-    const kinds = await dialog.getByLabel('新しいプラグインの種類').locator('option').allInnerTexts();
-    await dialog.getByLabel('新しいプラグインの種類').selectOption('line');
-    await dialog.getByLabel('新しいプラグインの ID').fill('test.line-sample');
-    const linePreview = await dialog.locator('#new-plugin-id-help').innerText();
+    await dialog.getByLabel('新しいプラグインの親クラス').selectOption('line');
+    const lineHint = await dialog.locator('.kind-hint').innerText();
+    await dialog.getByLabel('新しいプラグインのクラス名').fill('LineSample');
+    const linePreview = await dialog.locator('#new-plugin-name-help').innerText();
     await dialog.getByRole('button', { name: '作成', exact: true }).click();
-    const lineRow = explorer.locator('[data-plugin-id="test.line-sample"][aria-current=true]');
+    const lineRow = explorer.locator('[data-plugin-id="LineSample"][aria-current=true]');
     await lineRow.waitFor({ timeout: 10000 });
-    const lineDraft = await draftOf('test.line-sample');
-    check('the dialog offers board and line Deductions, and a line one starts from the LineDeductionPlugin template',
-      kinds.join('|') === 'Deduction（ボード単位）|Deduction（ライン単位）|Completion（完成判定）|Strategy（選択戦略）'
-        && linePreview.includes('LineSampleLineDeduction') && lineDraft.includes(': LineDeductionPlugin') && lineDraft.includes('InferLine(IReadOnlyLine line')
+    const lineDraft = await draftOf('LineSample');
+    check('choosing LineDeductionPlugin starts from the line template',
+      lineHint.includes('1 本ずつ') && linePreview.includes('public sealed class LineSample : LineDeductionPlugin')
+        && lineDraft.includes('public sealed class LineSample : LineDeductionPlugin') && lineDraft.includes('InferLine(IReadOnlyLine line')
         && (await lineRow.getAttribute('title')).includes('Deduction（ライン単位）'),
-      { kinds, linePreview });
+      { lineHint, linePreview });
     const lineGuide = await tab.locator('.ref-guide').innerText();
     check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('deduction.outside-line'), lineGuide.slice(0, 300));
     await token('InferLine').click();
@@ -324,12 +395,41 @@ async page => {
     const lineBuild = await tab.evaluate(() => new Promise(ok => {
       const open = indexedDB.open('oekaki-logic-lab');
       open.onsuccess = () => {
-        const get = open.result.transaction('plugins').objectStore('plugins').get('test.line-sample');
-        get.onsuccess = () => { const b = get.result.build; ok({ unit: b.unit, role: b.role, apiVersion: b.apiVersion }); open.result.close(); };
+        const get = open.result.transaction('plugins').objectStore('plugins').get('LineSample');
+        get.onsuccess = () => { const b = get.result.build; ok({ unit: b.unit, role: b.role, apiVersion: b.apiVersion, description: b.description }); open.result.close(); };
       };
     }));
-    check('a compiled line Deduction is recorded as role deduction, unit line, API v3',
-      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 3, lineBuild);
+    check('a compiled line Deduction is recorded as role deduction, unit line, API v3, with what Describe() returned',
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 3 && lineBuild.description === 'このプラグインの特徴', lineBuild);
+
+    // Describe(): the compile asks the plugin for its description and shows it in the info tab and the list.
+    const lineSource = await draftOf('LineSample');
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText(lineSource.replace('"このプラグインの特徴"', '"テスト用の説明"'));
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
+    await button('コンパイル').click();
+    // The status line still says the first compile succeeded, so wait for the stored compile to change.
+    for (let i = 0; i < 300 && (await pluginOf('LineSample')).build.description !== 'テスト用の説明'; i++) await tab.waitForTimeout(200);
+    await showTab('プラグイン情報');
+    const feature = await tab.locator('[data-testid=plugin-feature]').innerText();
+    check('the info tab and the row tooltip show what Describe() returns', feature.includes('テスト用の説明')
+      && (await explorer.locator('[data-plugin-id="LineSample"]').getAttribute('title')).includes('テスト用の説明'), feature);
+    await showTab('コード診断');
+
+    // As in C#, the class must be named after the file.
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText(lineSource.replace('class LineSample', 'class Renamed'));
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
+    await button('コンパイル').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('クラス名'), null, { timeout: 60000 });
+    const mismatch = await tab.locator('[data-testid=compile-state]').innerText();
+    const keptBuild = (await pluginOf('LineSample')).build;
+    check('a class not named after its file is refused, and the last compile is kept',
+      mismatch.includes('Renamed') && mismatch.includes('LineSample.cs') && keptBuild.description === 'テスト用の説明' && keptBuild.source.includes('class LineSample'), { mismatch });
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+z`);
 
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
@@ -346,20 +446,20 @@ async page => {
     const iconBox = await referenceRow.locator('.tree-file-icon svg').boundingBox();
     const nameBox = await referenceRow.locator('.tree-name').boundingBox();
     check('a row shows a source-file icon and the file name only: no kind badge, no version, no C# mark',
-      rowText === 'reference.cs' && !/盤推論|行推論|C#|\bv\d/.test(explorerText) && await explorer.locator('.tree-role, .tree-version, .cs-icon').count() === 0
+      rowText === 'Reference.cs' && !/盤推論|行推論|C#|\bv\d/.test(explorerText) && await explorer.locator('.tree-role, .tree-version, .cs-icon').count() === 0
         && iconBox && iconBox.x + iconBox.width <= nameBox.x && (await referenceRow.getAttribute('title')).includes('コンパイル'),
       { rowText, explorerText });
     const trashOf = id => explorer.locator(`li:has(> [data-plugin-id="${id}"]) .tree-delete`);
     await tab.mouse.move(900, 300);
-    const hiddenOpacity = await trashOf('test.reference').evaluate(b => getComputedStyle(b).opacity);
-    await explorer.locator('[data-plugin-id="test.reference"]').hover();
-    const shownOpacity = await trashOf('test.reference').evaluate(b => getComputedStyle(b).opacity);
-    const trashBox = await trashOf('test.reference').boundingBox();
-    const rowBox = await explorer.locator('[data-plugin-id="test.reference"]').boundingBox();
+    const hiddenOpacity = await trashOf('Reference').evaluate(b => getComputedStyle(b).opacity);
+    await explorer.locator('[data-plugin-id="Reference"]').hover();
+    const shownOpacity = await trashOf('Reference').evaluate(b => getComputedStyle(b).opacity);
+    const trashBox = await trashOf('Reference').boundingBox();
+    const rowBox = await explorer.locator('[data-plugin-id="Reference"]').boundingBox();
     check('the trash button appears at the right end of a row only while it is hovered',
       hiddenOpacity === '0' && shownOpacity === '1' && trashBox.x + trashBox.width > rowBox.x + rowBox.width - 12, { hiddenOpacity, shownOpacity, trashBox, rowBox });
 
-    await trashOf('test.reference').click();
+    await trashOf('Reference').click();
     const confirmBox = tab.getByRole('dialog', { name: 'プラグインを削除' });
     await confirmBox.waitFor();
     const confirmText = await confirmBox.innerText();
@@ -367,35 +467,35 @@ async page => {
     await confirmBox.getByRole('button', { name: 'キャンセル', exact: true }).click();
     await confirmBox.waitFor({ state: 'detached' });
     check('the trash button asks first (Cancel has the focus) and Cancel keeps the plugin',
-      confirmText.includes('test.reference') && confirmText.includes('元に戻せません') && focused === 'キャンセル'
-        && await explorer.locator('[data-plugin-id="test.reference"]').count() === 1, { confirmText, focused });
+      confirmText.includes('Reference.cs') && confirmText.includes('元に戻せません') && focused === 'キャンセル'
+        && await explorer.locator('[data-plugin-id="Reference"]').count() === 1, { confirmText, focused });
 
-    await explorer.locator('[data-plugin-id="test.reference"]').hover();
-    await trashOf('test.reference').click();
+    await explorer.locator('[data-plugin-id="Reference"]').hover();
+    await trashOf('Reference').click();
     await confirmBox.getByRole('button', { name: '削除', exact: true }).click();
-    await explorer.locator('[data-plugin-id="test.reference"]').waitFor({ state: 'detached', timeout: 10000 });
+    await explorer.locator('[data-plugin-id="Reference"]').waitFor({ state: 'detached', timeout: 10000 });
     const stored = await tab.evaluate(() => new Promise(ok => {
       const open = indexedDB.open('oekaki-logic-lab');
-      open.onsuccess = () => { const get = open.result.transaction('plugins').objectStore('plugins').get('test.reference'); get.onsuccess = () => { ok(get.result ?? null); open.result.close(); }; };
+      open.onsuccess = () => { const get = open.result.transaction('plugins').objectStore('plugins').get('Reference'); get.onsuccess = () => { ok(get.result ?? null); open.result.close(); }; };
     }));
     check('confirming deletes that plugin and keeps the open one selected',
-      stored === null && await explorer.locator('[data-plugin-id="test.line-sample"][aria-current=true]').count() === 1, { stored });
+      stored === null && await explorer.locator('[data-plugin-id="LineSample"][aria-current=true]').count() === 1, { stored });
 
-    await explorer.locator('[data-plugin-id="test.line-sample"]').hover();
-    await trashOf('test.line-sample').click();
+    await explorer.locator('[data-plugin-id="LineSample"]').hover();
+    await trashOf('LineSample').click();
     await confirmBox.getByRole('button', { name: '削除', exact: true }).click();
-    await explorer.locator('[data-plugin-id="test.line-sample"]').waitFor({ state: 'detached', timeout: 10000 });
+    await explorer.locator('[data-plugin-id="LineSample"]').waitFor({ state: 'detached', timeout: 10000 });
     await explorer.locator('.tree-row.is-file[aria-current=true]').waitFor({ timeout: 10000 });
     const left = await tab.evaluate(() => new Promise(ok => {
       const open = indexedDB.open('oekaki-logic-lab');
       open.onsuccess = () => {
         const tx = open.result.transaction(['plugins', 'settings']);
-        const plugin = tx.objectStore('plugins').get('test.line-sample');
+        const plugin = tx.objectStore('plugins').get('LineSample');
         const settings = tx.objectStore('settings').get('settings');
         tx.oncomplete = () => { ok({ plugin: plugin.result ?? null, lineup: settings.result?.lineup.map(e => e.pluginId) ?? [] }); open.result.close(); };
       };
     }));
-    check('deleting the open plugin removes it and its place in the lineup, and opens another plugin', left.plugin === null && !left.lineup.includes('test.line-sample'), left);
+    check('deleting the open plugin removes it and its place in the lineup, and opens another plugin', left.plugin === null && !left.lineup.includes('LineSample'), left);
 
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks: checks.map(c => c.name) };

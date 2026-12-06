@@ -21,8 +21,8 @@ if (!roles) {
   assert.equal(full[0].multiplicity, 'MULTIPLE');
   assert.deepEqual(full[1], report);
 } else {
-  assert.equal(trace.steps[0].pluginId, 'test.second');
-  assert.equal(trace.termination.pluginId, 'test.judge');
+  assert.equal(trace.steps[0].pluginId, 'Second');
+  assert.equal(trace.termination.pluginId, 'Judge');
 }
 assert.throws(() => cli('rerun', path('trace')), /--trusted-backup/);
 const temp = mkdtempSync(join(tmpdir(), 'phase3-parity-'));
