@@ -88,9 +88,10 @@ dd { margin: 0; overflow-wrap: anywhere; }
 .puzzle-kind .muted { margin: 0; }
 .editor-pane { display: grid; gap: 14px; min-width: 0; }
 .clue-editors { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-.source summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
-.mode-tabs { display: flex; gap: 6px; }
-.mode-tabs [aria-selected="true"] { background: var(--accent-soft); border-color: var(--accent); }
+/* Puzzle editor: the initial cells right below the clues, and drawing a picture to make clues (folded). */
+.initial-cells h3 { margin: 4px 0 2px; }
+.initial-cells > .muted { margin: 0 0 6px; font-size: 13px; }
+.picture summary { cursor: pointer; color: var(--muted); font-size: 13px; margin-bottom: 8px; }
 .validation { min-height: 24px; }
 
 /* board */

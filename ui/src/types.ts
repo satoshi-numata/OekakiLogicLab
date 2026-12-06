@@ -128,8 +128,6 @@ export interface PluginStatistics {
 
 // ---- Stored records -------------------------------------------------------------------------
 
-export interface PuzzleSource { kind: string; license: string | null; reference?: string; author?: string }
-
 /**
  * A board puzzle (rows and columns), or a line puzzle: one line with its clues and no columns, kept in the board shape
  * (height 1, `rowClues` holds its clues, `columnClues` is empty). A line puzzle is run by a line-unit Deduction in the
@@ -145,7 +143,6 @@ export interface PuzzleRecord extends PuzzleBody {
   kind?: PuzzleKind;
   id: string;
   title: string;
-  source: PuzzleSource | null;
   tags: string[];
   createdAt: string;
   updatedAt: string;

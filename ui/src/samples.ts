@@ -9,8 +9,7 @@ function sample(id: string, title: string, rows: string[], tags: string[]): Puzz
   const { rowClues, columnClues } = picture(rows);
   const time = now();
   return {
-    id, title, width: rows[0].length, height: rows.length, rowClues, columnClues, initialCells: [],
-    source: { kind: 'original', license: 'CC0-1.0', author: 'Oekaki Logic Lab' }, tags, createdAt: time, updatedAt: time,
+    id, title, width: rows[0].length, height: rows.length, rowClues, columnClues, initialCells: [], tags, createdAt: time, updatedAt: time,
   };
 }
 

@@ -19,10 +19,6 @@ interface Draft {
   rowText: string;
   columnText: string;
   tags: string;
-  sourceKind: string;
-  license: string;
-  reference: string;
-  author: string;
   initialCells: Assignment[];
   createdAt: string;
   isNew: boolean;
@@ -30,19 +26,16 @@ interface Draft {
 
 const toDraft = (p: PuzzleRecord, isNew = false): Draft => ({
   kind: puzzleKindOf(p), id: p.id, title: p.title, width: p.width, height: p.height, rowText: clueText(p.rowClues), columnText: clueText(p.columnClues),
-  tags: p.tags.join(', '), sourceKind: p.source?.kind ?? '', license: p.source?.license ?? '', reference: p.source?.reference ?? '',
-  author: p.source?.author ?? '', initialCells: p.initialCells, createdAt: p.createdAt, isNew,
+  tags: p.tags.join(', '), initialCells: p.initialCells, createdAt: p.createdAt, isNew,
 });
 
 function blank(kind: PuzzleKind): Draft {
   const time = now();
-  const common = { id: newId('puzzle'), initialCells: [], source: { kind: 'original', license: null }, tags: [], createdAt: time, updatedAt: time };
+  const common = { id: newId('puzzle'), initialCells: [], tags: [], createdAt: time, updatedAt: time };
   return toDraft(kind === 'line'
     ? { ...common, kind, title: '新しいラインの問題', width: 10, height: 1, rowClues: [[]], columnClues: [] }
     : { ...common, title: '新しい問題', width: 10, height: 10, rowClues: Array(10).fill([]), columnClues: Array(10).fill([]) }, true);
 }
-
-type Mode = 'picture' | 'initial';
 
 export function PuzzlesPage({ params }: { params: URLSearchParams }) {
   const { db, compiler, compilerWorker, notify, navigate, settings, dataChanged } = useApp();
@@ -50,8 +43,9 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
   const [puzzles, reload] = useData(() => db.all('puzzles'), []);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [mode, setMode] = useState<Mode>('picture');
   const [picture, setPicture] = useState<string[]>([]);
+  /** The folded 絵を描いてヒントを作る section is open (its board is drawn only then). */
+  const [pictureOpen, setPictureOpen] = useState(false);
   const [issues, setIssues] = useState<PuzzleIssue[] | null>(null);
   const [formatError, setFormatError] = useState<string | null>(null);
 
@@ -82,7 +76,6 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
     id: d.id, title: d.title.trim() || '無題の問題', width: d.width, height: d.height,
     rowClues: parsedRows!.clues, columnClues: parsedColumns!.clues,
     initialCells: d.initialCells.filter(c => c.x < d.width && c.y < d.height),
-    source: d.sourceKind ? { kind: d.sourceKind, license: d.license || null, ...(d.reference ? { reference: d.reference } : {}), ...(d.author ? { author: d.author } : {}) } : null,
     tags: d.tags.split(/[,、]/).map(t => t.trim()).filter(Boolean), createdAt: d.createdAt, updatedAt: now(),
   });
 
@@ -165,11 +158,10 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
     }
   };
 
-  const board = useMemo(() => {
-    if (!draft) return null;
-    if (mode === 'picture') return picture;
-    return applyAssignments(emptyRows(draft.width, draft.height), draft.initialCells.filter(c => c.x < draft.width && c.y < draft.height));
-  }, [draft, mode, picture]);
+  // The initial cells, drawn on an empty board.
+  const board = useMemo(() => draft
+    ? applyAssignments(emptyRows(draft.width, draft.height), draft.initialCells.filter(c => c.x < draft.width && c.y < draft.height))
+    : null, [draft]);
 
   const issueCells = new Set((issues ?? []).flatMap(i => (i.cell ? [cellKey(i.cell)] : [])));
   const issueLines = (issues ?? []).flatMap(i => (i.line ? [i.line] : []));
@@ -228,15 +220,30 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
                 <textarea rows={Math.min(14, draft.width + 1)} value={draft.columnText} spellCheck={false} onChange={e => change({ columnText: e.target.value })} aria-label="列ヒント" />
               </Field>
             </div>}
-            <details className="source">
-              <summary>出典・ライセンス</summary>
-              <div className="form-grid">
-                <Field label="種類" hint="original / licensed / reference など"><input value={draft.sourceKind} onChange={e => change({ sourceKind: e.target.value })} /></Field>
-                <Field label="ライセンス"><input value={draft.license} onChange={e => change({ license: e.target.value })} /></Field>
-                <Field label="作者"><input value={draft.author} onChange={e => change({ author: e.target.value })} /></Field>
-                <Field label="参照（URL・書誌）"><input value={draft.reference} onChange={e => change({ reference: e.target.value })} /></Field>
+
+            <section className="initial-cells" aria-labelledby="initial-cells-title">
+              <h3 id="initial-cells-title">初期マス</h3>
+              <p className="muted">問題の一部として最初から確定しているマスです。推論の開始盤面に使われます。クリックで 未確定 → 黒 → 白、右クリックで白と未確定を切り替えます。</p>
+              <div className="board-scroll">
+                <BoardView
+                  width={draft.width} height={draft.height} rowClues={parsedRows.clues} columnClues={parsedColumns.clues} line={isLine}
+                  rows={board} cellSize={settings.cellSize} label="初期マス"
+                  highlights={{ problemCells: issueCells, problemLines: issueLines }}
+                  paint={{
+                    next: (current, secondary) => secondary ? (current === 'white' ? 'unknown' : 'white') : current === 'unknown' ? 'black' : current === 'black' ? 'white' : 'unknown',
+                    apply: (cell, s) => {
+                      setDraft(d => {
+                        if (!d) return d;
+                        const others = d.initialCells.filter(c => c.x !== cell.x || c.y !== cell.y);
+                        return { ...d, initialCells: s === 'unknown' ? others : [...others, { ...cell, state: s }] };
+                      });
+                      setDirty(true);
+                    },
+                  }}
+                />
               </div>
-            </details>
+              <p className="muted">初期マス: {draft.initialCells.length} 個</p>
+            </section>
 
             <div className="validation" aria-live="polite">
               {parseErrors.length > 0 ? <ul className="errors">{parseErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>
@@ -256,11 +263,9 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
             </div>
 
             {json && issues?.length === 0 && <ValidationPanel key={json} puzzle={record(draft)} json={json} />}
-            <div className="mode-tabs" role="tablist" aria-label="盤面の編集">
-              <button role="tab" aria-selected={mode === 'picture'} onClick={() => setMode('picture')}>絵を描いてヒントを作る</button>
-              <button role="tab" aria-selected={mode === 'initial'} onClick={() => setMode('initial')}>初期マスを置く</button>
-            </div>
-            {mode === 'picture' ? (
+            <details className="picture" open={pictureOpen} onToggle={e => setPictureOpen(e.currentTarget.open)}>
+              <summary>絵を描いてヒントを作る</summary>
+              {pictureOpen && <>
               <div className="toolbar">
                 <span className="muted">クリック・ドラッグで黒を塗る（右クリックで消す）。絵は保存されず、ヒントだけが問題になります。</span>
                 <button onClick={() => {
@@ -269,31 +274,18 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
                 }}>絵からヒントを作る</button>
                 <button onClick={() => setPicture(emptyRows(draft.width, draft.height))}>絵を消す</button>
               </div>
-            ) : (
-              <p className="muted">初期マスは問題の一部として最初から確定しているマスです（未確定 → 黒 → 白）。推論の開始盤面に使われます。</p>
-            )}
-            <div className="board-scroll">
-              <BoardView
-                width={draft.width} height={draft.height} rowClues={parsedRows.clues} columnClues={parsedColumns.clues} line={isLine}
-                rows={board} cellSize={settings.cellSize} label={mode === 'picture' ? '下絵' : '初期マス'}
-                highlights={{ problemCells: issueCells, problemLines: issueLines }}
-                paint={mode === 'picture' ? {
-                  next: (current, secondary) => (secondary || current === 'black' ? 'unknown' : 'black'),
-                  apply: (cell, s) => setPicture(p => setCell(p, cell, s)),
-                } : {
-                  next: (current, secondary) => secondary ? (current === 'white' ? 'unknown' : 'white') : current === 'unknown' ? 'black' : current === 'black' ? 'white' : 'unknown',
-                  apply: (cell, s) => {
-                    setDraft(d => {
-                      if (!d) return d;
-                      const others = d.initialCells.filter(c => c.x !== cell.x || c.y !== cell.y);
-                      return { ...d, initialCells: s === 'unknown' ? others : [...others, { ...cell, state: s }] };
-                    });
-                    setDirty(true);
-                  },
-                }}
-              />
-            </div>
-            {mode === 'initial' && <p className="muted">初期マス: {draft.initialCells.length} 個</p>}
+              <div className="board-scroll">
+                <BoardView
+                  width={draft.width} height={draft.height} rowClues={parsedRows.clues} columnClues={parsedColumns.clues} line={isLine}
+                  rows={picture} cellSize={settings.cellSize} label="下絵"
+                  paint={{
+                    next: (current, secondary) => (secondary || current === 'black' ? 'unknown' : 'black'),
+                    apply: (cell, s) => setPicture(p => setCell(p, cell, s)),
+                  }}
+                />
+              </div>
+              </>}
+            </details>
           </div>
         ) : (
           <Empty>左の一覧から問題を選ぶか、新規作成してください。</Empty>

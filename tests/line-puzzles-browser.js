@@ -43,8 +43,17 @@ async page => {
       tooLong.includes('clue.length') && tooLong.includes('ラインの長さは 5'), tooLong);
     await tab.getByLabel('ラインのヒント', { exact: true }).fill('3');
     await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
-    await tab.getByRole('tab', { name: '初期マスを置く' }).click();
-    await tab.locator('.cell[data-x="2"][data-y="0"]').click();
+    // The initial cells are shown at once, right below the clues: no tab to choose, and no source or license fields.
+    const layout = await tab.evaluate(() => {
+      const clue = document.querySelector('[aria-label="ラインのヒント"]').closest('label, .field');
+      const initial = document.querySelector('section.initial-cells');
+      return {
+        tabs: document.querySelectorAll('.editor-pane [role=tab]').length, next: clue?.nextElementSibling === initial,
+        source: document.querySelector('.editor-pane').textContent.includes('出典'),
+      };
+    });
+    check('the initial cells sit right below the clues, with no tabs and no source or license fields', layout.tabs === 0 && layout.next && !layout.source, layout);
+    await tab.locator('section.initial-cells .cell[data-x="2"][data-y="0"]').click();
     const lineBoard = {
       cells: await tab.locator('.board .cell').count(), columnClues: await tab.locator('.board .clue.column').count(),
       clue: await tab.locator('.board .clue.row').getAttribute('aria-label'), black: await tab.locator('.board .cell.black').count(),
@@ -58,7 +67,7 @@ async page => {
     check('a saved line puzzle is marked ライン in the list and kept in the board shape with kind line',
       (await item.locator('.kind-badge').innerText()) === 'ライン' && (await item.innerText()).includes('長さ 5 · ヒント 3')
         && stored.kind === 'line' && stored.width === 5 && stored.height === 1 && JSON.stringify(stored.rowClues) === '[[3]]'
-        && stored.columnClues.length === 0 && JSON.stringify(stored.initialCells) === '[{"x":2,"y":0,"state":"black"}]', stored);
+        && stored.columnClues.length === 0 && JSON.stringify(stored.initialCells) === '[{"x":2,"y":0,"state":"black"}]' && !('source' in stored), stored);
     // Checking the puzzle: the line's own clues and initial cells, with the end boards found.
     const panel = tab.getByRole('region', { name: '正当性の検証' });
     const endLines = () => panel.getByTestId('validation-solutions').getByRole('grid').evaluateAll(grids =>

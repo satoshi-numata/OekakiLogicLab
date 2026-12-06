@@ -145,7 +145,6 @@ export function puzzleJson(p: PuzzleRecord | PuzzleBody): string {
     ...(record.id ? { puzzleId: record.id } : {}),
     ...(record.title ? { title: record.title } : {}),
     ...puzzleBody(p),
-    ...(record.source !== undefined ? { source: record.source } : {}),
     ...(record.tags ? { tags: record.tags } : {}),
   }, null, 2);
 }
@@ -179,7 +178,6 @@ export function readPuzzleJson(text: string): Omit<PuzzleRecord, 'createdAt' | '
       if (c.state !== 'black' && c.state !== 'white') throw new Error('initialCells の state は black か white です。');
       return { x: ints(c.x, 'x'), y: ints(c.y, 'y'), state: c.state };
     }),
-    source: data.source && typeof data.source.kind === 'string' ? data.source : null,
     tags: Array.isArray(data.tags) ? data.tags.filter((t: unknown) => typeof t === 'string') : [],
   };
 }

@@ -343,7 +343,10 @@ async page => {
     await button('ボードの問題を作成').click();
     await tab.getByLabel('幅（列数）').fill('5');
     await tab.getByLabel('高さ（行数）').fill('5');
-    for (const [x, y] of [[0, 0], [1, 0], [2, 1], [4, 4]]) await tab.locator(`.cell[data-x="${x}"][data-y="${y}"]`).click();
+    // Drawing a picture is folded below the initial cells; its board is drawn only while it is open.
+    check('the picture board is not drawn while its section is folded', await tab.locator('details.picture .cell').count() === 0, null);
+    await tab.locator('details.picture > summary').click();
+    for (const [x, y] of [[0, 0], [1, 0], [2, 1], [4, 4]]) await tab.locator(`details.picture .cell[data-x="${x}"][data-y="${y}"]`).click();
     await button('絵からヒントを作る').click();
     check('clues generated from a drawing', (await tab.getByLabel('行ヒント').inputValue()) === '2\n1\n\n\n1', await tab.getByLabel('行ヒント').inputValue());
     await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
@@ -378,12 +381,12 @@ async page => {
       runs: (await window.__lab.db.all('runs')).length,
       lineup: (await window.__lab.db.settings()).lineup,
       watchdogMs: (await window.__lab.db.settings()).watchdogMs,
-      puzzle: (await window.__lab.db.all('puzzles')).find(p => p.title === 'E2E 問題')?.source,
+      puzzle: (await window.__lab.db.all('puzzles')).find(p => p.title === 'E2E 問題')?.title,
       generation: window.__lab.executionWorker.generation,
     }));
     check('A15 import keeps sources and their compile records, runs, settings; nothing compiled, loaded or enabled',
       imported.compiled === 5 && imported.artifacts === 0 && imported.runs === runsBefore && imported.watchdogMs === 4000
-        && imported.lineup.length === 5 && imported.lineup.every(e => !e.enabled) && imported.puzzle?.kind === 'original'
+        && imported.lineup.length === 5 && imported.lineup.every(e => !e.enabled) && imported.puzzle === 'E2E 問題'
         && imported.generation === generation, imported);
     await o.evaluate(() => { location.hash = '#/studio?id=FixedCross'; });
     await o.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor({ timeout: 10000 });
