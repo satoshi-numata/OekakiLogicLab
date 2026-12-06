@@ -45,6 +45,12 @@ nav[aria-label="ページ"] a[aria-current="page"] { background: #61c8ad; color:
 
 main { padding: 18px clamp(14px, 3vw, 40px) 48px; }
 .page-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+/* 実験広場: the switch between its two views (推論 and 記録), next to the page title. */
+.lab-views { display: inline-flex; border: 1px solid #adbfba; border-radius: 6px; overflow: hidden; }
+.lab-views a { padding: 5px 14px; font-weight: 600; font-size: 13.5px; color: #25443f; text-decoration: none; background: #fff; }
+.lab-views a + a { border-left: 1px solid #adbfba; }
+.lab-views a:hover { background: var(--soft); }
+.lab-views a[aria-current="page"] { background: var(--accent); color: #fff; }
 .inline { display: flex; align-items: center; gap: 8px; }
 .inline span { font-size: 13px; color: var(--muted); }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; min-width: 0; }

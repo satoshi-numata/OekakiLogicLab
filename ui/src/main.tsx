@@ -14,17 +14,19 @@ import { samplePuzzles } from './samples';
 import type { Settings } from './types';
 import './app.css';
 
-const routes = [
-  { path: 'solve', label: '推論' },
-  { path: 'puzzles', label: '問題の作成' },
-  { path: 'studio', label: 'プラグインの開発' },
-  { path: 'runs', label: '記録' },
-  { path: 'settings', label: '設定' },
-] as const;
+const paths = ['puzzles', 'studio', 'solve', 'runs', 'settings'] as const;
+type PagePath = typeof paths[number];
+/** The page tabs. 実験広場 holds two views, 推論 (solve) and 記録 (runs), switched at the top of the page. */
+const tabs: { href: PagePath; label: string; paths: PagePath[] }[] = [
+  { href: 'puzzles', label: '問題の作成', paths: ['puzzles'] },
+  { href: 'studio', label: 'プラグインの開発', paths: ['studio'] },
+  { href: 'solve', label: '実験広場', paths: ['solve', 'runs'] },
+  { href: 'settings', label: '設定', paths: ['settings'] },
+];
 
-function parseHash() {
+function parseHash(): { path: PagePath; params: URLSearchParams } {
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  return { path: routes.some(r => r.path === path) ? path : 'solve', params: new URLSearchParams(query) };
+  return { path: paths.find(p => p === path) ?? 'solve', params: new URLSearchParams(query) };
 }
 
 /**
@@ -89,8 +91,8 @@ function App({ services, initialSettings }: { services: Services; initialSetting
           <span className="mark" aria-hidden="true" />
           <strong>Oekaki Logic Lab</strong>
           <nav aria-label="ページ">
-            {routes.map(r => (
-              <a key={r.path} href={`#/${r.path}`} aria-current={route.path === r.path ? 'page' : undefined}>{r.label}</a>
+            {tabs.map(t => (
+              <a key={t.href} href={`#/${t.href}`} aria-current={t.paths.includes(route.path) ? 'page' : undefined}>{t.label}</a>
             ))}
           </nav>
           <div className="workers">

@@ -66,8 +66,22 @@ async page => {
     check('A01 no plugins: STALLED with 0 steps and 0 known cells', (await meta()).startsWith('0 手 · 確定 0 / 25'), await meta());
 
     const pages = await tab.locator('nav[aria-label=ページ] a').allTextContents();
-    check('the page tabs are 推論, 問題の作成, プラグインの開発, 記録 and 設定 (no 実験)',
-      JSON.stringify(pages) === JSON.stringify(['推論', '問題の作成', 'プラグインの開発', '記録', '設定']), pages);
+    check('the page tabs are 問題の作成, プラグインの開発, 実験広場 and 設定 (推論 and 記録 are one tab)',
+      JSON.stringify(pages) === JSON.stringify(['問題の作成', 'プラグインの開発', '実験広場', '設定']), pages);
+    // 実験広場 switches between its two views; the page tab stays current on both.
+    const labState = () => tab.evaluate(() => ({
+      tab: document.querySelector('nav[aria-label=ページ] a[aria-current=page]')?.textContent,
+      view: document.querySelector('nav[aria-label=実験広場の表示] a[aria-current=page]')?.textContent, hash: location.hash,
+    }));
+    const onSolve = await labState();
+    await tab.getByRole('navigation', { name: '実験広場の表示' }).getByRole('link', { name: '記録' }).click();
+    await tab.getByRole('navigation', { name: '実行記録の一覧' }).waitFor();
+    const onRuns = await labState();
+    await tab.getByRole('navigation', { name: '実験広場の表示' }).getByRole('link', { name: '推論' }).click();
+    await tab.getByRole('toolbar', { name: '推論の操作' }).waitFor();
+    check('実験広場 shows 推論 and 記録 as two views of one tab',
+      onSolve.tab === '実験広場' && onSolve.view === '推論' && onRuns.tab === '実験広場' && onRuns.view === '記録' && onRuns.hash === '#/runs'
+        && (await tab.getByRole('button', { name: '実行', exact: true }).count()) === 1, { onSolve, onRuns });
 
     // ---- Studio: plugins, completion, diagnostics, formatting, compiling --------------------------
     const editor = () => tab.getByRole('textbox', { name: 'C# プラグインエディタ' });

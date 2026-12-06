@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData } from '../app';
 import { BoardView } from '../components/BoardView';
+import { LabViews } from '../components/LabViews';
 import { HistoryList, LogList, StatisticsTable, StepDetail, TerminationView, stepHighlights } from '../components/TraceView';
 import { boardAt, countKnown, download, fileSafe, formatTime, statusLabels } from '../model';
 import { ValidationPanel } from '../components/ValidationPanel';
@@ -53,7 +54,8 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
   return (
     <section className="page runs">
       <div className="page-head">
-        <h1>実行記録</h1>
+        <h1>実験広場</h1>
+        <LabViews current="runs" />
         <input type="search" value={filter} onChange={e => setFilter(e.target.value)} placeholder="問題名・状態・プラグインで絞り込み" aria-label="記録を絞り込む" />
       </div>
       <div className="split">

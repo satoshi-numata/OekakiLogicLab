@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData, useRun, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
+import { LabViews } from '../components/LabViews';
 import { HistoryList, LogList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
 import { cellKey, countKnown, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
 import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
@@ -70,7 +71,12 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   const puzzle = state.puzzle;
   if (!puzzles) return <p className="loading">読み込み中…</p>;
   if (!puzzle || !rows) {
-    return <section className="page"><h1>推論</h1><Empty>問題がありません。<a href="#/puzzles">問題を作成</a>してください。</Empty></section>;
+    return (
+      <section className="page solve">
+        <div className="page-head"><h1>実験広場</h1><LabViews current="solve" /></div>
+        <Empty>問題がありません。<a href="#/puzzles">問題を作成</a>してください。</Empty>
+      </section>
+    );
   }
 
   const busy = state.busy;
@@ -100,7 +106,8 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   return (
     <section className="page solve">
       <div className="page-head">
-        <h1>推論</h1>
+        <h1>実験広場</h1>
+        <LabViews current="solve" />
         <label className="inline">
           <span>問題</span>
           <select value={puzzle.id} onChange={e => choosePuzzle(e.target.value)} disabled={busy} aria-label="問題を選択">
