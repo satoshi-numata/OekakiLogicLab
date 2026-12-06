@@ -40,7 +40,9 @@ try
             }
             break;
         case "puzzle" when args.Length <= 4:
-            WriteReport(Oracle.Check(Board.Create(Interchange.ParsePuzzle(json).Puzzle), [], Limits(2)));
+            WriteReport(Interchange.PuzzleKindOf(json) == "line"
+                ? Oracle.CheckLine(Interchange.ParseLinePuzzle(json), Limits(2))
+                : Oracle.Check(Board.Create(Interchange.ParsePuzzle(json).Puzzle), [], Limits(2)));
             break;
         case "run" when args.Length == 2:
             Run(new ReasoningSession(Interchange.ParsePuzzle(json).Puzzle, []));

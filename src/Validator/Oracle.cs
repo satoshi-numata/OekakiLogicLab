@@ -7,7 +7,15 @@ namespace OekakiLogic.Validator;
 public sealed record CellVerdict(int X, int Y, string State, string Status, int? Witness);
 public sealed record ValidationReport(string OracleVersion, int Revision, string Multiplicity,
     int SolutionsFound, string Status, string? Reason, SearchLimits Limits, int Nodes,
-    IReadOnlyList<CellVerdict> Cells, IReadOnlyList<string[]> Witnesses);
+    IReadOnlyList<CellVerdict> Cells, IReadOnlyList<string[]> Witnesses)
+{
+    /// <summary>
+    /// For a check of a board alone (a puzzle or a run's start, no claims): the solutions found, at most two, as rows of
+    /// # and x. One for a unique solution, two examples for several, none when there is none or none was found in time.
+    /// Empty for a step's check, whose witnesses are the counterexamples.
+    /// </summary>
+    public IReadOnlyList<string[]> Solutions { get; init; } = [];
+}
 
 public static class Oracle
 {
@@ -27,6 +35,30 @@ public static class Oracle
         return Check(trace.BoardAt(revision - 1), [.. step.Changes, .. step.AlreadyKnown], limits, revision);
     }
 
+    /// <summary>
+    /// Checks a line puzzle: the number of ways its line can be filled from its clues and initial cells alone (it has no
+    /// columns), with the solutions found. A line with structural issues is NOT_CHECKED.
+    /// </summary>
+    public static ValidationReport CheckLine(LinePuzzle line, SearchLimits limits)
+    {
+        ArgumentNullException.ThrowIfNull(line);
+        if (!line.IsValid) return new(Version, 0, "NOT_CHECKED", 0, "NOT_CHECKED", "INVALID_PUZZLE", limits, 0, [], []);
+        var start = new char[line.Length];
+        System.Array.Fill(start, '.');
+        foreach (var (position, state) in line.InitialCells) start[position] = state == CellState.Black ? '#' : 'x';
+        var search = new ExactSearch(line.Length, 1, [line.Clues], null, new string(start));
+        var budget = new SearchBudget(limits);
+        var solutions = search.Find(2, budget);
+        return new(Version, 0, Multiplicity(solutions, budget), solutions.Count, Multiplicity(solutions, budget) switch
+        {
+            "NONE" => "UNSAT_PRESTATE", "UNKNOWN" when solutions.Count == 0 => "UNKNOWN", _ => "SAT",
+        }, budget.Reason, limits, budget.Nodes, [], [])
+        { Solutions = solutions.Select(s => new[] { s }).ToArray() };
+    }
+
+    private static string Multiplicity(List<string> solutions, SearchBudget budget) =>
+        solutions.Count == 2 ? "MULTIPLE" : budget.Reason != null ? "UNKNOWN" : solutions.Count == 1 ? "UNIQUE" : "NONE";
+
     public static ValidationReport Check(Board board, IReadOnlyList<CellAssignment> claims, SearchLimits limits, int revision = 0)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(limits.TimeMs);
@@ -34,8 +66,9 @@ public static class Oracle
         var budget = new SearchBudget(limits);
         var search = new ExactSearch(board);
         var solutions = search.Find(2, budget);
-        var multiplicity = solutions.Count == 2 ? "MULTIPLE" : budget.Reason != null ? "UNKNOWN"
-            : solutions.Count == 1 ? "UNIQUE" : "NONE";
+        var multiplicity = Multiplicity(solutions, budget);
+        // The solutions themselves, before witness searches add more: shown for a board checked alone.
+        var shown = claims.Count == 0 ? solutions.Select(s => Rows(s, board.Width)).ToArray() : [];
         var baseStatus = multiplicity switch {
             "NONE" => "UNSAT_PRESTATE", "UNKNOWN" when solutions.Count == 0 => "UNKNOWN", _ => "SAT"
         };
@@ -71,7 +104,7 @@ public static class Oracle
                     if (!witnessIds.TryGetValue(example, out var id))
                     {
                         id = witnesses.Count;
-                        witnesses.Add(Enumerable.Range(0, board.Height).Select(y => example.Substring(y * board.Width, board.Width)).ToArray());
+                        witnesses.Add(Rows(example, board.Width));
                         witnessIds.Add(example, id);
                     }
                     witness = id;
@@ -83,6 +116,9 @@ public static class Oracle
         string overall = baseStatus;
         if (cells.Count > 0 && baseStatus == "SAT")
             overall = cells.Any(c => c.Status == "REFUTED") ? "REFUTED" : cells.Any(c => c.Status == "UNKNOWN") ? "UNKNOWN" : "PROVEN";
-        return new(Version, revision, multiplicity, Math.Min(2, solutions.Count), overall, reason, limits, budget.Nodes, cells, witnesses);
+        return new(Version, revision, multiplicity, Math.Min(2, solutions.Count), overall, reason, limits, budget.Nodes, cells, witnesses) { Solutions = shown };
     }
+
+    private static string[] Rows(string cells, int width) =>
+        Enumerable.Range(0, cells.Length / width).Select(y => cells.Substring(y * width, width)).ToArray();
 }

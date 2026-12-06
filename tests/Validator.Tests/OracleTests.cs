@@ -72,6 +72,42 @@ public class OracleTests
     }
 
     [Fact]
+    public void A_board_checked_alone_reports_its_solutions_but_a_step_does_not()
+    {
+        var cross = Board.Create(new Puzzle(3, 3, [[1], [3], [1]], [[1], [3], [1]]));
+        var unique = Oracle.Check(cross, [], Ample);
+        Assert.Equal("UNIQUE", unique.Multiplicity);
+        Assert.Equal([new[] { "x#x", "###", "x#x" }], unique.Solutions);
+        var both = Oracle.Check(Two(), [], Ample);
+        Assert.Equal("MULTIPLE", both.Multiplicity);
+        Assert.Equal(2, both.Solutions.Count);
+        Assert.All(both.Solutions, s => Assert.Contains(s, new[] { new[] { "#x", "x#" }, new[] { "x#", "#x" } }));
+        Assert.Empty(Oracle.Check(Two(), [Black(0, 0)], Ample).Solutions);
+        var none = Board.Create(new Puzzle(2, 2, [[1], [1]], [[1], [1]], [Black(0, 0), Black(1, 0)]));
+        Assert.Empty(Oracle.Check(none, [], Ample).Solutions);
+    }
+
+    [Fact]
+    public void A_line_puzzle_is_checked_against_its_own_clues_only()
+    {
+        var unique = Oracle.CheckLine(new LinePuzzle(5, [3, 1]), Ample);
+        Assert.Equal("UNIQUE", unique.Multiplicity);
+        Assert.Equal([new[] { "###x#" }], unique.Solutions);
+        var several = Oracle.CheckLine(new LinePuzzle(5, [3]), Ample);
+        Assert.Equal("MULTIPLE", several.Multiplicity);
+        Assert.Equal(2, several.Solutions.Count);
+        var pinned = Oracle.CheckLine(new LinePuzzle(5, [3], [new LineCell(0, CellState.Black)]), Ample);
+        Assert.Equal([new[] { "###xx" }], pinned.Solutions);
+        var none = Oracle.CheckLine(new LinePuzzle(5, [3], [new LineCell(2, CellState.White)]), Ample);
+        Assert.Equal("NONE", none.Multiplicity);
+        Assert.Equal("UNSAT_PRESTATE", none.Status);
+        Assert.Empty(none.Solutions);
+        Assert.Equal("NOT_CHECKED", Oracle.CheckLine(new LinePuzzle(5, [9]), Ample).Multiplicity);
+        var interrupted = Oracle.CheckLine(new LinePuzzle(5, [1]), new SearchLimits(10000, 0));
+        Assert.Equal(("UNKNOWN", "NODE_LIMIT"), (interrupted.Multiplicity, interrupted.Reason));
+    }
+
+    [Fact]
     public void Contradiction_unknown_and_unchecked_are_distinct()
     {
         var board = Two();

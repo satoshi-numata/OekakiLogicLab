@@ -54,9 +54,11 @@ internal sealed class SearchBudget(SearchLimits limits)
 
 // Iterative depth-first traversal. At each cell both line states are recovered
 // from its left and upper neighbours. No candidate lists or recursive call stack.
+// A line puzzle has no columns: its single row is the only constraint.
 internal sealed class ExactSearch
 {
-    private readonly LineMachine[] rows, columns;
+    private readonly LineMachine[] rows;
+    private readonly LineMachine[]? columns;
     private readonly int width, height;
     private readonly string start;
     private readonly char[] path;
@@ -64,12 +66,16 @@ internal sealed class ExactSearch
     private readonly int[] rowState, colState;
 
     public ExactSearch(Board board)
+        : this(board.Width, board.Height, board.Puzzle.RowClues, board.Puzzle.ColumnClues, string.Concat(board.ToRows())) { }
+
+    /// <summary>Rows (and columns, unless null) with their clues; <paramref name="start"/> is row-major # x . .</summary>
+    public ExactSearch(int width, int height, IEnumerable<IReadOnlyList<int>> rowClues, IEnumerable<IReadOnlyList<int>>? columnClues, string start)
     {
-        width = board.Width;
-        height = board.Height;
-        rows = board.Puzzle.RowClues.Select(c => new LineMachine(c)).ToArray();
-        columns = board.Puzzle.ColumnClues.Select(c => new LineMachine(c)).ToArray();
-        start = string.Concat(board.ToRows());
+        this.width = width;
+        this.height = height;
+        rows = rowClues.Select(c => new LineMachine(c)).ToArray();
+        columns = columnClues?.Select(c => new LineMachine(c)).ToArray();
+        this.start = start;
         path = new char[start.Length];
         nextChoice = new byte[start.Length];
         rowState = new int[start.Length];
@@ -91,8 +97,11 @@ internal sealed class ExactSearch
             int x = pos % width, y = pos / width;
             rowState[pos] = rows[y].Advance(x == 0 ? 0 : rowState[pos - 1], filled, width - x - 1);
             if (rowState[pos] < 0) continue;
-            colState[pos] = columns[x].Advance(y == 0 ? 0 : colState[pos - width], filled, height - y - 1);
-            if (colState[pos] < 0) continue;
+            if (columns is not null)
+            {
+                colState[pos] = columns[x].Advance(y == 0 ? 0 : colState[pos - width], filled, height - y - 1);
+                if (colState[pos] < 0) continue;
+            }
             path[pos] = mark;
             if (pos + 1 == path.Length)
             {

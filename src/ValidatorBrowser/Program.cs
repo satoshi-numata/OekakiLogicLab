@@ -14,8 +14,11 @@ public static partial class Program
     [JSExport]
     public static string CheckPuzzle(string json, int timeMs, int maxNodes)
     {
-        var board = Board.Create(Interchange.ParsePuzzle(json).Puzzle);
-        return JsonSerializer.Serialize(Oracle.Check(board, [], new(timeMs, maxNodes)), Oracle.Json);
+        var limits = new SearchLimits(timeMs, maxNodes);
+        var report = Interchange.PuzzleKindOf(json) == "line"
+            ? Oracle.CheckLine(Interchange.ParseLinePuzzle(json), limits)
+            : Oracle.Check(Board.Create(Interchange.ParsePuzzle(json).Puzzle), [], limits);
+        return JsonSerializer.Serialize(report, Oracle.Json);
     }
 
     [JSExport]
