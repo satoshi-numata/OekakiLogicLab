@@ -201,7 +201,7 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
             <p className="puzzle-kind">
               <span className={`kind-badge ${draft.kind}`}>{puzzleKindLabels[draft.kind]}</span>
               <span className="muted">{isLine
-                ? '1 本のラインとそのヒントだけの問題です。スタジオで、ライン単位の Deduction の「コンパイル」の横から選んで実行します。'
+                ? '1 本のラインとそのヒントだけの問題です。スタジオで、ライン単位の Deduction の「ビルド」の横から選んで実行します。'
                 : '行と列のヒントを持つ盤面の問題です。'}</span>
             </p>
             <div className="form-grid">
