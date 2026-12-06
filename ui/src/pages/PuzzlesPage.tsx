@@ -4,7 +4,7 @@ import { Empty, Field, useApp, useData, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
 import {
   applyAssignments, cellKey, clueText, cluesFromPicture, emptyRows, formatTime, newId, now, parseClueText,
-  puzzleJson, readFile, readPuzzleJson, setCell,
+  puzzleJson, setCell,
 } from '../model';
 import { puzzleKindLabels, puzzleKindOf, type Assignment, type PuzzleIssue, type PuzzleKind, type PuzzleRecord } from '../types';
 
@@ -135,29 +135,6 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
     dataChanged();
   };
 
-  const importJson = async () => {
-    if (!confirmLeave()) return;
-    const text = await readFile('.json,application/json');
-    if (text === null) return;
-    try {
-      const parsed = readPuzzleJson(text);
-      const time = now();
-      let value: PuzzleRecord = { ...parsed, createdAt: time, updatedAt: time };
-      if (await db.get('puzzles', value.id)) {
-        if (!confirm(`ID「${value.id}」の問題が既にあります。上書きしますか？（キャンセルで別 ID として追加）`)) value = { ...value, id: newId('puzzle') };
-      }
-      const check = await compiler.validatePuzzle(puzzleJson(value)).catch(() => null);
-      if (check && !check.ok) throw new Error(check.message);
-      await db.put('puzzles', value);
-      reload();
-      dataChanged();
-      open(toDraft(value));
-      notify(`「${value.title}」を読み込みました。` + (check?.ok && check.issues.length ? `構造上の問題が ${check.issues.length} 件あります。` : ''));
-    } catch (error) {
-      notify('問題 JSON を読み込めません: ' + (error instanceof Error ? error.message : String(error)), 'error');
-    }
-  };
-
   // The initial cells, drawn on an empty board.
   const board = useMemo(() => draft
     ? applyAssignments(emptyRows(draft.width, draft.height), draft.initialCells.filter(c => c.x < draft.width && c.y < draft.height))
@@ -172,7 +149,6 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
         <h1>問題</h1>
         <button onClick={() => confirmLeave() && open(blank('board'))}>ボードの問題を作成</button>
         <button onClick={() => confirmLeave() && open(blank('line'))} title="1 本のラインとそのヒントだけの問題。スタジオでライン単位の Deduction を試すのに使います">ラインの問題を作成</button>
-        <button onClick={importJson}>JSON を読み込む</button>
       </div>
       <div className="split">
         <nav className="list" aria-label="問題の一覧">

@@ -56,7 +56,7 @@ async page => {
     });
     check('below the clues come 絵を描いてヒントを作る and then the initial cells; no tabs, source or license fields',
       layout.tabs === 0 && layout.picture && layout.initial && !layout.source, layout);
-    check('there is no JSON export button for a puzzle', await button('JSON を書き出す').count() === 0, null);
+    check('there are no JSON export or import buttons for a puzzle', await button('JSON を書き出す').count() === 0 && await button('JSON を読み込む').count() === 0, null);
     await tab.locator('section.initial-cells .cell[data-x="2"][data-y="0"]').click();
     const lineBoard = {
       cells: await tab.locator('.board .cell').count(), columnClues: await tab.locator('.board .clue.column').count(),

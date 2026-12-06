@@ -1,6 +1,6 @@
 // Pure helpers for the page. None of these deduce cells: they parse input, apply recorded steps and format text.
 import { applyAssignments, emptyRows, operationsOf, symbolOf } from './trace';
-import type { Assignment, Cell, CellState, ClueRef, LineRef, Operation, PuzzleBody, PuzzleRecord, RunStatus, StepEvent } from './types';
+import type { Cell, CellState, ClueRef, LineRef, Operation, PuzzleBody, PuzzleRecord, RunStatus, StepEvent } from './types';
 
 // Replaying recorded steps lives in trace.ts (shared with Node tests).
 export { applyAssignments, boardAt, countKnown, emptyRows, explanationOf, linesOf, operationsOf, snapshotAt, symbolOf, tagKey } from './trace';
@@ -147,39 +147,6 @@ export function puzzleJson(p: PuzzleRecord | PuzzleBody): string {
     ...puzzleBody(p),
     ...(record.tags ? { tags: record.tags } : {}),
   }, null, 2);
-}
-
-/** Reads a puzzle JSON file. Shape only; structural validation is done by Contracts in the compiler Worker. */
-export function readPuzzleJson(text: string): Omit<PuzzleRecord, 'createdAt' | 'updatedAt'> {
-  const data = JSON.parse(text);
-  if (data?.schemaVersion !== 1) throw new Error('schemaVersion 1 の問題 JSON ではありません。');
-  const ints = (v: unknown, name: string) => {
-    if (!Number.isInteger(v)) throw new Error(`${name} は整数です。`);
-    return v as number;
-  };
-  const clues = (v: unknown, name: string) => {
-    if (!Array.isArray(v) || v.some(line => !Array.isArray(line))) throw new Error(`${name} は整数の配列の配列です。`);
-    return (v as unknown[][]).map(line => {
-      const values = line.map(n => ints(n, name));
-      return values.length === 1 && values[0] === 0 ? [] : values;
-    });
-  };
-  const initial = Array.isArray(data.initialCells) ? data.initialCells : [];
-  if (data.kind !== undefined && data.kind !== 'board' && data.kind !== 'line') throw new Error('kind は board か line です。');
-  return {
-    ...(data.kind === 'line' ? { kind: 'line' as const } : {}),
-    id: typeof data.puzzleId === 'string' && data.puzzleId ? data.puzzleId : newId('puzzle'),
-    title: typeof data.title === 'string' ? data.title : '無題の問題',
-    width: ints(data.width, 'width'),
-    height: ints(data.height, 'height'),
-    rowClues: clues(data.rowClues, 'rowClues'),
-    columnClues: data.kind === 'line' && data.columnClues === undefined ? [] : clues(data.columnClues, 'columnClues'),
-    initialCells: initial.map((c: Assignment) => {
-      if (c.state !== 'black' && c.state !== 'white') throw new Error('initialCells の state は black か white です。');
-      return { x: ints(c.x, 'x'), y: ints(c.y, 'y'), state: c.state };
-    }),
-    tags: Array.isArray(data.tags) ? data.tags.filter((t: unknown) => typeof t === 'string') : [],
-  };
 }
 
 export function download(name: string, text: string, type = 'application/json') {
