@@ -42,7 +42,7 @@ npm start
 
 基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各プラグインは1種類の役割を持ちます。
 
-Deduction は推論を返さず、受け取った盤面（`IBoard`）・行・列（`ILine`）に直接書き込みます（API v7）。`line.SetAnswer(i, CellState.Black)`・`board.SetAnswer(x, y, CellState.White)` でマスを黒・白にし（添字 `line[i]`・`board[x, y]` と `GetAnswer` は読むだけです）、`SetTag(x, y, layer, "tag")` で推論タグ（短い文字列）をマスに付け、`Explain("…")` で説明を残します。推論タグはマスごとに `Board.LayerCount`（8）枚のレイヤーを持ち、呼出しが終わっても盤面に残ります（`ClearTags` で消せます）。次の呼出しやほかのプラグインは `GetTag` で読めるので、推論の途中結果を盤面に蓄えて受け渡せます。
+Deduction は推論を返さず、受け取った盤面（`IBoard`）・行・列（`ILine`）に直接書き込みます（API v8）。`line.SetAnswer(i, CellState.Black)`・`board.SetAnswer(x, y, CellState.White)` でマスを黒・白にし（添字 `line[i]`・`board[x, y]` と `GetAnswer` は読むだけです）、`SetTag(x, y, layer, "tag")` で推論タグ（短い文字列）をマスに付けます。どちらも最後の引数 `reason` に理由を書けます（例: `line.SetAnswer(i, CellState.Black, 0, "両端からの重なり")`、ヒントの番号がなければ `line.SetAnswer(i, CellState.White, reason: "…")`）。理由は書込みごとに記録され、履歴の操作の一覧・マスのツールチップ・一手の説明に出ます。推論タグはマスごとに `Board.LayerCount`（8）枚のレイヤーを持ち、呼出しが終わっても盤面に残ります（`ClearTags` で消せます）。次の呼出しやほかのプラグインは `GetTag` で読めるので、推論の途中結果を盤面に蓄えて受け渡せます。
 
 `SetAnswer` には、その結論の元にしたヒントの番号（`Clues` の 0 始まりの添字）を渡せます。ライン単位では `line.SetAnswer(i, CellState.Black, 0)`、ボード単位では行か列かを添えて `board.SetAnswer(x, y, CellState.Black, Axis.Row, 0)` と書きます。省略（-1）なら対応するヒントはありません。番号は履歴の操作に記録され、推論のページでは操作の説明と、盤面のヒント欄の印で示されます。範囲外の番号は `INVALID_DEDUCTION`（`write.clue`）です。
 
@@ -58,7 +58,7 @@ Deduction は 2 つの単位に分かれます。ライン単位の `InferLine` 
 
 `BasicStrategy` は設定順に Deduction を試します。一手を受理すると、どの戦略でも新しい盤面に対して有効な全件が再び候補になります。同じ盤面で進捗がなかった ID は候補から外れます。候補を使い切るか、戦略が `null` を返すと `STALLED` です。
 
-既存設定では両方の標準実装が選ばれます。使えるプラグイン API は最新の版（`Plugin.ApiVersion` = 7）だけです。以前の版（旧 `IAlgorithm`、`DeductionPlugin` の直接継承、`CancellationToken` を受け取るメソッド、`Deduction` を返す `Infer`、添字に代入してマスを確定するもの、`CellState.Filled`・`Empty` を使うもの）でコンパイルしたプラグインは実行 Worker に読み込めない（`artifact.api`）ので、書き直してスタジオでコンパイルし直してください。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
+既存設定では両方の標準実装が選ばれます。使えるプラグイン API は最新の版（`Plugin.ApiVersion` = 8）だけです。以前の版（旧 `IAlgorithm`、`DeductionPlugin` の直接継承、`CancellationToken` を受け取るメソッド、`Deduction` を返す `Infer`、添字に代入してマスを確定するもの、`CellState.Filled`・`Empty` を使うもの、`Explain` を呼ぶもの）でコンパイルしたプラグインは実行 Worker に読み込めない（`artifact.api`）ので、書き直してスタジオでコンパイルし直してください。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
 
 マスの状態は `CellState.Black`（黒）・`White`（白）・`Unknown`（未確定）で、記録の JSON でも `"black"`・`"white"`・`"unknown"` と書きます。名前を変えたとき（IndexedDB v7、バックアップ schemaVersion 4）に、保存済みの実行記録と実験は削除しました。問題の初期マスは新しい名前に直して残します。それより前のバックアップを読み込むと、問題とプラグインだけを取り込みます。
 
