@@ -6,6 +6,8 @@
 
 [第6段階報告書（スタジオの UI・UX）](docs/phase-6-report.html) · [第5段階報告書（全体監査）](docs/phase-5-report.html) · [第4段階報告書](docs/phase-4-report.html) · [第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
 
+バージョンは `package.json` の `version` です（現在 1.0.0）。画面上部のアプリ名の右にバージョン番号と「改訂履歴」へのリンク（[ui/history/index.html](ui/history/index.html)、別のタブで開きます）が出ます。
+
 ## 起動
 
 配布物がすでにある場合は、プロジェクト直下で次のコマンドを実行し、[Oekaki Logic Lab](http://127.0.0.1:38471/) を開きます。静的配信には Python 3 だけで足ります。
@@ -115,10 +117,17 @@ node --test tests/trace.test.mjs tests/audit-regression.test.mjs tests/outline.t
 | src/ValidatorBrowser | 検証専用の .NET WASM Worker。検証要求を受け取ってレポートを返す |
 | src/Cli | 問題検証、履歴検証、推論のネイティブ実行 |
 | ui/src | React ＋ TypeScript の画面、IndexedDB、Worker クライアント、Monaco の設定 |
-| ui/build.mjs | esbuild による配布用ビルド |
+| ui/build.mjs | esbuild による配布用ビルド。`package.json` のバージョンを画面に埋め込み、改訂履歴を `dist/wwwroot/history/` に置く |
+| ui/history | 改訂履歴のページ（`index.html`・`history.css`・`history.js`。C/C++ Playground の改訂履歴と同じ作り） |
 | tests/Engine.Tests | ネイティブの単体・受入テスト（フィクスチャのみ使用） |
 | tests/*.js | Chrome 上の操作試験と計測 |
 | plugins/human, plugins/ai | 人間・AI の推論プラグインの置き場所（現在は空） |
+
+## バージョンを上げる
+
+1. `package.json` と `package-lock.json` の `version` を上げます（修正は 3 桁目、機能の追加は 2 桁目）。
+2. `ui/history/index.html` の先頭（「1.0.0 より前の開発」より上）に、そのバージョンの `<section class="release">` を追加し、前のバージョンから「最新」の印と `open` を外します。
+3. `npm run build` でビルドし直すと、画面上部の番号が変わります。
 
 ## ブラウザ試験
 

@@ -54,6 +54,10 @@ npm start                               # http://127.0.0.1:38471/
 
 ブラウザ試験は README の手順（`playwright-cli`、専用セッション名）で行い、作ったセッションだけを閉じる。`tests/browser.js` のテスト用プラグインは固定の答え・故障を返すだけのものに限る。IndexedDB のスキーマを変えるときは `DB_VERSION` を上げ、既存データを消さない移行を書く。依存の追加・版変更はロックファイル（`packages.lock.json`、`package-lock.json`）を更新し、`Directory.Packages.props` で版を管理する。
 
+## バージョン
+
+バージョンは `package.json` の `version`（1.0.0 から）。上げるときは `package-lock.json` も合わせ、改訂履歴（`ui/history/index.html`）の先頭にそのバージョンの変更を利用者向けの言葉で書く（手順は README の「バージョンを上げる」）。
+
 ## 段階の終わりに
 
 実装した機能、テスト結果、未解決点、仕様からの変更、次の作業を `docs/phase-N-report.html` にまとめる。

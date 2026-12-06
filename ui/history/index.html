@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="ja">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>改訂履歴 - Oekaki Logic Lab</title>
+        <link rel="icon" href="data:," />
+        <link rel="stylesheet" href="history.css" />
+        <script src="history.js" defer></script>
+    </head>
+    <body class="history">
+        <header class="topbar">
+            <h1>Oekaki Logic Lab <span>改訂履歴</span></h1>
+        </header>
+        <div class="layout">
+            <nav class="toc" aria-label="改訂履歴の目次" hidden>
+                <p class="toc-heading">更新日から探す</p>
+                <ul></ul>
+            </nav>
+            <main id="history-main">
+                <section id="about" class="about" data-toc-group="はじめに" data-status-label="アプリの紹介">
+                    <details open>
+                        <summary>
+                            <h2><span class="release-title">Oekaki Logic Lab について</span></h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>このアプリの目的</h3>
+                                <p>Oekaki Logic Lab は、人間が紙とペンで行うお絵描きロジック（Nonogram）の推論を C# のプラグインとして書き、その組合せで何が解け、どこで手詰まりになるかを観察する実験環境です。速く解く自動ソルバーを作ることが目的ではありません。手詰まりも、推論の力を知るための大切な観察結果です。</p>
+                                <ul>
+                                    <li><strong>推論を自分で書く</strong>：アプリが自動でマスを確定することはありません。プラグインが 1 つもなければ、盤面は変わりません。</li>
+                                    <li><strong>1 手ずつ確かめる</strong>：推論の結果は手ごとに記録され、書き込んだマス・理由・元にしたヒントを、あとから 1 手ずつ見返せます。</li>
+                                    <li><strong>独立した検証</strong>：推論とは別の検証器が、問題の解の数や、各手の書込みが本当に強制されるかを調べます。</li>
+                                    <li><strong>インストール不要</strong>：C# のコンパイラー（Roslyn）と実行環境を WebAssembly でブラウザーの中で動かします。データはブラウザーの中（IndexedDB）に保存されます。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>3 つの画面</h3>
+                                <ul>
+                                    <li><strong>問題の作成</strong>：ボードの問題（行・列のヒント）と、1 本のラインだけの問題を作ります。下絵からヒントを作ったり、初期マスを置いたり、解が一意かを検証したりできます。</li>
+                                    <li><strong>プラグインの開発</strong>：C# でプラグインを書き、ビルドします。入力補完、API リファレンス、ジャンプメニューを使えます。ライン単位の推論は、ラインの問題でその場で試せます。</li>
+                                    <li><strong>実験広場</strong>：問題を選んで推論を実行し、終わった実行の記録を再生します。各手の検証や、推論タグの表示もここで行います。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>動作環境</h3>
+                                <ul>
+                                    <li><strong>推奨</strong>：Mac・Windows の Google Chrome</li>
+                                    <li>そのほかのブラウザーでは、一部の機能が動かない場合があります。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <div class="history-intro">
+                    <p>新しい順に掲載しています。各バージョンの見出しを開くと、詳しい変更内容を読めます。</p>
+                </div>
+                <div class="history-tools" hidden>
+                    <label class="history-search-label" for="history-search">履歴を検索</label>
+                    <input id="history-search" class="search" type="search" placeholder="機能名・バージョン・キーワード" aria-controls="history-main" />
+                    <div class="history-actions">
+                        <button type="button" data-expand="true">すべて開く</button>
+                        <button type="button" data-expand="false">すべて閉じる</button>
+                    </div>
+                    <p class="history-status" role="status" aria-live="polite"></p>
+                </div>
+                <p class="no-result" hidden>該当する履歴がありません。別のキーワードで検索してください。</p>
+                <section id="v1-0-0" class="release">
+                    <details open>
+                        <summary>
+                            <h2>
+                                <span class="release-meta"><span class="release-version">1.0.0</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-title">最初のバージョン</span>
+                            </h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>全体</h3>
+                                <ul>
+                                    <li>画面上部のアプリ名の右に、バージョン番号と、この改訂履歴へのリンクを表示するようにしました。リンクは別のタブで開きます。</li>
+                                    <li>人間が書いた推論を検証し、組み合わせ、可視化するという当初の目的を、最低限満たしたものとして、このバージョンを 1.0.0 としました。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>問題の作成</h3>
+                                <ul>
+                                    <li>ボードの問題（行・列のヒント）と、1 本のラインだけの問題を作れます。一覧と編集画面には「ボード」「ライン」のバッジが付きます。</li>
+                                    <li>ヒントのすぐ下の「絵を描いてヒントを作る」で、下絵からヒントを作れます。</li>
+                                    <li>その下の盤面で、最初から確定しているマス（初期マス）を置けます。クリックで 未確定 → 黒 → 白、右クリックで白と未確定を切り替えます。</li>
+                                    <li>「問題を検証」で、解なし・一意解・複数解・未判定を調べ、見つけた解を表示します。探索は最大 10 秒で、「中止」で止められます。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>プラグインの開発</h3>
+                                <ul>
+                                    <li>Deduction（ボード単位・ライン単位）、Completion（完成判定）、Strategy（選択戦略）の 3 つの役割のプラグインを C# で書けます。プラグイン API はバージョン 10 です。</li>
+                                    <li>プラグインはクラス名とフォルダーで管理し、一覧（ファイルツリー）の上のアイコンから作成します。下書きは自動保存されます。</li>
+                                    <li>入力補完（Ctrl+Space）、カーソル位置の API をリファレンスで開く（F1）、整形（Shift+Alt+F）を使えます。</li>
+                                    <li>エディターの上の並びの左端のジャンプメニューから、クラス・関数・変数と、TODO・FIXME・MARK のコメントへ移れます。</li>
+                                    <li>「ビルド」（⌘B / Ctrl+B）で前回のビルドを削除してからコンパイルし、結果を「ビルド結果」タブに表示します。成功したコードだけが実行に使われます。</li>
+                                    <li>ライン単位の Deduction は、ラインの問題を選んで「実行」（⌘↩ / Ctrl+Enter）で試せます。ソースが前回のビルドから変わっていれば、先にビルドします。結果と <code>Log</code> で書いたログは「実行結果」タブに表示します。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>実験広場</h3>
+                                <ul>
+                                    <li>推論の実行と実行記録を 1 つの画面で扱います。左の一覧の先頭の「推論」で実行中の推論を、その下の実行記録を選ぶとその記録の再生を表示します。</li>
+                                    <li>推論は「1 手進める」「実行」「一時停止」「停止」で進めます。並びの順序と有効・無効、「試す」（盤面を変えないプレビュー）、推論タグの表示、「この盤面から分岐」、開始盤面の手動編集ができます。</li>
+                                    <li>終了した実行は自動保存され、プラグインを動かさずに 1 手ずつ・1 操作ずつ再生できます。各手を独立した検証器で検証し、反例を見ることもできます。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>設定</h3>
+                                <ul>
+                                    <li>バックアップの書き出し・読み込みと、実行の制限・Worker の監視時間を設定できます。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <section id="before-1-0-0" class="release">
+                    <details>
+                        <summary>
+                            <h2>
+                                <span class="release-meta"><span class="release-version">1.0.0 より前の開発</span><span class="release-date">2026年12月4日〜7日</span></span>
+                                <span class="release-title">バージョン番号を付ける前の主な開発内容</span>
+                            </h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>2026年12月6日〜7日</h3>
+                                <ul>
+                                    <li>プラグインの開発の画面（スタジオ）を、ファイルツリー・API リファレンス・ビルド結果・実行結果のタブを持つ開発環境に整えました。</li>
+                                    <li>Deduction をボード単位とライン単位に分け、盤面に直接書き込む形にしました。書込みごとの理由と元にしたヒントの番号、推論タグ、<code>Log</code> によるログを記録するようにしました。</li>
+                                    <li>プラグインの版をなくし、最後に成功したビルドだけを実行に使うようにしました。</li>
+                                    <li>ラインの問題と、スタジオでのライン単位の実行を加えました。</li>
+                                    <li>「推論」と「記録」のタブを「実験広場」にまとめ、問題の作成画面を整理しました。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>2026年12月5日</h3>
+                                <ul>
+                                    <li>盤面の表示、エディター、保存、履歴の再生など、ブラウザーのアプリの基本を作りました。</li>
+                                    <li>推論とは独立した正当性の検証器と、反例の表示を加えました。</li>
+                                    <li>推論の可視化と、プラグインの 3 つの役割（Deduction・Completion・Strategy）を加えました。</li>
+                                    <li>全体を監査し、設計上の問題を直しました。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>2026年12月4日</h3>
+                                <ul>
+                                    <li>C# のコンパイラー（Roslyn）をブラウザーの WebAssembly で動かす試作と、盤面・推論・プラグインの公開 API、推論エンジンを作りました。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+            </main>
+        </div>
+    </body>
+</html>

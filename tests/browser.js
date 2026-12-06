@@ -68,6 +68,29 @@ async page => {
     const pages = await tab.locator('nav[aria-label=ページ] a').allTextContents();
     check('the page tabs are 問題の作成, プラグインの開発, 実験広場 and 設定 (推論 and 記録 are one tab)',
       JSON.stringify(pages) === JSON.stringify(['問題の作成', 'プラグインの開発', '実験広場', '設定']), pages);
+    // The version (package.json's) at the right of the app's name, and the link to the release notes in another tab,
+    // whose newest entry is that version.
+    const version = (await tab.locator('header .app-version').innerText()).trim();
+    const historyLink = tab.getByRole('link', { name: '改訂履歴' });
+    check('the header shows the version and a link to the release notes that opens in another tab',
+      /^\d+\.\d+\.\d+$/.test(version) && await historyLink.getAttribute('target') === 'oekaki-logic-lab-history',
+      { version, target: await historyLink.getAttribute('target') });
+    const [history] = await Promise.all([context.waitForEvent('page'), historyLink.click()]);
+    const historyErrors = [];
+    history.on('pageerror', e => historyErrors.push(String(e)));
+    await history.waitForLoadState();
+    await history.locator('.history-status').filter({ hasText: '件の更新履歴' }).waitFor();
+    const latest = await history.evaluate(() => ({
+      title: document.title,
+      version: document.querySelector('.release:has(.latest-badge) .release-version')?.textContent,
+      firstRelease: document.querySelector('.release .release-version')?.textContent,
+      open: document.querySelector('.release details')?.open,
+      toc: document.querySelectorAll('nav.toc a').length,
+    }));
+    check('the release notes open with the header\'s version marked as the newest, open, and listed in the contents',
+      latest.title === '改訂履歴 - Oekaki Logic Lab' && latest.version === version && latest.firstRelease === version && latest.open && latest.toc >= 3 && historyErrors.length === 0,
+      { latest, historyErrors });
+    await history.close();
     // 実験広場 is one screen: the list starts with 推論 (the live run, shown beside it), then the saved runs.
     const lab = await tab.evaluate(() => ({
       tab: document.querySelector('nav[aria-label=ページ] a[aria-current=page]')?.textContent, hash: location.hash,

@@ -35,6 +35,15 @@ header { background: var(--head); color: #fff; border-bottom: 4px solid #61c8ad;
   width: 24px; height: 24px; flex: none; border: 1px solid #8ce5c9;
   background: conic-gradient(from 90deg, #8ce5c9 25%, transparent 0 50%, #8ce5c9 0 75%, transparent 0) 0 0/16px 16px;
 }
+/* The version at the right of the app's name (package.json's version) and the link to the release notes, as in the
+   C/C++ Playground. The full-width parentheses lose their outer space ("halt") so the gap matches the version's. */
+.app-version { margin-left: -6px; font-size: 11px; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: .02em; color: #b5cdc6; white-space: nowrap; }
+.app-history { margin-left: -10px; font-size: 11px; font-weight: 500; font-feature-settings: "halt"; color: #8fa9a2; white-space: nowrap; }
+.app-history a { position: relative; margin: 0 2px; font-weight: 600; color: #8fd9c4; text-decoration: none; transition: color .15s; }
+.app-history a:hover, .app-history a:focus-visible { color: #c4f1e3; }
+.app-history a::after { content: ""; position: absolute; left: 0; right: 0; bottom: -2px; height: 1px; background: currentColor; transform: scaleX(0); transform-origin: left; transition: transform .2s ease; }
+.app-history a:hover::after, .app-history a:focus-visible::after { transform: scaleX(1); }
+.app-history a:focus-visible { outline: 2px solid #8fd9c4; outline-offset: 2px; border-radius: 3px; }
 nav[aria-label="ページ"] { display: flex; gap: 4px; margin-left: 18px; }
 nav[aria-label="ページ"] a { color: #d2e4df; text-decoration: none; padding: 7px 12px; border-radius: 5px; font-weight: 600; }
 nav[aria-label="ページ"] a:hover { background: #ffffff14; }

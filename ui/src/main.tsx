@@ -87,6 +87,8 @@ function App({ services, initialSettings }: { services: Services; initialSetting
         <div className="bar">
           <span className="mark" aria-hidden="true" />
           <strong>Oekaki Logic Lab</strong>
+          <span className="app-version" title={`バージョン ${__APP_VERSION__}`}>{__APP_VERSION__}</span>
+          <span className="app-history">（<a href="history/index.html" target="oekaki-logic-lab-history" title="改訂履歴を別タブで開く">改訂履歴</a>）</span>
           <nav aria-label="ページ">
             {routes.map(r => (
               <a key={r.path} href={`#/${r.path}`} aria-current={route.path === r.path ? 'page' : undefined}>{r.label}</a>

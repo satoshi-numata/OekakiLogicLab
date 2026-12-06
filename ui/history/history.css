@@ -1,0 +1,475 @@
+/* 改訂履歴のページ。C/C++ Playground の改訂履歴と同じ作りで、色はこのアプリに合わせる (外部リソースは使わない)。 */
+
+:root {
+    --bg: #ffffff;
+    --bg-side: #f3f6f5;
+    --bg-code: #eff5f2;
+    --text: #1c3136;
+    --text-muted: #506762;
+    --border: #cbd7d3;
+    --accent: #146757;
+    --head: #183638;
+    --font-ui: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Segoe UI", "Yu Gothic UI", Meiryo, sans-serif;
+    --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+html {
+    scroll-padding-top: 4.5rem;
+}
+
+body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-ui);
+    font-size: 15px;
+    line-height: 1.7;
+}
+
+a {
+    color: var(--accent);
+}
+
+code {
+    font-family: var(--font-mono);
+    font-size: 0.9em;
+    background: var(--bg-code);
+    border-radius: 4px;
+    padding: 0.1em 0.35em;
+}
+
+/* ── レイアウト ── */
+
+/* 上の帯は、アプリの画面上部と同じ濃い緑 */
+.topbar {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    padding: 0.75rem 1.5rem;
+    background: var(--head);
+    color: #fff;
+    border-bottom: 4px solid #61c8ad;
+}
+
+.topbar h1 {
+    margin: 0;
+    font-size: 1.15rem;
+    white-space: nowrap;
+}
+
+.search {
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg-side);
+    color: var(--text);
+    font: inherit;
+}
+
+.layout {
+    display: grid;
+    grid-template-columns: 230px minmax(0, 1fr);
+}
+
+nav.toc {
+    position: sticky;
+    top: 3.85rem;
+    align-self: start;
+    height: calc(100vh - 3.85rem);
+    overflow-y: auto;
+    padding: 1rem 1rem 2rem 1.5rem;
+    background: var(--bg-side);
+    border-right: 1px solid var(--border);
+    font-size: 0.875rem;
+}
+
+nav.toc ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+nav.toc li {
+    margin: 0.15rem 0;
+}
+
+nav.toc a {
+    color: var(--text-muted);
+    text-decoration: none;
+}
+
+nav.toc a:hover {
+    color: var(--accent);
+}
+
+main {
+    padding: 1rem 2rem 4rem;
+    max-width: 960px;
+}
+
+/* ── 項目 ── */
+
+.entry {
+    margin: 1.25rem 0;
+    padding-bottom: 0.75rem;
+    border-bottom: 1px dashed var(--border);
+}
+
+.entry h3 {
+    margin: 0 0 0.25rem;
+    font-size: 1rem;
+    font-weight: 600;
+}
+
+.entry p {
+    margin: 0.25rem 0;
+}
+
+.entry ul {
+    margin: 0.25rem 0;
+    padding-left: 1.4rem;
+}
+
+.entry li {
+    margin: 0.15rem 0;
+}
+
+.no-result {
+    color: var(--text-muted);
+}
+
+@media (max-width: 720px) {
+    main {
+        padding: 1rem 1rem 3rem;
+    }
+
+    .topbar {
+        padding: 0.6rem 1rem;
+    }
+}
+
+/* ── 改訂履歴 (C/C++ Playground の改訂履歴と同じ) ── */
+
+.history [hidden] {
+    display: none !important;
+}
+
+.history .topbar h1 {
+    white-space: normal;
+}
+
+.history .topbar h1 span {
+    display: inline-block;
+    margin-left: 0.5rem;
+    color: #b5cdc6;
+    font-weight: 500;
+}
+
+.history .layout {
+    grid-template-columns: 270px minmax(0, 1fr);
+}
+
+.history .layout:has(nav[hidden]) {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.history main {
+    width: 100%;
+    max-width: 1000px;
+    padding-top: 1.5rem;
+}
+
+.history-intro p {
+    margin: 0 0 1rem;
+    color: var(--text-muted);
+}
+
+.history-tools {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 0.6rem 1rem;
+    margin-bottom: 1.25rem;
+}
+
+.history-search-label {
+    grid-column: 1 / -1;
+    font-size: 0.875rem;
+    font-weight: 600;
+}
+
+.history .search {
+    margin: 0;
+    width: 100%;
+    min-width: 0;
+}
+
+.history-actions {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.history-actions button {
+    padding: 0.4rem 0.7rem;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    background: var(--bg);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.875rem;
+    cursor: pointer;
+}
+
+.history-actions button:hover {
+    background: var(--bg-side);
+}
+
+.history-status {
+    grid-column: 1 / -1;
+    margin: 0;
+    color: var(--text-muted);
+    font-size: 0.8rem;
+}
+
+.history :is(.release, .about) {
+    margin-bottom: 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    scroll-margin-top: 0.75rem;
+}
+
+.release:target {
+    border-color: var(--accent);
+}
+
+:is(.release, .about) summary {
+    position: relative;
+    padding: 1rem 1.25rem 1rem 2.5rem;
+    border-radius: 8px;
+    cursor: pointer;
+    list-style: none;
+}
+
+:is(.release, .about) summary::-webkit-details-marker {
+    display: none;
+}
+
+:is(.release, .about) summary::before {
+    content: "";
+    position: absolute;
+    top: 1.45rem;
+    left: 1.15rem;
+    width: 0.45rem;
+    height: 0.45rem;
+    border-right: 2px solid var(--text-muted);
+    border-bottom: 2px solid var(--text-muted);
+    transform: rotate(-45deg);
+}
+
+:is(.release, .about) details[open] > summary::before {
+    transform: rotate(45deg);
+}
+
+:is(.release, .about) summary:hover,
+:is(.release, .about) details[open] > summary {
+    background: var(--bg-side);
+}
+
+.history :is(summary, button, input, .toc a):focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+}
+
+:is(.release, .about) h2 {
+    margin: 0;
+    font-size: 1rem;
+}
+
+.release-meta {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.4rem 0.75rem;
+}
+
+.release-version {
+    font-size: 1.1rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.release-meta time,
+.release-date {
+    color: var(--text-muted);
+    font-size: 0.8rem;
+    font-weight: 400;
+}
+
+.latest-badge {
+    padding: 0.05rem 0.5rem;
+    border: 1px solid var(--accent);
+    border-radius: 1rem;
+    color: var(--accent);
+    font-size: 0.75rem;
+}
+
+.release-title {
+    display: block;
+    margin-top: 0.25rem;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+}
+
+.release-body {
+    padding: 0 1.25rem;
+    border-top: 1px solid var(--border);
+    overflow-wrap: anywhere;
+}
+
+.history .entry {
+    margin: 0;
+    padding: 1rem 0;
+}
+
+.history .entry:last-child {
+    border-bottom: 0;
+}
+
+.history .entry h3 {
+    margin-bottom: 0.5rem;
+    font-size: 0.95rem;
+}
+
+.history .entry li {
+    margin: 0.55rem 0;
+}
+
+.history .toc-heading {
+    margin: 0 0 1rem;
+    font-weight: 600;
+}
+
+.history nav.toc .toc-date {
+    margin-top: 1rem;
+}
+
+.toc-date > span {
+    display: block;
+    margin-bottom: 0.3rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+}
+
+.history nav.toc a {
+    display: block;
+    padding: 0.25rem 0;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.toc-version {
+    display: block;
+    color: var(--text);
+    font-weight: 600;
+}
+
+.toc-title {
+    font-size: 0.75rem;
+}
+
+/* アプリの紹介。更新履歴の一覧より先に読むので、少し目立たせる。 */
+.history .about {
+    margin-bottom: 1.5rem;
+    border-color: var(--accent);
+}
+
+.about .release-title {
+    margin-top: 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.history .about .entry p {
+    margin: 0 0 0.5rem;
+}
+
+.history #developers {
+    overflow-wrap: anywhere;
+}
+
+.history #developers table {
+    width: 100%;
+}
+
+.history #developers th {
+    white-space: nowrap;
+}
+
+@media (max-width: 900px) {
+    .history .layout {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .history nav.toc {
+        position: static;
+        display: block;
+        height: auto;
+        max-height: 12rem;
+        border-right: 0;
+        border-bottom: 1px solid var(--border);
+        padding: 0.75rem 1rem;
+    }
+
+    .history nav.toc > ul {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 0.5rem 1rem;
+    }
+
+    .history nav.toc .toc-date {
+        margin-top: 0;
+    }
+}
+
+@media (max-width: 540px) {
+    .history .topbar h1 {
+        font-size: 1rem;
+    }
+
+    .history-tools {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    :is(.release, .about) summary {
+        padding-right: 0.85rem;
+    }
+
+    .release-body {
+        padding: 0 0.85rem;
+    }
+}
+
+@media print {
+    .history .topbar {
+        position: static;
+    }
+
+    .history nav.toc,
+    .history-tools {
+        display: none;
+    }
+
+    .history .layout {
+        display: block;
+    }
+
+    .history main {
+        max-width: none;
+        padding: 0;
+    }
+}
