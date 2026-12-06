@@ -12,11 +12,17 @@ const reasonLabel: Record<string, string> = {
 
 type Target = { run: RunRecord; revision: number; reload: () => void } | { puzzle: PuzzleRecord; json: string };
 
+/** The search time for checking a puzzle on the puzzle page (no choice there). */
+const PUZZLE_TIME_MS = 10_000;
+
 export function ValidationPanel(props: Target) {
   const run = 'run' in props ? props.run : null;
   const revision = 'run' in props ? props.revision : 0;
   const { db, settings } = useApp();
-  const [timeMs, setTimeMs] = useState(2000);
+  // A run's steps can be checked with a chosen search time; a puzzle being edited is checked with a fixed 10 seconds
+  // (the 中止 button stops a check sooner).
+  const [chosenTimeMs, setTimeMs] = useState(2000);
+  const timeMs = 'run' in props ? chosenTimeMs : PUZZLE_TIME_MS;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [openWitness, setOpenWitness] = useState<number | null>(null);
@@ -79,9 +85,9 @@ export function ValidationPanel(props: Target) {
       : line ? 'ラインのヒントと初期マスだけを満たす解の数を調べ、見つけた解（終了盤面）を表示します。'
       : '開始盤面のヒントと既知マスを満たす解の数を調べ、見つけた解（終了盤面）を表示します。'}</p>
     <div className="toolbar">
-      <label>探索時間 <select value={timeMs} disabled={busy} onChange={e => setTimeMs(Number(e.target.value))}>
+      {run && <label>探索時間 <select value={timeMs} disabled={busy} onChange={e => setTimeMs(Number(e.target.value))}>
         <option value={0}>0 秒（打ち切り）</option><option value={500}>0.5 秒</option><option value={2000}>2 秒</option><option value={10000}>10 秒</option>
-      </select></label>
+      </select></label>}
       <button onClick={check} disabled={busy || (!!run && !run.trace.initialBoard)}>{target}を検証</button>
       {busy && <button onClick={() => { stopWorker(); setBusy(false); setError('検証を中止しました。'); }}>中止</button>}
     </div>

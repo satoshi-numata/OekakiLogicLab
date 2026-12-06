@@ -80,6 +80,8 @@ async page => {
     await button('問題を検証').click();
     await panel.getByText(/解数判定.*複数解/).waitFor({ timeout: 60000 });
     const several = { lines: (await endLines()).sort(), columns: await panel.locator('.clue.column').count() };
+    check('the puzzle page has no search time choice: a puzzle is checked for up to 10 seconds',
+      await panel.getByLabel('探索時間').count() === 0 && (await panel.innerText()).includes('上限 10000 ms'), await panel.innerText());
     check('a line puzzle is checked too: with several solutions, two end lines are shown, without columns',
       several.lines.join() === 'x###x,xx###' && several.columns === 0, several);
     await tab.getByLabel('ラインのヒント', { exact: true }).fill('3 1');
