@@ -313,11 +313,11 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
    * Compiles the draft, even when it has not changed since the last compile. The previous compile (the plugin's build
    * and its compiled code) is deleted first, so a failed compile leaves the plugin uncompiled: it cannot run until a
    * compile succeeds. A run already in progress keeps the code it started with (the execution Worker holds it). The
-   * result is shown at the top of the ビルド結果 tab, which opens.
+   * result is shown at the top of the ビルド結果 tab, which opens. Returns the new build, or null when it failed.
    */
-  const compile = async () => {
+  const compile = async (): Promise<PluginBuild | null> => {
     const model = currentModel();
-    if (!selected || !model) return;
+    if (!selected || !model) return null;
     patchLayout({ tab: 'diagnostics', bottomCollapsed: false });
     setCompileState({ kind: 'busy', message: 'コンパイル中…' });
     const source = model.getValue();
@@ -329,20 +329,20 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       setMarkerList(result.markers);
       if (result.status === 'compile') {
         setCompileState({ kind: 'error', message: 'コンパイルエラーがあります。', markers: result.markers });
-        return;
+        return null;
       }
       if (result.status === 'contract') {
         setCompileState({ kind: 'error', message: result.message });
-        return;
+        return null;
       }
       if (result.role !== (selected.role ?? 'deduction')) {
         setCompileState({ kind: 'error', message: `このプラグインの種類は ${roleLabels[selected.role ?? 'deduction']} です。ソースの役割を確認してください。` });
-        return;
+        return null;
       }
       // As in C#, the class is named after its file.
       if (simpleName(result.entryType) !== selected.id) {
         setCompileState({ kind: 'error', message: `クラス名 ${simpleName(result.entryType)} を、ファイル名 ${fileName(selected.id)} と同じ ${selected.id} にしてください。` });
-        return;
+        return null;
       }
       const image = decodeBase64(result.image);
       const artifactHash = await sha256(image);
@@ -371,8 +371,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       dataChanged();
       const pinned = run.active ? '（実行中の推論は開始時のコードのまま続きます）' : '';
       setCompileState({ kind: 'ok', message: `コンパイルしました。${pinned}${describeError}` });
+      return build;
     } catch (error) {
       setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
+      return null;
     }
   };
 
@@ -393,14 +395,26 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     dataChanged();
   };
 
-  /** Runs the last compiled code of a line-unit Deduction on the chosen line puzzle; the result goes to its own tab. */
+  /**
+   * Runs a line-unit Deduction on the chosen line puzzle; the result goes to its own tab. When the source differs from
+   * the last build (or there is none), it is compiled first, as ビルド does (the previous build and its code are deleted
+   * before compiling); if that compile fails, nothing runs and the ビルド結果 tab shows why.
+   */
   const runLine = async () => {
     const plugin = selected;
-    const build = plugin?.build;
     const puzzle = linePuzzles?.find(p => p.id === linePuzzleId) ?? linePuzzles?.[0];
-    if (!plugin || !build || !puzzle) return;
-    const sourceChanged = (models.current.get(plugin.id)?.getValue() ?? plugin.draft) !== build.source;
+    if (!plugin || !puzzle) return;
+    const source = () => models.current.get(plugin.id)?.getValue() ?? plugin.draft;
     setLineRun({ kind: 'busy', pluginId: plugin.id });
+    let build = plugin.build ?? null;
+    if (!build || source() !== build.source) {
+      build = await compile();
+      if (!build) {
+        setLineRun({ kind: 'error', pluginId: plugin.id, message: 'コンパイルできなかったため、実行していません。「ビルド結果」タブを確認してください。' });
+        return;
+      }
+    }
+    const sourceChanged = source() !== build.source;
     patchLayout({ tab: 'line', bottomCollapsed: false });
     try {
       const artifact = await db.get('artifacts', build.artifactHash);
@@ -541,11 +555,11 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   ];
   const tab: BottomTab = layout.tab === 'line' && kind !== 'line' ? 'diagnostics' : layout.tab;
   const chosenLine = linePuzzles?.find(p => p.id === linePuzzleId) ?? linePuzzles?.[0];
-  const lineBlocked = !selected?.build ? 'コンパイルすると実行できます。'
-    : !chosenLine ? '「問題」でラインの問題を作成してください。'
+  const lineBlocked = !chosenLine ? '「問題」でラインの問題を作成してください。'
     : run.active ? '推論の実行中は使えません（実行を終えるかリセットしてください）。'
+    : !compilerReady ? 'コンパイラを準備中です。'
     : !executionReady ? '実行 Worker を準備中です。' : '';
-  const canRun = !lineBlocked && shownLineRun?.kind !== 'busy';
+  const canRun = !lineBlocked && shownLineRun?.kind !== 'busy' && compileState.kind !== 'busy';
   runShortcut.current = selected && kind === 'line' ? () => { if (canRun) void runLine(); } : null;
 
   return (
@@ -598,7 +612,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                             : <option value="">ラインの問題がありません</option>}
                         </select>
                         <button onClick={runLine} disabled={!canRun} aria-label="実行" aria-keyshortcuts="Meta+Enter Control+Enter"
-                          title={lineBlocked || `前回コンパイルしたコードで、選んだラインの問題を解きます。結果は下の「実行結果」タブに出ます（${runShortcutLabel}）`}>
+                          title={lineBlocked || `選んだラインの問題を解きます。ソースが前回のビルドから変わっていれば、ビルドしてから解きます（コンパイルエラーがあれば実行しません）。結果は下の「実行結果」タブに出ます（${runShortcutLabel}）`}>
                           実行 <kbd>{runShortcutLabel}</kbd>
                         </button>
                       </span>
@@ -665,7 +679,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                       shownLineRun?.kind === 'done' ? <LineRunView run={shownLineRun.run} cellSize={Math.max(settings.cellSize, 24)} />
                         : shownLineRun?.kind === 'busy' ? <p className="muted" role="status">実行中…</p>
                         : shownLineRun?.kind === 'error' ? <p className="error" role="alert" data-testid="line-run-error">実行できませんでした: {shownLineRun.message}</p>
-                        : <p className="muted">エディタの下でラインの問題を選んで「実行」を押すと、前回コンパイルしたコードでそのラインを解き、手ごとの書込みと理由をここに表示します。</p>
+                        : <p className="muted">エディタの上でラインの問題を選んで「実行」を押すと、そのラインを解き、手ごとの書込みと理由をここに表示します。ソースが前回のビルドから変わっていれば、ビルドしてから解きます。</p>
                     )}
                   </div>
                 )}

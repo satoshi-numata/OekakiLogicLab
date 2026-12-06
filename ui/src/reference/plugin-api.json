@@ -165,7 +165,7 @@
           ]
         }
       ],
-      "example": "public sealed class MyBoardDeduction : BoardDeductionPlugin\n{\n    public override void Deduce(IBoard board)\n    {\n        foreach (var line in board.Lines)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.Black, 0, \"理由\"); line.SetTag(i, 0, \"1\");\n        }\n    }\n}"
+      "example": "public class MyBoardDeduction : BoardDeductionPlugin\n{\n    public override void Deduce(IBoard board)\n    {\n        foreach (var line in board.Lines)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.Black, 0, \"理由\"); line.SetTag(i, 0, \"1\");\n        }\n    }\n}"
     },
     {
       "name": "LineDeductionPlugin",
@@ -173,7 +173,7 @@
       "kind": "abstract class",
       "signature": "public abstract class LineDeductionPlugin : DeductionPlugin",
       "summary": "ライン単位の Deduction の基底クラス。DeduceLine で行・列を 1 本だけ受け取り、そのヒントとマスだけから推論する（盤面全体は見えない）。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、DeduceLine を override する。",
-      "example": "public sealed class MyLineDeduction : LineDeductionPlugin\n{\n    public override void DeduceLine(ILine line)\n    {\n        for (var i = 0; i < line.Length; i++)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.White, 0, \"理由\"); または line.SetTag(i, 0, \"1\");\n        }\n    }\n}",
+      "example": "public class MyLineDeduction : LineDeductionPlugin\n{\n    public override void DeduceLine(ILine line)\n    {\n        for (var i = 0; i < line.Length; i++)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.White, 0, \"理由\"); または line.SetTag(i, 0, \"1\");\n        }\n    }\n}",
       "members": [
         {
           "name": "DeduceLine",
@@ -209,7 +209,7 @@
       "kind": "abstract class",
       "signature": "public abstract class CompletionPlugin : Plugin, ICompletionPlugin",
       "summary": "完成判定（Completion）プラグインの基底クラス。Check を override する。",
-      "example": "public sealed class MyCompletion : CompletionPlugin\n{\n    public override CompletionStatus Check(IReadOnlyBoard board)\n    {\n        // 盤面を読む例: 未確定マスが残っていれば未完成\n        for (var y = 0; y < board.Height; y++)\n            for (var x = 0; x < board.Width; x++)\n                if (board[x, y] == CellState.Unknown) return CompletionStatus.Incomplete;\n        return CompletionStatus.Complete;\n    }\n}",
+      "example": "public class MyCompletion : CompletionPlugin\n{\n    public override CompletionStatus Check(IReadOnlyBoard board)\n    {\n        // 盤面を読む例: 未確定マスが残っていれば未完成\n        for (var y = 0; y < board.Height; y++)\n            for (var x = 0; x < board.Width; x++)\n                if (board[x, y] == CellState.Unknown) return CompletionStatus.Incomplete;\n        return CompletionStatus.Complete;\n    }\n}",
       "members": [
         {
           "name": "Check",
@@ -236,7 +236,7 @@
       "kind": "abstract class",
       "signature": "public abstract class StrategyPlugin : Plugin, IStrategyPlugin",
       "summary": "選択戦略（Strategy）プラグインの基底クラス。SelectNext を override する。",
-      "example": "public sealed class MyStrategy : StrategyPlugin\n{\n    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)\n    {\n        // 設定順のまま先頭を選ぶ（標準の戦略と同じ）\n        return remaining.Count > 0 ? remaining[0] : null;\n    }\n}",
+      "example": "public class MyStrategy : StrategyPlugin\n{\n    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)\n    {\n        // 設定順のまま先頭を選ぶ（標準の戦略と同じ）\n        return remaining.Count > 0 ? remaining[0] : null;\n    }\n}",
       "members": [
         {
           "name": "SelectNext",

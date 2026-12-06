@@ -115,9 +115,14 @@ public sealed class ${id} : LineDeductionPlugin
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
     const runGroup = tab.getByRole('group', { name: 'ラインの問題で実行' });
+    // 実行 may build first; wait until the run (and any compile before it) has finished and its result is shown.
     const runLine = async () => {
+      // The shown result is replaced when the run starts: remember it, and wait for a new one.
+      await tab.evaluate(() => { window.__previousRun = document.querySelector('[data-testid=line-run-result], [data-testid=line-run-error]'); });
       await runGroup.getByRole('button', { name: '実行', exact: true }).click();
-      await tab.waitForFunction(() => document.querySelector('[data-testid=line-run-result], [data-testid=line-run-error]'), null, { timeout: 30000 });
+      await tab.waitForFunction(() => !window.__previousRun?.isConnected && document.querySelector('#tab-line .count')?.textContent !== '…'
+        && document.querySelector('[data-testid=compile-state]')?.textContent !== 'コンパイル中…'
+        && document.querySelector('[data-testid=line-run-result], [data-testid=line-run-error]'), null, { timeout: 90000 });
     };
     const result = () => tab.getByTestId('line-run-result');
 
@@ -138,8 +143,8 @@ public sealed class ${id} : LineDeductionPlugin
       disabled: await runGroup.getByRole('button', { name: '実行', exact: true }).isDisabled(),
       title: await runGroup.getByRole('button', { name: '実行', exact: true }).getAttribute('title'),
     };
-    check('next to Compile, a line-unit Deduction offers the line puzzles and a Run button that waits for a compile',
-      before.options.some(o => o.startsWith('L5（長さ 5 · ヒント 3）')) && before.disabled && before.title.includes('コンパイル'), before);
+    check('next to ビルド, a line-unit Deduction offers the line puzzles and a Run button that builds first when the source changed',
+      before.options.some(o => o.startsWith('L5（長さ 5 · ヒント 3）')) && !before.disabled && before.title.includes('ビルドしてから'), before);
     const runBox = await runGroup.getByRole('button', { name: '実行', exact: true }).boundingBox();
     const editorTop = (await tab.locator('.code .monaco').boundingBox()).y;
     check('the line puzzle and 実行 sit with ビルド in the bar above the editor', runBox.y + runBox.height <= editorTop, { runBox, editorTop });
@@ -162,13 +167,39 @@ public sealed class ${id} : LineDeductionPlugin
     check('choosing a step shows the line at that point (the start has its one initial black cell)',
       await result().locator('.cell.black').count() === 1 && await result().locator('.cell.unknown').count() === 4, null);
 
-    // Edited but not compiled: the last compiled code runs, and the result says so.
+    // Edited but not compiled: 実行 compiles the new source first, then runs it.
+    const storedBuild = id => tab.evaluate(async id => {
+      const plugin = await window.__lab.db.get('plugins', id);
+      const artifact = plugin?.build ? await window.__lab.db.get('artifacts', plugin.build.artifactHash) : null;
+      return { source: plugin?.build?.source ?? null, hash: plugin?.build?.artifactHash ?? null, artifact: !!artifact };
+    }, id);
+    const oldBuild = await storedBuild('LineCopy');
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press('ControlOrMeta+End');
     await tab.keyboard.insertText('\n// edited');
     await runLine();
-    check('after editing without compiling, the run uses the compiled code and says so',
-      (await result().innerText()).includes('実行したのは前回コンパイルしたコード') && (await result().locator('.line-run-head').innerText()).includes('SOLVED'), null);
+    const rebuilt = await storedBuild('LineCopy');
+    check('after editing, 実行 builds the new source before running it',
+      rebuilt.source.includes('// edited') && rebuilt.artifact && rebuilt.hash !== oldBuild.hash
+        && (await result().locator('.line-run-head').innerText()).includes('SOLVED') && !(await result().innerText()).includes('前回コンパイルしたコード'), { oldBuild, rebuilt });
+    // Running again without an edit uses that build as it is.
+    await runLine();
+    check('without an edit, 実行 runs the last build without compiling again', (await storedBuild('LineCopy')).hash === rebuilt.hash, null);
+
+    // A compile error: the previous build and its code are deleted first, and nothing runs.
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press('ControlOrMeta+End');
+    await tab.keyboard.insertText('\nnot C#');
+    await runGroup.getByRole('button', { name: '実行', exact: true }).click();
+    await tab.getByTestId('compile-state').filter({ hasText: 'コンパイルエラー' }).waitFor({ timeout: 60000 });
+    await tab.locator('#tab-line .count.error').waitFor({ timeout: 10000 });
+    const failed = await tab.evaluate(async hash => ({
+      build: !!(await window.__lab.db.get('plugins', 'LineCopy'))?.build, artifact: !!(await window.__lab.db.get('artifacts', hash)),
+    }), rebuilt.hash);
+    check('with a compile error, 実行 deletes the previous build and its code, shows the errors and does not run',
+      !failed.build && !failed.artifact && await tab.getByRole('tab', { name: /^ビルド結果/ }).getAttribute('aria-selected') === 'true', failed);
+    await tab.getByRole('tab', { name: /^実行結果/ }).click();
+    check('the 実行結果 tab says the run did not happen because of the compile', (await tab.getByTestId('line-run-error').innerText()).includes('コンパイルできなかったため、実行していません'), null);
 
     await create('LinePast', 'line', 'line.SetAnswer(line.Length, CellState.Black);');
     await compile();
@@ -178,8 +209,7 @@ public sealed class ${id} : LineDeductionPlugin
       past.includes('INVALID_DEDUCTION') && past.includes('ラインの DeduceLine: ラインの位置 5 はありません'), past);
 
     await create('LineQuiet', 'line', '');
-    await compile();
-    await runLine();
+    await runLine(); // never compiled: 実行 compiles it first
     const quiet = await result().locator('.line-run-head').innerText();
     check('a line plugin that writes nothing stalls with no step', quiet.includes('STALLED') && quiet.includes('0 手')
       && await result().locator('.cell.unknown').count() === 4, quiet);

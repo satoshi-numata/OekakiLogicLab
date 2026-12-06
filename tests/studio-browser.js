@@ -237,7 +237,7 @@ async page => {
     const referenceRecord = await pluginOf('Reference');
     check('a new plugin keeps no name, author, method category or description; its template has Describe() with a return',
       ['title', 'author', 'methodCategory', 'description'].every(k => !(k in referenceRecord)) && referenceRecord.folder === ''
-        && referenceRecord.draft.includes('public sealed class Reference : BoardDeductionPlugin')
+        && referenceRecord.draft.includes('public class Reference : BoardDeductionPlugin') && !referenceRecord.draft.includes('sealed')
         && referenceRecord.draft.includes('    public override string Describe()\n    {\n        return "このプラグインの特徴";\n    }\n')
         && !referenceRecord.draft.includes('Explain'), referenceRecord);
 
@@ -303,7 +303,7 @@ async page => {
     const created = await pluginOf('DeepOne');
     check('the dialog previews the file only (no class declaration and no notes), and the class name becomes the file name',
       preview.trim() === 'ファイル rules/deep/DeepOne.cs' && !dialogText.includes('作成後は変えられません') && !dialogText.includes('Describe()')
-        && created.folder === 'rules/deep' && created.role === 'strategy' && created.draft.includes('public sealed class DeepOne : StrategyPlugin') && await dialog.isHidden(),
+        && created.folder === 'rules/deep' && created.role === 'strategy' && created.draft.includes('public class DeepOne : StrategyPlugin') && !created.draft.includes('sealed') && await dialog.isHidden(),
       { preview, created });
     const nested = explorer.locator('[data-plugin-id="DeepOne"]');
     check('the file is shown as DeepOne.cs in its folder',
@@ -390,7 +390,7 @@ async page => {
     const lineDraft = await draftOf('LineSample');
     check('choosing LineDeductionPlugin starts from the line template',
       lineHint.includes('1 本ずつ') && /^ファイル (.+\/)?LineSample\.cs$/.test(linePreview.trim())
-        && lineDraft.includes('public sealed class LineSample : LineDeductionPlugin') && lineDraft.includes('DeduceLine(ILine line')
+        && lineDraft.includes('public class LineSample : LineDeductionPlugin') && !lineDraft.includes('sealed') && lineDraft.includes('DeduceLine(ILine line')
         && (await lineRow.getAttribute('title')).includes('Deduction（ライン単位）'),
       { lineHint, linePreview });
     const lineGuide = await tab.locator('.ref-guide').innerText();

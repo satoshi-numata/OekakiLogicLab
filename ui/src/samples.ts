@@ -24,7 +24,7 @@ export const samplePuzzles = (): PuzzleRecord[] => [
 export function pluginTemplate(className = 'MyDeduction', kind: PluginKind = 'board') {
   if (kind === 'completion') return `using OekakiLogic.Api;
 
-public sealed class ${className} : CompletionPlugin
+public class ${className} : CompletionPlugin
 {
     public override string Describe()
     {
@@ -41,7 +41,7 @@ public sealed class ${className} : CompletionPlugin
   if (kind === 'strategy') return `using System.Collections.Generic;
 using OekakiLogic.Api;
 
-public sealed class ${className} : StrategyPlugin
+public class ${className} : StrategyPlugin
 {
     public override string Describe()
     {
@@ -61,7 +61,7 @@ using OekakiLogic.Api;
 
 // ライン単位の推論プラグインのひな形。行・列を 1 本ずつ受け取り、その行・列のマスを確定し、推論タグを書き込める。
 // 書いた内容は呼出しが終わると盤面に反映され、一手になる。このままでは何も書かないので、実行すると STALLED（手詰まり）になる。
-public sealed class ${className} : LineDeductionPlugin
+public class ${className} : LineDeductionPlugin
 {
     public override string Describe()
     {
@@ -94,7 +94,7 @@ using OekakiLogic.Api;
 
 // ボード単位の推論プラグインのひな形。盤面全体を読み、複数の行・列にまたがる推論も書ける。
 // 書いた内容は呼出しが終わると盤面に反映され、一手になる。このままでは何も書かないので、実行すると STALLED（手詰まり）になる。
-public sealed class ${className} : BoardDeductionPlugin
+public class ${className} : BoardDeductionPlugin
 {
     public override string Describe()
     {
