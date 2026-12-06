@@ -167,7 +167,7 @@
 </tr>
 <tr>
 <td>盤面（Board）</td>
-<td>ある時点の各セルの状態（Unknown / Filled / Empty）</td>
+<td>ある時点の各セルの状態（Unknown / Black / White）</td>
 </tr>
 <tr>
 <td>推論ルール（Algorithm / Plugin）</td>
@@ -439,7 +439,7 @@
 <p>プラグインは純粋なアルゴリズムに集中できるよう、読み取り専用の盤面とヒント、キャンセルを受け取り、推論の結果を返す。契約名は以下をたたき台とする。<code>IReadOnlyList</code> だけで不変性が保証されるわけではないため、実装では不変配列、非公開のバッファ、コピー等を使う。</p>
 <pre><code class="language-csharp">namespace Nonogram.Contracts;
 
-public enum CellState : byte { Unknown, Filled, Empty }
+public enum CellState : byte { Unknown, Black, White }
 public enum Axis : byte { Row, Column }
 public readonly record struct Cell(int X, int Y);
 public readonly record struct LineRef(Axis Axis, int Index);
@@ -1121,7 +1121,7 @@ type Response = {
   "afterRevision": 1,
   "pluginId": "human.rule-a",
   "pluginVersion": "0.1.0",
-  "assignments": [ { "x": 2, "y": 2, "state": "filled" } ],
+  "assignments": [ { "x": 2, "y": 2, "state": "black" } ],
   "evidence": {
     "cells": [],
     "lines": [ { "axis": "row", "index": 2 } ],
