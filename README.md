@@ -26,7 +26,7 @@ npm start
 
 1. **プラグイン**で、一覧（ファイルツリー）の上の「新しいプラグイン」アイコンを押し、ダイアログで種類と ID（例 `human.my-rule`。ドットの前がフォルダーになります）などを入れて作成し、C# のひな形を編集します。補完は Ctrl+Space、整形は Shift+Alt+F、下書きは自動保存です。「コンパイル」に成功すると、そのコードが実行に使われます（次のコンパイルで置き換わります）。
 2. **問題**: ヒントを 1 行 1 本で入力するか、下絵を描いてヒントを作ります。構造の不備は Contracts の検査結果として表示されます。
-3. **推論**: 問題を選び、「1 手進める」「実行」「一時停止」「停止」で進めます。並びの順序・有効/無効の切替、「試す」（盤面を変えないプレビュー）、履歴の各手の根拠、「この盤面から分岐」、開始盤面の手動編集ができます。実行中は開始時にコンパイル済みだったコードに固定されます。
+3. **推論**: 問題を選び、「1 手進める」「実行」「一時停止」「停止」で進めます。並びの順序・有効/無効の切替、「試す」（盤面を変えないプレビュー）、履歴の各手の説明と操作（1 手ずつ、または 1 操作ずつ再生）、推論タグの表示（レイヤーを選ぶ）、「この盤面から分岐」、開始盤面の手動編集ができます。実行中は開始時にコンパイル済みだったコードに固定されます。
 4. **記録**: 終了した実行は自動保存され、プラグインを動かさずに再生できます。
 5. **データ**: バックアップの書き出し・読み込み、実行の制限と Worker の監視時間の設定。
 6. **実験**: 問題の集合とプラグインの条件を決めて一括実行し、条件別の集計・組合せ・順序・手詰まりを比べます（次の節）。
@@ -35,22 +35,28 @@ npm start
 
 | 種類 | 実装するメソッド | 実行時の選び方 |
 | --- | --- | --- |
-| Deduction（ボード単位） | `BoardDeductionPlugin.Infer(board)` で盤面全体を読み、未確定マスへの割当と根拠を返す | 「推論の並び」で複数のプラグインを有効にできる |
-| Deduction（ライン単位） | `LineDeductionPlugin.InferLine(line)` で行・列を 1 本ずつ読み、その行・列のマスへの割当と根拠を返す | 同上（ボード単位と同じ並びに入る） |
+| Deduction（ボード単位） | `BoardDeductionPlugin.Infer(board)` で盤面全体を読み、渡された盤面のマスに黒・白を書き込む（推論タグも書ける） | 「推論の並び」で複数のプラグインを有効にできる |
+| Deduction（ライン単位） | `LineDeductionPlugin.InferLine(line)` で行・列を 1 本ずつ読み、その行・列のマスに書き込む | 同上（ボード単位と同じ並びに入る） |
 | Completion | `CompletionPlugin.Check(board)` で `Incomplete`、`Complete`、`Contradiction` のいずれかを返す | 「完成判定」で1つ選ぶ。既定は `BasicCompletion` |
 | Strategy | `StrategyPlugin.SelectNext(board, remaining)` で次に試す Deduction の ID、または終了を表す `null` を返す | 「選択戦略」で1つ選ぶ。既定は `BasicStrategy` |
 
 基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各プラグインは1種類の役割を持ちます。
 
-Deduction は 2 つの単位に分かれます。ライン単位の `InferLine` は 1 本の行・列（ヒントとマス）だけを受け取り、盤面全体は見えません。エンジンは行を上から、次に列を左から順に呼び、渡した行・列の外のマスを含む推論は `INVALID_DEDUCTION`（`deduction.outside-line`）にします。両者の共通の基底 `DeductionPlugin` は直接継承できません。
+Deduction は推論を返さず、受け取った盤面（`IBoard`）・行・列（`ILine`）に直接書き込みます（API v5）。`board[x, y] = CellState.Filled` のようにマスを黒・白にし、`SetTag(x, y, layer, "tag")` で推論タグ（短い文字列）をマスに付け、`Explain("…")` で説明を残します。推論タグはマスごとに `Board.LayerCount`（8）枚のレイヤーを持ち、呼出しが終わっても盤面に残ります（`ClearTags` で消せます）。次の呼出しやほかのプラグインは `GetTag` で読めるので、推論の途中結果を盤面に蓄えて受け渡せます。
 
-プラグインのメソッド（`Infer`・`InferLine`・`Check`・`SelectNext`）は `CancellationToken` を受け取りません（API v4）。停止と時間制限はエンジンが推論（`yield return`）の合間と呼出しのあとに確かめ、戻らない呼出しは Worker の監視が止めます。プラグインは、前提が崩れて続けられないときに `InvalidOperationException`（扱えない問題なら `NotSupportedException`）を投げます。実行は `PLUGIN_ERROR`（`plugin.exception`）で終わり、例外の型とメッセージが記録されます。何も導けないだけなら空の列挙を返します（`STALLED`）。
+盤面を変えた 1 回の呼出し（ライン単位では 1 回の `InferLine`）が 1 手です。タグだけを変えた呼出しも 1 手に数えます。各手は書込みの操作（マス・タグ・説明）を順に記録するので、履歴は 1 手ずつでも 1 操作ずつでも再生できます。何も変えない呼出しは進捗なしで、すでに見たタグの状態に戻るだけの呼出し（付けて外すの繰り返し）も進捗なしとして `STALLED` になります。
+
+Deduction は 2 つの単位に分かれます。ライン単位の `InferLine` は 1 本の行・列（ヒントとマス）だけを受け取り、盤面全体は見えません。エンジンは行を上から、次に列を左から順に呼びます。両者の共通の基底 `DeductionPlugin` は直接継承できません。
+
+確定済みのマスを別の値にする書込み（`write.conflict`）、範囲外（`write.bounds`）、`Unknown` の書込み（`write.state`）、存在しないレイヤー（`tag.layer`）、長すぎる・制御文字を含むタグ（`tag.invalid`）は、その場で例外になり、プラグインが例外を捕まえても実行は `INVALID_DEDUCTION` で終わります。すでに同じ値のマスへの書込みは進捗に数えません。
+
+プラグインのメソッド（`Infer`・`InferLine`・`Check`・`SelectNext`）は `CancellationToken` を受け取りません。停止と時間制限はエンジンが書込みのたびと呼出しのあとに確かめ、戻らない呼出しは Worker の監視が止めます。プラグインは、前提が崩れて続けられないときに `InvalidOperationException`（扱えない問題なら `NotSupportedException`）を投げます。実行は `PLUGIN_ERROR`（`plugin.exception`）で終わり、その呼出しの書込みは捨てられ、例外の型とメッセージが記録されます。何も導けないだけなら何も書かずに戻ります（`STALLED`）。
 
 `BasicCompletion` は確定済みの各行・各列をヒントと照合し、すべてのマスが確定してヒントと一致すれば完成とします。自作の Completion も開始盤面と各手の適用後に呼ばれます。誤って未完成・ヒント不一致の盤面を完成と宣言すると、実行は `PLUGIN_ERROR` になります。
 
 `BasicStrategy` は設定順に Deduction を試します。一手を受理すると、どの戦略でも新しい盤面に対して有効な全件が再び候補になります。同じ盤面で進捗がなかった ID は候補から外れます。候補を使い切るか、戦略が `null` を返すと `STALLED` です。
 
-既存設定では両方の標準実装が選ばれます。使えるプラグイン API は最新の版（`Plugin.ApiVersion` = 4）だけです。以前の版（旧 `IAlgorithm`、`DeductionPlugin` の直接継承、`CancellationToken` を受け取るメソッド）でコンパイルしたプラグインは実行 Worker に読み込めない（`artifact.api`）ので、書き直してスタジオでコンパイルし直してください。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
+既存設定では両方の標準実装が選ばれます。使えるプラグイン API は最新の版（`Plugin.ApiVersion` = 5）だけです。以前の版（旧 `IAlgorithm`、`DeductionPlugin` の直接継承、`CancellationToken` を受け取るメソッド、`Deduction` を返す `Infer`）でコンパイルしたプラグインは実行 Worker に読み込めない（`artifact.api`）ので、書き直してスタジオでコンパイルし直してください。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
 
 ## 正当性を検証する
 
@@ -147,6 +153,7 @@ playwright-cli -s=oekaki-check run-code --filename=tests/experiment-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/audit-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/studio-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/deduction-units-browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/tags-browser.js
 dotnet build src/Cli
 node tests/cli-parity.mjs
 node tests/cli-parity.mjs --roles
@@ -161,6 +168,6 @@ playwright-cli -s=oekaki-check close
 
 第4段階の操作試験（20 項目）は、固定の答えを返す・例外を投げるテストプラグインでアブレーション・部分集合・順序の実験を行い、結果とバックアップを `.playwright-cli/phase4-*.json` に書き出します。`experiment-parity.mjs` はそれをネイティブ CLI で再実行し、履歴・履歴ハッシュ・集計の一致を確かめます。
 
-第5段階の操作試験（`audit-browser.js`、6 項目）は、実行 Worker が成果物のハッシュを自分で照合すること、取り込みで既存の版を上書きしないこと、取り込み後のコンパイルが既存の版番号を再利用しないことを確かめます。
+第5段階の操作試験（`audit-browser.js`、8 項目）は、実行 Worker が成果物のハッシュを自分で照合すること、取り込みで既存の版を上書きしないこと、取り込み後のコンパイルが既存の版番号を再利用しないことを確かめます。
 
-第6段階の操作試験（`studio-browser.js`、52 項目）は、スタジオの API リファレンス（カーソル追従・ホバー・F1・検索・例の挿入）、ウィンドウいっぱいの配置とペインの境界線（ドラッグ・折りたたみ・キーボード操作・再読み込み後の復元）、ファイルツリー形式のプラグイン一覧と新規作成ダイアログ（入力の検査・作成・フォルダーの開閉）、<kbd>⌘S</kbd>／<kbd>Ctrl+S</kbd> での自動保存の知らせ、Deduction の 2 つの単位（ダイアログ・ひな形・リファレンス・コンパイルの記録・`DeductionPlugin` を直接継承したときの説明）、一覧の行（アイコンとファイル名だけ）とごみ箱からの削除（確認ダイアログ）を確かめます。`deduction-units-browser.js`（3 項目）は、ライン単位の Deduction が実行 Worker で行・列ごとに呼ばれること、行・列の外のマスを含む推論が `INVALID_DEDUCTION` になることを確かめます。
+第6段階の操作試験（`studio-browser.js`、62 項目）は、スタジオの API リファレンス（カーソル追従・ホバー・F1・検索・例の挿入）、ウィンドウいっぱいの配置とペインの境界線（ドラッグ・折りたたみ・キーボード操作・再読み込み後の復元）、ファイルツリー形式のプラグイン一覧と新規作成ダイアログ（入力の検査・作成・フォルダーの開閉）、<kbd>⌘S</kbd>／<kbd>Ctrl+S</kbd> での自動保存の知らせ、Deduction の 2 つの単位（ダイアログ・ひな形・リファレンス・コンパイルの記録・`DeductionPlugin` を直接継承したときの説明）、一覧の行（アイコンとファイル名だけ）とごみ箱からの削除（確認ダイアログ）を確かめます。`deduction-units-browser.js`（3 項目）は、ライン単位の Deduction が実行 Worker で行・列ごとに呼ばれること、行・列の外への書込みが `INVALID_DEDUCTION`（`write.bounds`）になることを確かめます。`tags-browser.js`（10 項目）は、推論タグが盤面に残ること、レイヤーの切替表示、1 操作ずつの再生、タグを引き継ぐ分岐、「試す」でのタグのプレビュー、タグの付け外しの繰り返しが手詰まりになること、不正なタグが `INVALID_DEDUCTION` になることを確かめます。
