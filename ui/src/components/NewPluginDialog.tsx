@@ -87,7 +87,7 @@ export function NewPluginDialog({ folder: initialFolder, folders, existing, onCr
               placeholder="EdgeFill" spellCheck={false} autoComplete="off" />
             <small id="new-plugin-name-help" className={touched && error ? 'error' : undefined}>
               {touched && error ? error : !error
-                ? <>ファイル <code>{joinPath(folder, fileName(id))}</code> · <code>public sealed class {id} : {parentClasses[kind].name}</code></>
+                ? <>ファイル <code>{joinPath(folder, fileName(id))}</code></>
                 : 'C# の規則どおり、クラス名がファイル名になります（EdgeFill → EdgeFill.cs）。'}
             </small>
           </label>
@@ -98,7 +98,6 @@ export function NewPluginDialog({ folder: initialFolder, folders, existing, onCr
               {folders.map(f => <option key={f} value={f}>{f}</option>)}
             </select>
           </label>
-          <p className="muted">親クラスとクラス名は作成後は変えられません。プラグインの特徴は、ソースの <code>Describe()</code> に書きます。</p>
         </div>
         <footer>
           <button type="button" onClick={onClose}>キャンセル</button>

@@ -293,11 +293,12 @@ async page => {
     await dialog.getByLabel('新しいプラグインの親クラス').selectOption('strategy');
     await dialog.getByLabel('新しいプラグインのクラス名').fill('DeepOne');
     const preview = await dialog.locator('#new-plugin-name-help').innerText();
+    const dialogText = await dialog.innerText();
     await dialog.getByRole('button', { name: '作成', exact: true }).click();
     await tab.locator('[data-plugin-id="DeepOne"][aria-current=true]').waitFor({ timeout: 10000 });
     const created = await pluginOf('DeepOne');
-    check('the dialog previews the file and the class, and the class name becomes the file name',
-      preview.includes('rules/deep/DeepOne.cs') && preview.includes('public sealed class DeepOne : StrategyPlugin')
+    check('the dialog previews the file only (no class declaration and no notes), and the class name becomes the file name',
+      preview.trim() === 'ファイル rules/deep/DeepOne.cs' && !dialogText.includes('作成後は変えられません') && !dialogText.includes('Describe()')
         && created.folder === 'rules/deep' && created.role === 'strategy' && created.draft.includes('public sealed class DeepOne : StrategyPlugin') && await dialog.isHidden(),
       { preview, created });
     const nested = explorer.locator('[data-plugin-id="DeepOne"]');
@@ -384,7 +385,7 @@ async page => {
     await lineRow.waitFor({ timeout: 10000 });
     const lineDraft = await draftOf('LineSample');
     check('choosing LineDeductionPlugin starts from the line template',
-      lineHint.includes('1 本ずつ') && linePreview.includes('public sealed class LineSample : LineDeductionPlugin')
+      lineHint.includes('1 本ずつ') && /^ファイル (.+\/)?LineSample\.cs$/.test(linePreview.trim())
         && lineDraft.includes('public sealed class LineSample : LineDeductionPlugin') && lineDraft.includes('DeduceLine(ILine line')
         && (await lineRow.getAttribute('title')).includes('Deduction（ライン単位）'),
       { lineHint, linePreview });
