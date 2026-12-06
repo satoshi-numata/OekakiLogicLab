@@ -279,7 +279,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
   /**
    * Compiles the draft, even when it has not changed since the last compile. On success it becomes the plugin's code
-   * for runs, replacing the previous compile. The result is shown at the top of the コード診断 tab, which opens.
+   * for runs, replacing the previous compile. The result is shown at the top of the コンパイル結果 tab, which opens.
    */
   const compile = async () => {
     const model = currentModel();
@@ -435,6 +435,34 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     navigator.clipboard.writeText(code).then(() => notify('コピーしました。'), () => notify('クリップボードに書き込めませんでした。', 'error'));
   };
 
+  // ---- The コンパイル結果 tab: its text can be selected and copied ------------------------------------
+  /**
+   * Shows a result's place in the source: the range is selected and scrolled into view. A click leaves the focus in the
+   * results (so a triple click or Cmd/Ctrl+A that follows selects text there); Enter or Space moves it to the editor.
+   */
+  const showMarker = (m: Marker, focus: boolean) => {
+    const instance = editor.current;
+    if (!instance) return;
+    const range = { startLineNumber: m.line, startColumn: m.column, endLineNumber: m.endLine, endColumn: m.endColumn };
+    instance.setSelection(range);
+    instance.revealRangeInCenter(range);
+    if (focus) instance.focus();
+  };
+  /** A triple click selects exactly the line (one result, the summary or the compile message) it is on. */
+  const selectResultLine = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (e.detail < 3) return;
+    const line = (e.target as Element).closest('.diagnostics > *');
+    if (!line) return;
+    e.preventDefault();
+    window.getSelection()?.selectAllChildren(line);
+  };
+  /** Cmd/Ctrl+A in the results selects all of them (not the whole page). */
+  const selectAllResults = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'a') return;
+    e.preventDefault();
+    window.getSelection()?.selectAllChildren(e.currentTarget);
+  };
+
   const selectTab = (tab: BottomTab) =>
     patchLayout(layout.tab === tab && !layout.bottomCollapsed ? { bottomCollapsed: true } : { tab, bottomCollapsed: false });
 
@@ -454,7 +482,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const shownLineRun = lineRun && lineRun.pluginId === selected?.id ? lineRun : null;
   const lineStatus = shownLineRun?.kind === 'done' ? shownLineRun.run.result.status : undefined;
   const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
-    { id: 'diagnostics', label: 'コード診断', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
+    { id: 'diagnostics', label: 'コンパイル結果', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
     ...(kind === 'line' ? [{
       id: 'line' as const, label: 'ラインの実行',
       badge: shownLineRun?.kind === 'busy' ? '…' : shownLineRun?.kind === 'error' ? '失敗' : lineStatus,
@@ -557,18 +585,20 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                 {!layout.bottomCollapsed && (
                   <div className="bottom-body" role="tabpanel" id="studio-bottom-panel" aria-labelledby={`tab-${tab}`}>
                     {tab === 'diagnostics' && (
-                      <div className="diagnostics" data-testid="diagnostics" aria-label="コード診断">
+                      <div className="diagnostics" data-testid="diagnostics" aria-label="コンパイル結果" tabIndex={-1}
+                        onMouseDown={selectResultLine} onKeyDown={selectAllResults}>
                         <p className={`compile-state ${compileState.kind}`} role="status" data-testid="compile-state">
                           {compileState.kind === 'idle' ? null : compileState.message}
                         </p>
                         <p className="muted">{markers === null ? '解析中…' : `エラー ${errors} · 警告 ${warnings}`}</p>
                         {markers !== null && markers.length === 0 && <p className="ok">エラー・警告なし</p>}
                         {markers?.map((m, i) => (
-                          <button key={i} className={`diagnostic ${m.severity}`} onClick={() => {
-                            editor.current?.setPosition({ lineNumber: m.line, column: m.column });
-                            editor.current?.revealLineInCenter(m.line);
-                            editor.current?.focus();
-                          }}>{m.line} 行 {m.column} 列 · {m.id} {m.message}</button>
+                          <div key={i} role="button" tabIndex={0} className={`diagnostic ${m.severity}`}
+                            title="クリックでソースの該当箇所を示します（Enter でエディタへ移ります）"
+                            onClick={e => { if (e.detail <= 1) showMarker(m, false); }}
+                            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); showMarker(m, true); } }}>
+                            {m.line} 行 {m.column} 列 · {m.id} {m.message}
+                          </div>
                         ))}
                       </div>
                     )}

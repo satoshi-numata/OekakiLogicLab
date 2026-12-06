@@ -194,15 +194,18 @@ span.status { font-size: 12px; font-weight: 600; margin-left: 4px; }
 .actions { display: flex; align-items: center; gap: 10px; padding: 9px 14px; flex-wrap: wrap; }
 .monaco { height: clamp(340px, 52vh, 640px); }
 .actions { border-top: 1px solid #d8e3df; }
-/* The last compile's result, at the top of the コード診断 tab. */
+/* The last compile's result, at the top of the コンパイル結果 tab. */
 .compile-state { font-size: 13px; margin: 0 0 6px; padding: 6px 10px; border-radius: 6px; background: #f1f8f5; }
 .compile-state.ok { color: #1f7a53; }
 .compile-state.error { color: var(--danger); background: #fdf1ee; }
 .compile-state.busy { color: var(--muted); background: #f4f6f5; }
 /* Nothing to say until a compile: the live region stays in place but takes no room. */
 .compile-state.idle { margin: 0; padding: 0; }
-.diagnostics { max-height: 220px; overflow: auto; }
-.diagnostic { display: block; width: 100%; border: 0; background: none; text-align: left; padding: 5px 0; font-weight: normal; font-size: 13px; color: var(--danger); }
+.diagnostics { max-height: 220px; overflow: auto; user-select: text; }
+.diagnostics:focus { outline: none; }
+.diagnostic { padding: 5px 0; font-size: 13px; color: var(--danger); cursor: pointer; }
+.diagnostic:hover { text-decoration: underline; }
+.diagnostic:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 .diagnostic.Warning { color: var(--warn); }
 .row-actions { display: flex; gap: 4px; flex-wrap: wrap; }
 .row-actions button { padding: 3px 8px; font-size: 12px; }

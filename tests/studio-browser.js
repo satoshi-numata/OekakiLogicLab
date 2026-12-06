@@ -184,8 +184,8 @@ async page => {
     const bottomAfter = await box('#studio-bottom');
     check('dragging the bottom divider up makes the bottom panel taller', Math.abs(bottomAfter.height - bottomBefore.height - 80) <= 4, { before: bottomBefore.height, after: bottomAfter.height });
     await drag(bottomDivider, 0, bottomAfter.height + 40);
-    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^コード診断/ }).isVisible(), null);
-    await tab.getByRole('tab', { name: /^コード診断/ }).click();
+    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^コンパイル結果/ }).isVisible(), null);
+    await tab.getByRole('tab', { name: /^コンパイル結果/ }).click();
     check('choosing a tab reopens the panel on that tab', await tab.locator('#studio-bottom-panel [data-testid=diagnostics]').count() === 1, null);
     const bottomTabs = await tab.getByRole('tab').allInnerTexts();
     const actions = await tab.locator('.code .actions button').allInnerTexts();
@@ -339,7 +339,7 @@ async page => {
     check('there is no file bar above the editor; the editor itself names the open file',
       fileBars === 0 && (await tab.locator('.studio-center h2').count()) === 0 && editorLabel.includes('DeepOne.cs'), { fileBars, editorLabel });
     const idleState = await tab.locator('[data-testid=compile-state]');
-    check('before compiling, the compile result line in the コード診断 tab is empty and takes no room',
+    check('before compiling, the compile result line in the コンパイル結果 tab is empty and takes no room',
       (await idleState.innerText()) === '' && (await idleState.boundingBox()).height === 0
         && await tab.locator('[data-testid=diagnostics] [data-testid=compile-state]').count() === 1, await idleState.innerText());
     const draftOf = id => tab.evaluate(id => new Promise((ok, fail) => {
@@ -389,7 +389,7 @@ async page => {
     await cursorTitle('LineDeductionPlugin.DeduceLine');
     check('caret on DeduceLine resolves to LineDeductionPlugin.DeduceLine', (await cursorCard.innerText()).includes('ILine line'), await cursorCard.innerText());
 
-    const diagnosticsTab = tab.getByRole('tab', { name: /^コード診断/ });
+    const diagnosticsTab = tab.getByRole('tab', { name: /^コンパイル結果/ });
     if ((await diagnosticsTab.getAttribute('aria-selected')) !== 'true') await diagnosticsTab.click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
     await button('コンパイル').click();

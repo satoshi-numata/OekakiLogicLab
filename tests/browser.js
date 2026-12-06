@@ -90,7 +90,7 @@ async page => {
     /** The plugin's compiled code (its last successful compile), or undefined. */
     const buildOf = id => tab.evaluate(async id => (await window.__lab.db.get('plugins', id)).build, id);
     const waitClean = async () => {
-      await showTab(tab, 'コード診断');
+      await showTab(tab, 'コンパイル結果');
       await tab.waitForFunction(() =>
         document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
     };
@@ -137,6 +137,18 @@ async page => {
     const brokenLine = lines.findIndex(l => l.includes('"text"')) + 1;
     const brokenColumn = lines[brokenLine - 1].indexOf('"text"') + 1;
     check('A07 diagnostic position of the type error', diagText.includes(`${brokenLine} 行 ${brokenColumn} 列 · CS0029`), { diagText, brokenLine, brokenColumn });
+    // The results can be selected and copied: a triple click selects one line, then Cmd/Ctrl+A selects all of them.
+    const result = tab.locator('[data-testid=diagnostics] .diagnostic', { hasText: 'CS0029' });
+    await result.click();
+    const shown = await tab.evaluate(() => (document.activeElement?.closest('[data-testid=diagnostics]') ? 'results' : document.activeElement?.tagName));
+    await result.click({ clickCount: 3 });
+    const tripled = await tab.evaluate(() => window.getSelection().toString());
+    await tab.keyboard.press(mod + '+a');
+    const all = await tab.evaluate(() => window.getSelection().toString());
+    check('a click on a result keeps the focus in the results; a triple click selects that line; Cmd/Ctrl+A then selects all the results only',
+      shown === 'results' && tripled.trim() === (await result.innerText()).trim()
+        && all.includes('CS0029') && /エラー \d+ · 警告 \d+/.test(all) && !all.includes('Oekaki Logic Lab') && !all.includes('"text"'),
+      { shown, tripled, all });
     await button('コンパイル').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
     check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('Scratch')) === undefined && (await compileState()).includes('まだ実行には使えません'), await compileState());
@@ -158,19 +170,19 @@ async page => {
     timings.compileMs = await compile(null, 'コンパイルしました');
     const firstBuild = await buildOf('Scratch');
     check('formatted source compiles; the plugin keeps that compile as its code', firstBuild?.source === formatted && firstBuild.artifactHash.startsWith('sha256:'), await compileState());
-    check('the compile result is shown in the コード診断 tab, not under the editor',
+    check('the compile result is shown in the コンパイル結果 tab, not under the editor',
       await tab.locator('#studio-bottom-panel [data-testid=diagnostics] [data-testid=compile-state]').count() === 1
         && await tab.locator('.code [data-testid=compile-state]').count() === 0, await compileState());
-    // Compiling unchanged source compiles again, and opens the folded panel on the コード診断 tab to show the result.
+    // Compiling unchanged source compiles again, and opens the folded panel on the コンパイル結果 tab to show the result.
     await tab.getByRole('button', { name: '下の欄を折りたたむ' }).click();
     timings.compileAgainMs = await compile(null, 'コンパイルしました');
     const again = await buildOf('Scratch');
-    check('compiling unchanged source compiles again: a new compile of the same artifact, shown in the reopened コード診断 tab',
+    check('compiling unchanged source compiles again: a new compile of the same artifact, shown in the reopened コンパイル結果 tab',
       again.compiledAt !== firstBuild.compiledAt && again.artifactHash === firstBuild.artifactHash
-        && await tab.getByRole('tab', { name: /^コード診断/ }).getAttribute('aria-selected') === 'true' && !(await compileState()).includes('変わっていません'),
+        && await tab.getByRole('tab', { name: /^コンパイル結果/ }).getAttribute('aria-selected') === 'true' && !(await compileState()).includes('変わっていません'),
       { again: again.compiledAt, first: firstBuild.compiledAt, state: await compileState() });
     check('there are no versions: no version tab under the editor', await tab.getByRole('tab', { name: /^版/ }).count() === 0
-      && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('コード診断'), null);
+      && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('コンパイル結果'), null);
 
     // Plugins used in the runs below.
     for (const [id, source] of [['FixedCross', fixedCross], ['Throws', throws], ['Loops', loops], ['Endless', endless]]) {
