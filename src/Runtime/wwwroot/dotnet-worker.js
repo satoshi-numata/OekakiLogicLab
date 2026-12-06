@@ -10,8 +10,10 @@ async function boot() {
   if (role === 'execution') return exports.ExecutionService;
   if (role !== 'compiler') throw new Error('unknown role: ' + role);
   const service = exports.CompilerService;
+  // The reference DLLs keep their names across builds but must match this runtime's plugin API exactly, so the
+  // browser always revalidates them instead of reusing a cached copy from an earlier build.
   const get = async path => {
-    const response = await fetch(path);
+    const response = await fetch(path, { cache: 'no-cache' });
     if (!response.ok) throw new Error(path + ' (' + response.status + ')');
     return response;
   };
