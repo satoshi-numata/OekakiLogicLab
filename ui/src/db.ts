@@ -11,7 +11,7 @@ import {
 import { renameInSettings, upgradeIds } from './files';
 
 export const DB_NAME = 'oekaki-logic-lab';
-export const DB_VERSION = 7;
+export const DB_VERSION = 8;
 
 export interface Stores {
   puzzles: PuzzleRecord;
@@ -27,8 +27,8 @@ const keyPaths: Record<StoreName, string> = {
 };
 /**
  * Stores of a new database. Schemas v1–v4 also had `pluginVersions` (numbered versions, keyed
- * `${pluginId}@${version}`); v5 no longer uses it and leaves it as it was in databases that have it. Databases made
- * by earlier builds (v4–v7) also have `experiments`; the app no longer reads it and leaves its records as they are.
+ * `${pluginId}@${version}`); v5 no longer uses it and leaves it as it was in databases that have it. Schemas v4–v7 also
+ * had `experiments` (batch runs); v8 deletes it with its records.
  */
 const newStores: StoreName[] = ['puzzles', 'plugins', 'artifacts', 'runs', 'settings'];
 
@@ -53,14 +53,15 @@ export class Database {
       const open = indexedDB.open(name, DB_VERSION);
       open.onupgradeneeded = event => {
         const db = open.result;
-        // Migrations run by old version. Only v7 drops data, as agreed when the cell states were renamed.
+        // Migrations run by old version. Only v7 and v8 drop data, each as asked.
+        // v8: the experiments store (batch runs, removed from the app) is deleted with its records.
         // v7: cell states are "black" and "white" (were "filled" and "empty"). Puzzles' initial cells are renamed;
-        // runs and experiments are deleted (their traces use the old states and an older plugin API).
+        // runs are deleted (their traces use the old states and an older plugin API).
         // v6: a plugin's ID is its class name (also its file name) and it has a folder of its own. Dotted IDs
         // ("human.edge-fill") become class names with the other parts as the folder; settings follow the new IDs.
         // v5: plugins keep one build (the last compile) instead of numbered versions. Each plugin gets its latest
         // version as its build; settings that named versions are read as plugin IDs (Database.settings).
-        // v4 added the experiments store (batch runs). Earlier builds made it; this one neither creates nor reads it.
+        // v4 added the experiments store (batch runs); v8 deletes it.
         // v3: records with no role are deductions; missing policy selections use system defaults.
         // v2 adds optional run.validation. An absent map means no checks yet.
         if (event.oldVersion < 1) {
@@ -94,11 +95,11 @@ export class Database {
         if (event.oldVersion < 7) {
           const tx = open.transaction!;
           tx.objectStore('runs').clear();
-          if (db.objectStoreNames.contains('experiments')) tx.objectStore('experiments').clear();
           const puzzles = tx.objectStore('puzzles');
           const all = puzzles.getAll();
           all.onsuccess = () => { for (const puzzle of all.result as PuzzleRecord[]) puzzles.put(upgradeCellStates(puzzle)); };
         }
+        if (event.oldVersion < 8 && db.objectStoreNames.contains('experiments')) db.deleteObjectStore('experiments');
       };
       open.onsuccess = () => resolve(new Database(open.result));
       open.onerror = () => reject(open.error);

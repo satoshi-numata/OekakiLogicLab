@@ -89,6 +89,11 @@ public class Fixture : BoardDeductionPlugin
     await button('問題を検証').click();
     await panel.getByText('前提盤面が矛盾（UNSAT_PRESTATE）', { exact: true }).waitFor();
     assert((await panel.getByTestId('validation-solutions').innerText()).includes('解がないため、終了盤面はありません'), 'no end board without a solution');
+    // The version and store names of the database, read in the page.
+    const storesOf = () => new Promise(resolve => {
+      const open = indexedDB.open('oekaki-logic-lab');
+      open.onsuccess = () => { const db = open.result; resolve({ version: db.version, stores: [...db.objectStoreNames] }); db.close(); };
+    });
     // Upgrade a genuine v1 store in a different isolated browser context. Since v7 (cell states renamed to black and
     // white) stored runs are deleted and puzzles' initial cells are renamed.
     const old = await page.context().browser().newContext();
@@ -122,9 +127,38 @@ public class Fixture : BoardDeductionPlugin
         runs: (await window.__lab.db.all('runs')).length,
         states: (await window.__lab.db.get('puzzles', 'old-puzzle'))?.initialCells.map(c => c.state).join(),
       }));
+      Object.assign(migrated, await previous.evaluate(storesOf));
       assert(migrated.runs === 0 && migrated.states === 'black,white', 'v1 store not upgraded to v7: ' + JSON.stringify(migrated));
+      assert(migrated.version === 8 && !migrated.stores.includes('experiments'), 'v1 store not upgraded to v8: ' + JSON.stringify(migrated));
     } finally { await old.close(); }
+    // A v7 store from a build that had experiments: v8 deletes the experiments store and keeps everything else.
+    const v7 = await page.context().browser().newContext();
+    try {
+      const previous = await v7.newPage();
+      await previous.goto(new URL('validator/check-worker.js', page.url()).href);
+      const record = await tab.evaluate(async () => (await window.__lab.db.all('runs'))[0]);
+      await previous.evaluate(record => new Promise((resolve, reject) => {
+        const open = indexedDB.open('oekaki-logic-lab', 7);
+        open.onupgradeneeded = () => {
+          const db = open.result;
+          for (const [name, keyPath] of Object.entries({
+            puzzles: 'id', plugins: 'id', artifacts: 'hash', runs: 'id', settings: 'id', experiments: 'id',
+          })) {
+            const store = db.createObjectStore(name, { keyPath });
+            if (name === 'runs') { store.createIndex('puzzleId', 'puzzleId'); store.put(record); }
+            if (name === 'experiments') store.put({ id: 'old-experiment', state: 'done', runs: [], definition: { conditions: [] } });
+          }
+        };
+        open.onerror = () => reject(open.error);
+        open.onsuccess = () => { open.result.close(); resolve(); };
+      }), record);
+      await previous.goto(page.url().split('#')[0] + '#/runs');
+      await previous.waitForFunction(() => window.__lab?.db, null, { timeout: 30000 });
+      const migrated = { runs: await previous.evaluate(async () => (await window.__lab.db.all('runs')).length), ...await previous.evaluate(storesOf) };
+      assert(migrated.runs === 1 && migrated.version === 8 && !migrated.stores.includes('experiments'),
+        'v7 store not upgraded to v8 (experiments deleted, runs kept): ' + JSON.stringify(migrated));
+    } finally { await v7.close(); }
     assert(errors.length === 0, errors.join('\n'));
-    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 → v7 migration (runs deleted, puzzles renamed), puzzle multiplicity, end boards and unsatisfiable clues. A13 inputs exported.';
+    return 'A09, A10, A11: lazy verification, limit, witness, persistence, identical repeated trace. v1 → v8 migration (runs deleted, puzzles renamed, no experiments), v7 → v8 (experiments deleted, runs kept), puzzle multiplicity, end boards and unsatisfiable clues. A13 inputs exported.';
   } finally { await ctx.close(); }
 }
