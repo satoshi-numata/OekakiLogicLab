@@ -1,6 +1,6 @@
 namespace OekakiLogic.Engine.Tests;
 
-// Test-only fixtures. None of these performs Nonogram reasoning: they return hard-coded assignments,
+// Test-only fixtures. None of these performs Nonogram reasoning: they write hard-coded assignments,
 // read an answer key written in the test, or follow a script. They are never part of an experiment set.
 
 internal static class Puzzles
@@ -37,52 +37,64 @@ internal static class Bind
     public static PluginBinding Fixture(string id, IDeductionPlugin algorithm) => new("fixture." + id, "0.0.1", algorithm);
 }
 
-/// <summary>Yields the same hard-coded deductions on every call.</summary>
-internal sealed class FixedDeductions(params Deduction[] deductions) : IDeductionPlugin
+//// <summary>Writes the same hard-coded cells on every call.</summary>
+internal sealed class FixedWrites(params CellAssignment[] writes) : IDeductionPlugin
 {
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board) => deductions;
+    public void Infer(IBoard board)
+    {
+        foreach (var (cell, state) in writes) board[cell] = state;
+    }
 }
 
-/// <summary>Never deduces anything.</summary>
+/// <summary>Never writes anything.</summary>
 internal sealed class Silent : IDeductionPlugin
 {
     public int Calls { get; private set; }
 
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board)
-    {
-        Calls++;
-        return [];
-    }
+    public void Infer(IBoard board) => Calls++;
 }
 
 /// <summary>Delegates to a lambda written in the test.</summary>
-internal sealed class Scripted(Func<IReadOnlyBoard, IEnumerable<Deduction>> infer) : IDeductionPlugin
+internal sealed class Scripted(Action<IBoard> infer) : IDeductionPlugin
 {
     public int Calls { get; private set; }
 
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board)
+    public void Infer(IBoard board)
     {
         Calls++;
-        return infer(board);
+        infer(board);
     }
 }
 
-/// <summary>Copies an answer key written in the test, one unknown cell per deduction (row-major).</summary>
+/// <summary>A line-unit fixture that delegates each line to a lambda written in the test.</summary>
+internal sealed class ScriptedLine(Action<ILine> infer) : LineDeductionPlugin
+{
+    public int Calls { get; private set; }
+
+    public override void InferLine(ILine line)
+    {
+        Calls++;
+        infer(line);
+    }
+}
+
+/// <summary>Copies an answer key written in the test: the first unknown cell (row-major) per call.</summary>
 internal sealed class AnswerKey(string[] answer) : IDeductionPlugin
 {
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board)
+    public void Infer(IBoard board)
     {
         for (var y = 0; y < board.Height; y++)
         for (var x = 0; x < board.Width; x++)
         {
             if (board[x, y] != CellState.Unknown) continue;
-            var state = answer[y][x] == '#' ? CellState.Filled : CellState.Empty;
-            yield return new Deduction([new CellAssignment(x, y, state)], new Evidence([], [], "answer key fixture"));
+            board[x, y] = answer[y][x] == '#' ? CellState.Filled : CellState.Empty;
+            board.Explain("answer key fixture");
+            return;
         }
     }
 }
 
-/// <summary>A clock that only moves when the test (or a fixture plugin) advances it.</summary>
+// <summary>A clock that only moves when the test (or a fixture plugin) advances it.</summary>
 internal sealed class ManualTime : TimeProvider
 {
     private long ticks;
@@ -96,9 +108,13 @@ internal sealed class ManualTime : TimeProvider
 
 internal static class Make
 {
-    public static Deduction Fill(params (int X, int Y)[] cells) =>
-        new([.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.Filled))], new Evidence([], [], "fixture"));
+    public static CellAssignment[] Fill(params (int X, int Y)[] cells) =>
+        [.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.Filled))];
 
-    public static Deduction Blank(params (int X, int Y)[] cells) =>
-        new([.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.Empty))], new Evidence([], [], "fixture"));
+    public static CellAssignment[] Blank(params (int X, int Y)[] cells) =>
+        [.. cells.Select(c => new CellAssignment(c.X, c.Y, CellState.Empty))];
+
+    /// <summary>Cross5 with its center already black.</summary>
+    public static Puzzle CrossWithCenter() =>
+        new(5, 5, Puzzles.Cross5().RowClues, Puzzles.Cross5().ColumnClues, [new CellAssignment(2, 2, CellState.Filled)]);
 }

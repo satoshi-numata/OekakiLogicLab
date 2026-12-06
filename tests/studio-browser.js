@@ -69,36 +69,36 @@ async page => {
     const cursorTitle = expected => tab.waitForFunction(t =>
       document.querySelector('[data-testid=cursor-reference] .ref-entry-title')?.textContent.replace(/\s+/g, '') === t, expected, { timeout: 20000 });
     await token('board').click();
-    await cursorTitle('interfaceIReadOnlyBoard');
+    await cursorTitle('interfaceIBoard');
     const onVariable = await cursorCard.innerText();
-    check('caret on a parameter shows its API type', onVariable.includes('board') && onVariable.includes('IReadOnlyBoard'), onVariable.slice(0, 160));
+    check('caret on a parameter shows its API type', onVariable.includes('board') && onVariable.includes('IBoard'), onVariable.slice(0, 160));
 
     await token('Lines').click();
-    await cursorTitle('IReadOnlyBoard.Lines');
+    await cursorTitle('IBoard.Lines');
     const onMember = await cursorCard.innerText();
-    check('caret on a member shows the member entry', onMember.includes('IReadOnlyBoard') && onMember.includes('全行のあとに全列'), onMember.slice(0, 200));
+    check('caret on a member shows the member entry', onMember.includes('IBoard') && onMember.includes('全行のあとに全列'), onMember.slice(0, 200));
 
     await token('Infer').click();
     await cursorTitle('DeductionPlugin.Infer');
     check('caret on the override resolves to the base member', (await cursorCard.innerText()).includes('DeductionPlugin'), await cursorCard.innerText());
 
     await token('Lines').hover();
-    const hover = tab.locator('.monaco-hover:not(.hidden)', { hasText: 'IReadOnlyBoard.Lines' });
+    const hover = tab.locator('.monaco-hover:not(.hidden)', { hasText: 'IBoard.Lines' });
     await hover.waitFor({ timeout: 20000 });
     check('hovering an API name shows its reference text', (await hover.innerText()).includes('全行のあとに全列'), await hover.innerText());
     await tab.mouse.move(5, 5);
 
     await token('Lines').click();
     await tab.keyboard.press('F1');
-    await tab.waitForFunction(() => document.querySelector('#api-IReadOnlyBoard-Lines.flash'), null, { timeout: 20000 });
+    await tab.waitForFunction(() => document.querySelector('#api-IBoard-Lines.flash'), null, { timeout: 20000 });
     await tab.waitForTimeout(700);
-    const target = await box('#api-IReadOnlyBoard-Lines');
+    const target = await box('#api-IBoard-Lines');
     const panel = await box('[data-testid=api-reference]');
     check('F1 scrolls the reference to the member', target.y >= panel.y - 1 && target.y < panel.y + panel.height, { target, panel });
 
     // ---- Links, search, insert ----------------------------------------------------------------------
-    await tab.locator('#api-IReadOnlyBoard-GetRow .ref-link[data-type=IReadOnlyLine]').first().click();
-    await tab.waitForFunction(() => document.querySelector('#api-IReadOnlyLine')?.open, null, { timeout: 5000 });
+    await tab.locator('#api-IBoard-GetRow .ref-link[data-type=ILine]').first().click();
+    await tab.waitForFunction(() => document.querySelector('#api-ILine')?.open, null, { timeout: 5000 });
     check('type names in signatures link to their entry', true, null);
 
     await tab.getByLabel('API リファレンスを検索').fill('ヒント');
@@ -107,7 +107,7 @@ async page => {
     await tab.getByLabel('API リファレンスを検索').fill('');
 
     await token('Lines').click();
-    await cursorTitle('IReadOnlyBoard.Lines');
+    await cursorTitle('IBoard.Lines');
     const draft = () => tab.evaluate(async () => (await window.__lab.db.get('plugins', 'Reference')).draft);
     const draftWhere = async test => {
       for (let i = 0; i < 50; i++) {
@@ -270,7 +270,7 @@ async page => {
       await dialog.getByLabel('新しいプラグインのクラス名').blur();
       return dialog.locator('#new-plugin-name-help').innerText();
     };
-    const errorsFor = { same: await nameHelp('Reference'), cased: await nameHelp('reference'), keyword: await nameHelp('class'), dotted: await nameHelp('human.edge'), api: await nameHelp('Deduction') };
+    const errorsFor = { same: await nameHelp('Reference'), cased: await nameHelp('reference'), keyword: await nameHelp('class'), dotted: await nameHelp('human.edge'), api: await nameHelp('IBoard') };
     check('the dialog asks for the parent class, shown by class name with its kind in parentheses',
       kinds.join('|') === 'BoardDeductionPlugin（ボード単位の推論）|LineDeductionPlugin（ライン単位の推論）|CompletionPlugin（完成判定）|StrategyPlugin（選択戦略）'
         && await dialog.getByLabel('新しいプラグインの種類').count() === 0, kinds);
@@ -378,14 +378,14 @@ async page => {
     const lineDraft = await draftOf('LineSample');
     check('choosing LineDeductionPlugin starts from the line template',
       lineHint.includes('1 本ずつ') && linePreview.includes('public sealed class LineSample : LineDeductionPlugin')
-        && lineDraft.includes('public sealed class LineSample : LineDeductionPlugin') && lineDraft.includes('InferLine(IReadOnlyLine line')
+        && lineDraft.includes('public sealed class LineSample : LineDeductionPlugin') && lineDraft.includes('InferLine(ILine line')
         && (await lineRow.getAttribute('title')).includes('Deduction（ライン単位）'),
       { lineHint, linePreview });
     const lineGuide = await tab.locator('.ref-guide').innerText();
-    check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('deduction.outside-line'), lineGuide.slice(0, 300));
+    check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('line.SetTag(i, layer'), lineGuide.slice(0, 300));
     await token('InferLine').click();
     await cursorTitle('LineDeductionPlugin.InferLine');
-    check('caret on InferLine resolves to LineDeductionPlugin.InferLine', (await cursorCard.innerText()).includes('IReadOnlyLine line'), await cursorCard.innerText());
+    check('caret on InferLine resolves to LineDeductionPlugin.InferLine', (await cursorCard.innerText()).includes('ILine line'), await cursorCard.innerText());
 
     const diagnosticsTab = tab.getByRole('tab', { name: /^コード診断/ });
     if ((await diagnosticsTab.getAttribute('aria-selected')) !== 'true') await diagnosticsTab.click();
@@ -399,8 +399,8 @@ async page => {
         get.onsuccess = () => { const b = get.result.build; ok({ unit: b.unit, role: b.role, apiVersion: b.apiVersion, description: b.description }); open.result.close(); };
       };
     }));
-    check('a compiled line Deduction is recorded as role deduction, unit line, API v4, with what Describe() returned',
-      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 4 && lineBuild.description === 'このプラグインの特徴', lineBuild);
+    check('a compiled line Deduction is recorded as role deduction, unit line, API v5, with what Describe() returned',
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 5 && lineBuild.description === 'このプラグインの特徴', lineBuild);
 
     // Describe(): the compile asks the plugin for its description and shows it in the info tab and the list.
     const lineSource = await draftOf('LineSample');
@@ -433,7 +433,7 @@ async page => {
 
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
-    await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Old : DeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) { yield break; }\n}\n');
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : DeductionPlugin\n{\n    public override void Infer(IBoard board) { }\n}\n');
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('直接継承できません'), null, { timeout: 30000 });
     const oldStyle = await tab.locator('[data-testid=diagnostics]').innerText();
     check('inheriting DeductionPlugin directly is explained as a compile error naming both bases',
@@ -442,11 +442,21 @@ async page => {
 
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
-    await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Old : BoardDeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) { yield break; }\n}\n');
+    await tab.keyboard.insertText('using System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Old : BoardDeductionPlugin\n{\n    public override void Infer(IBoard board, CancellationToken ct) { }\n}\n');
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CancellationToken を受け取りません'), null, { timeout: 30000 });
     const withToken = await tab.locator('[data-testid=diagnostics]').innerText();
-    check('an Infer that takes a CancellationToken is explained: rewrite it as Infer(IReadOnlyBoard board) and throw on problems',
-      withToken.includes('Infer(IReadOnlyBoard board)') && withToken.includes('例外'), withToken);
+    check('an Infer that takes a CancellationToken is explained: drop the argument and throw on problems',
+      withToken.includes('引数から除いて') && withToken.includes('例外'), withToken);
+    await tab.keyboard.press(`${mod}+z`);
+
+    // A Deduction written for API v4 (returning deductions from a read-only line) is explained in terms of v5.
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText('using System.Collections.Generic;\nusing OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line) { yield break; }\n}\n');
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('推論を返さず'), null, { timeout: 30000 });
+    const returning = await tab.locator('[data-testid=diagnostics]').innerText();
+    check('an InferLine that returns deductions is explained: write into ILine, and Deduction and Evidence are gone',
+      returning.includes('void InferLine(ILine line)') && returning.includes('SetTag') && returning.includes('Deduction と Evidence はなくなりました'), returning);
     await tab.keyboard.press(`${mod}+z`);
 
     // ---- Explorer rows and deleting from the list ----------------------------------------------------

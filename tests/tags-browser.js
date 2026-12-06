@@ -1,0 +1,156 @@
+// Inference tags in Chrome (plugin API v5): a Deduction writes cells and tags into the board it is given, each call is
+// one step, tags stay on the board, the Solve page shows them by layer, a step can be played back one operation at a
+// time, a branch keeps the tags, and a plugin that toggles a tag stalls instead of looping. The fixtures write fixed
+// marks (bookkeeping, no reasoning). Run with `playwright-cli -s=<session> run-code --filename=tests/tags-browser.js`
+// on a page that has the locally served app (npm start) open. A fresh browser context (empty IndexedDB) is used.
+async page => {
+  const context = await page.context().browser().newContext();
+  const checks = [];
+  try {
+    const tab = await context.newPage();
+    const errors = [];
+    tab.on('pageerror', e => errors.push(String(e)));
+    const check = (name, passed, detail) => {
+      if (!passed) throw new Error(name + ': ' + JSON.stringify(detail));
+      checks.push(name);
+    };
+    const url = page.url().split('#')[0];
+    await tab.goto(url + '#/studio');
+    await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
+    const button = name => tab.getByRole('button', { name, exact: true });
+    const create = async (id, kind, source) => {
+      await tab.getByRole('button', { name: '新しいプラグイン', exact: true }).first().click();
+      await tab.getByLabel('新しいプラグインの親クラス').selectOption(kind);
+      await tab.getByLabel('新しいプラグインのクラス名').fill(id);
+      await tab.getByRole('dialog').getByRole('button', { name: '作成', exact: true }).click();
+      await tab.locator(`[data-plugin-id="${id}"][aria-current=true]`).waitFor({ timeout: 10000 });
+      await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+      await tab.keyboard.press('ControlOrMeta+a');
+      await tab.keyboard.insertText('using OekakiLogic.Api;\n' + source);
+      await button('コンパイル').click();
+      await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
+    };
+    // Marks the two ends of each row once: "L" on layer 0 at the left end, "R" on layer 1 at the right end. Row 3 also
+    // sets its first cell black (a fixed write for the 5 × 5 cross, whose middle row is all black).
+    await create('TagLine', 'line', `public sealed class TagLine : LineDeductionPlugin
+{
+    public override void InferLine(ILine line)
+    {
+        if (line.Axis != Axis.Row || line.GetTag(0, 0) != null) return;
+        line.SetTag(0, 0, "L");
+        line.SetTag(line.Length - 1, 1, "R");
+        if (line.Index == 2) line[0] = CellState.Filled;
+        line.Explain("mark row " + line.Index);
+    }
+}`);
+    // Turns a tag on and off: the second call returns to the tags seen before, which is no progress.
+    await create('Toggle', 'board', `public sealed class Toggle : BoardDeductionPlugin
+{
+    public override void Infer(IBoard board) => board.SetTag(0, 0, 2, board.GetTag(0, 0, 2) == null ? "on" : null);
+}`);
+    await create('LongTag', 'board', `public sealed class LongTag : BoardDeductionPlugin
+{
+    public override void Infer(IBoard board) => board.SetTag(0, 0, 0, new string('a', Board.MaxTagLength + 1));
+}`);
+
+    await tab.evaluate(() => { location.hash = '#/solve'; });
+    await tab.getByLabel('問題を選択').selectOption('sample-cross');
+    const only = async id => {
+      for (const box of await tab.locator('.lineup input[type=checkbox]').all()) {
+        const name = await box.evaluate(el => el.closest('li').querySelector('.link').textContent);
+        if ((await box.isChecked()) !== (name === id)) await box.click();
+      }
+    };
+    const reset = async () => { if (await button('リセット').isEnabled()) await button('リセット').click(); };
+    const waitStatus = text => tab.waitForFunction(t => document.querySelector('[data-testid=run-status]')?.textContent.includes(t), text, { timeout: 30000 });
+    const lastTrace = () => tab.evaluate(async () => (await window.__lab.db.all('runs')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1).trace);
+    const tags = () => tab.locator('.cell .tag').allTextContents();
+    const layers = tab.getByRole('group', { name: '表示するタグのレイヤー' });
+    const meta = () => tab.locator('[data-testid=run-meta]').innerText();
+
+    // ---- Tags stay on the board; each changing InferLine is one step ----------------------------
+    await only('TagLine');
+    await button('実行').click();
+    await waitStatus('STALLED');
+    const trace = await lastTrace();
+    check('each row that changed is one step: five tag steps, one of them also sets a cell; then it stalls',
+      trace.steps.length === 5 && trace.apiVersion === 5 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
+        && trace.steps[2].operations.map(o => o.op).join() === 'tag,tag,cell,explain' && trace.steps[0].assignments.length === 0
+        && trace.steps[2].explanation === 'mark row 2', trace.steps.map(s => s.operations));
+    const all = await tags();
+    check('the board shows every layer by default (10 tags)', all.length === 10 && all.filter(t => t === 'L').length === 5, all);
+    await layers.getByRole('button', { name: 'レイヤー 0（タグあり）' }).click();
+    const layer0 = await tags();
+    await layers.getByRole('button', { name: 'レイヤー 1（タグあり）' }).click();
+    const layer1 = await tags();
+    await layers.getByRole('button', { name: 'なし', exact: true }).click();
+    const none = await tags();
+    check('the layer picker shows one layer at a time, marks the layers in use, or hides the tags',
+      layer0.join('') === 'LLLLL' && layer1.join('') === 'RRRRR' && none.length === 0
+        && await layers.getByRole('button', { name: 'レイヤー 2', exact: true }).count() === 1, { layer0, layer1, none });
+    await layers.getByRole('button', { name: 'すべて', exact: true }).click();
+
+    // ---- Per-operation playback --------------------------------------------------------------
+    await tab.locator('.steps li').nth(3).getByRole('button').click();
+    const history = await tab.locator('.steps li').nth(3).innerText();
+    const operations = tab.getByRole('list', { name: 'この一手の操作' });
+    check('the history describes a step by its cells and tags, and lists its operations',
+      history.includes('黒 1 マス') && history.includes('タグ 2') && history.includes('3 行目')
+        && await operations.getByRole('listitem').count() === 4, history);
+    await operations.getByRole('button').first().click();
+    const afterOne = { tags: (await tags()).length, current: await tab.locator('.cell.current').count(), filled: await tab.locator('.cell.filled').count(),
+      label: await tab.getByRole('grid').getAttribute('aria-label') };
+    await button('1 操作進む').click();
+    await button('1 操作進む').click();
+    const afterThree = { tags: (await tags()).length, filled: await tab.locator('.cell.filled').count(), current: await tab.locator('.cell.current[data-x="0"][data-y="2"]').count() };
+    await button('1 操作戻る').click();
+    await button('1 操作戻る').click();
+    await button('1 操作戻る').click();
+    const before = { tags: (await tags()).length, revision: await tab.locator('.revision').innerText() };
+    check('a step plays back one operation at a time, forward and back',
+      afterOne.tags === 5 && afterOne.current === 1 && afterOne.filled === 0 && afterOne.label.includes('操作 1')
+        && afterThree.tags === 6 && afterThree.filled === 1 && afterThree.current === 1
+        && before.tags === 4 && before.revision.includes('操作 0'), { afterOne, afterThree, before });
+
+    // ---- A branch keeps the tags ----------------------------------------------------------------
+    await tab.locator('.steps li').nth(2).getByRole('button').click();
+    await button('この盤面から分岐').click();
+    const branched = { tags: (await tags()).length, meta: await meta() };
+    await button('実行').click();
+    await waitStatus('STALLED');
+    const continued = await lastTrace();
+    check('a branch starts from the board with its tags, and the run goes on from them',
+      branched.tags === 4 && branched.meta.startsWith('0 手') && continued.initialTags.length === 4
+        && continued.steps.length === 3 && continued.steps[0].line.index === 2, { branched, steps: continued.steps.length });
+
+    // ---- Try previews tags; toggling stalls; an invalid tag is INVALID_DEDUCTION -----------------
+    await reset();
+    await button('問題の初期盤面に戻す').click();
+    await tab.locator('.lineup li', { hasText: 'TagLine' }).getByRole('button', { name: '試す' }).click();
+    await tab.locator('[aria-label=試行の結果]').waitFor({ timeout: 20000 });
+    check('Try shows the tags a call would write without advancing the run',
+      await tab.locator('.cell.tag-changed').count() === 2 && (await tags()).length === 2 && (await meta()).startsWith('0 手'), await meta());
+    await button('閉じる').click();
+    await reset(); // Try started a session; the lineup is fixed until it is reset
+
+    await only('Toggle');
+    await button('実行').click();
+    await waitStatus('STALLED');
+    const toggled = await lastTrace();
+    check('a plugin that turns a tag on and off stalls after one step instead of looping',
+      toggled.steps.length === 1 && toggled.steps[0].operations[0].tag === 'on', toggled.steps);
+
+    await reset();
+    await only('LongTag');
+    await button('実行').click();
+    await waitStatus('INVALID_DEDUCTION');
+    const invalid = await tab.locator('.termination').innerText();
+    check('a tag longer than Board.MaxTagLength ends the run as INVALID_DEDUCTION (tag.invalid)', invalid.includes('tag.invalid'), invalid);
+    check('no page errors', errors.length === 0, errors);
+    return { passed: checks.length, checks };
+  } catch (error) {
+    throw new Error(`${error.message}\n(after ${checks.length} checks; last: ${checks.at(-1) ?? 'none'})`);
+  } finally {
+    await context.close();
+  }
+}

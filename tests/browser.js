@@ -12,20 +12,26 @@ async page => {
   };
   const mod = (await page.evaluate(() => navigator.platform.includes('Mac'))) ? 'Meta' : 'Control';
 
-  const using = 'using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n';
+  const using = 'using System.Collections.Generic;\nusing OekakiLogic.Api;\n';
   const plugin = (name, body, members = '') =>
-    `${using}public sealed class ${name} : BoardDeductionPlugin\n{\n${members}    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)\n    {\n        ${body}\n    }\n}\n`;
-  // Test-only rule: the known answer of the 5x5 cross sample, one row per deduction.
-  const fixedCross = plugin('FixedCross', `for (var y = 0; y < board.Height; y++)
-        {
-            var cells = new List<CellAssignment>();
-            for (var x = 0; x < board.Width; x++)
-                cells.Add(new CellAssignment(x, y, Answer[y][x] == '#' ? CellState.Filled : CellState.Empty));
-            yield return new Deduction(cells, Evidence.FromLine(LineRef.Row(y), "test fixture row " + y));
-        }`, '    private static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];\n');
+    `${using}public sealed class ${name} : BoardDeductionPlugin\n{\n${members}    public override void Infer(IBoard board)\n    {\n        ${body}\n    }\n}\n`;
+  // Test-only rule: the known answer of the 5x5 cross sample, written one row per call (line unit, rows only).
+  const fixedCross = `${using}public sealed class FixedCross : LineDeductionPlugin
+{
+    private static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];
+    public override void InferLine(ILine line)
+    {
+        if (line.Axis != Axis.Row) return;
+        for (var x = 0; x < line.Length; x++)
+            line[x] = Answer[line.Index][x] == '#' ? CellState.Filled : CellState.Empty;
+        line.Explain("test fixture row " + line.Index);
+    }
+}
+`;
   const throws = plugin('Throws', 'throw new System.InvalidOperationException("test failure");');
   const loops = plugin('Loops', 'while (true) { }');
-  const endless = plugin('Endless', 'while (true) yield return new Deduction([new CellAssignment(0, 0, CellState.Empty)], Evidence.FromLine(LineRef.Row(0), "repeat"));');
+  // Test-only fault: a tag that never settles (a counter), so every call is a new tag state.
+  const endless = plugin('Endless', 'board.SetTag(0, 0, 0, (count++).ToString());', '    private int count;\n');
 
   async function openApp(context) {
     const tab = await context.newPage();
@@ -118,7 +124,7 @@ async page => {
     await completion('board.GetRow(0)', 'Clues', 'GetRow');
 
     // A07: a type error is located, blocks the compile, and formatting keeps the meaning.
-    await setSource(plugin('Broken', 'int count = "text";\n        yield break;'));
+    await setSource(plugin('Broken', 'int count = "text";'));
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CS0029'), null, { timeout: 30000 });
     const diagText = await diagnostics().innerText();
     // Show the top of the source so the rendered lines start at line 1.
@@ -131,7 +137,7 @@ async page => {
     await button('コンパイル').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
     check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('Scratch')) === undefined && (await compileState()).includes('まだ実行には使えません'), await compileState());
-    const messy = plugin('Scratch', 'for(var i=0;i<board.Width;i++){var c=board[i,0];}\n  yield break;');
+    const messy = plugin('Scratch', 'for(var i=0;i<board.Width;i++){var c=board[i,0];}');
     await setSource(messy);
     await waitClean();
     check('there is no format button (Monaco formats with Shift+Alt+F)', await button('整形').count() === 0, null);
@@ -176,7 +182,7 @@ async page => {
     await button('1 手進める').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=run-meta]')?.textContent.startsWith('1 手'), null, { timeout: 30000 });
     const changed = await tab.locator('.cell.changed').count();
-    check('one step sets row 1 and highlights it with its evidence line', changed === 5 && (await tab.locator('.clue.row.active').count()) === 1, { changed });
+    check('one step sets row 1 and highlights the line it was called on', changed === 5 && (await tab.locator('.clue.row.active').count()) === 1, { changed });
     check('history lists the accepted step', (await tab.locator('.steps li').count()) === 2, await tab.locator('.steps').innerText());
 
     // Edit and compile code that throws while the run is paused at step 1.
@@ -235,12 +241,20 @@ async page => {
     check('Stop terminates a stuck plugin and records CANCELLED', (await tab.locator('.termination').innerText()).includes('cancelled.terminated'), null);
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 60000 });
 
-    // Endless enumeration of an already-known cell.
+    // Tags that never settle: each call is a new step, until the step limit.
+    await go('data');
+    await tab.getByLabel('最大手数').fill('300');
+    await button('設定を保存').click();
+    await go('solve');
     await reset();
     await only('Endless');
     await button('実行').click();
     await tab.waitForFunction(() => /LIMIT_REACHED|TIMEOUT/.test(document.querySelector('[data-testid=run-status]')?.textContent), null, { timeout: 30000 });
-    check('A05 endless enumeration ends by a limit', true, await status());
+    check('A05 tags that never settle end by the step limit', (await status()).includes('LIMIT_REACHED') && (await meta()).startsWith('300 手'), { status: await status(), meta: await meta() });
+    await go('data');
+    await tab.getByLabel('最大手数').fill('');
+    await button('設定を保存').click();
+    await go('solve');
 
     // Try: preview without changing the board.
     await reset();

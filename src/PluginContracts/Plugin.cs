@@ -4,13 +4,14 @@ namespace OekakiLogic.Api;
 public abstract class Plugin
 {
     /// <summary>
-    /// 3: a Deduction is written as <see cref="BoardDeductionPlugin"/> or <see cref="LineDeductionPlugin"/>;
-    /// <see cref="DeductionPlugin"/> can no longer be inherited directly (API v2 sources do not compile).
-    /// 4: no plugin method takes a CancellationToken (<see cref="DeductionPlugin.Infer"/>, <see cref="LineDeductionPlugin.InferLine"/>,
-    /// <see cref="CompletionPlugin.Check"/>, <see cref="StrategyPlugin.SelectNext"/>); a plugin that cannot go on throws an exception. Only this version is supported: builds of earlier versions do not
-    /// load and must be rewritten and compiled again.
+    /// 5: a Deduction writes into the board it is given instead of returning deductions:
+    /// <see cref="DeductionPlugin.Infer"/> takes an <see cref="IBoard"/> and <see cref="LineDeductionPlugin.InferLine"/> an
+    /// <see cref="ILine"/>, both return nothing. Cells are set through the indexers, and each cell has
+    /// <see cref="Board.LayerCount"/> layers of string tags that stay on the board across calls. Each call that changes the
+    /// board is one step. No plugin method takes a CancellationToken; a plugin that cannot go on throws an exception.
+    /// Only this version is supported: builds of earlier versions do not load and must be rewritten and compiled again.
     /// </summary>
-    public const int ApiVersion = 4;
+    public const int ApiVersion = 5;
 
     /// <summary>
     /// A short text on what this plugin does, shown in the studio and on the Solve page. The app calls it once after each
@@ -22,7 +23,7 @@ public abstract class Plugin
 /// <summary>The Deduction role. Plugins inherit <see cref="BoardDeductionPlugin"/> or <see cref="LineDeductionPlugin"/>.</summary>
 public interface IDeductionPlugin
 {
-    IEnumerable<Deduction> Infer(IReadOnlyBoard board);
+    void Infer(IBoard board);
 }
 
 /// <summary>
@@ -34,11 +35,12 @@ public abstract class DeductionPlugin : Plugin, IDeductionPlugin
     private protected DeductionPlugin() { }
 
     /// <summary>
-    /// Lists what the board allows to be deduced, in the order to try. When the plugin cannot go on (a broken assumption
-    /// of its own), it throws, typically <see cref="InvalidOperationException"/>; the engine ends the run as PLUGIN_ERROR
-    /// and records the exception. Stopping and time limits are the engine's: it stops between yielded deductions.
+    /// Deduces on the board: sets cells to black or white and writes tags. What it wrote becomes one step when it returns
+    /// (a call that changes nothing is not a step). When the plugin cannot go on (a broken assumption of its own), it
+    /// throws, typically <see cref="InvalidOperationException"/>; the engine ends the run as PLUGIN_ERROR, records the
+    /// exception and discards what the call wrote.
     /// </summary>
-    public abstract IEnumerable<Deduction> Infer(IReadOnlyBoard board);
+    public abstract void Infer(IBoard board);
 }
 
 /// <summary>A Deduction that reads the whole board and may relate several rows and columns.</summary>
@@ -47,21 +49,19 @@ public abstract class BoardDeductionPlugin : DeductionPlugin
 }
 
 /// <summary>
-/// A Deduction that reads one row or column at a time: <see cref="InferLine"/> sees only that line's clues and cells,
-/// and may only assign cells of that line. The engine calls it for every row (top to bottom), then every column
-/// (left to right); an assignment outside the line ends the run as INVALID_DEDUCTION (deduction.outside-line).
+/// A Deduction that reads one row or column at a time: <see cref="InferLine"/> sees only that line's clues, cells and
+/// tags, and may only write to that line. The engine calls it for every row (top to bottom), then every column
+/// (left to right); each call that changes the line is one step.
 /// </summary>
 public abstract class LineDeductionPlugin : DeductionPlugin
 {
-    /// <summary>Lists what this line allows to be deduced. Problems are reported by throwing, as for <see cref="DeductionPlugin.Infer"/>.</summary>
-    public abstract IEnumerable<Deduction> InferLine(IReadOnlyLine line);
+    /// <summary>Deduces on one line. Problems are reported by throwing, as for <see cref="DeductionPlugin.Infer"/>.</summary>
+    public abstract void InferLine(ILine line);
 
-    /// <summary>Calls <see cref="InferLine"/> for each line in <see cref="IReadOnlyBoard.Lines"/> order (rows, then columns).</summary>
-    public sealed override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
+    /// <summary>Calls <see cref="InferLine"/> for each line in <see cref="IBoard.Lines"/> order (rows, then columns).</summary>
+    public sealed override void Infer(IBoard board)
     {
-        foreach (var line in board.Lines)
-            foreach (var deduction in InferLine(line) ?? [])
-                yield return deduction;
+        foreach (var line in board.Lines) InferLine(line);
     }
 }
 

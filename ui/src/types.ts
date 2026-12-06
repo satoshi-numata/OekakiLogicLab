@@ -8,7 +8,20 @@ export interface Cell { x: number; y: number }
 export interface LineRef { axis: Axis; index: number }
 export interface Assignment extends Cell { state: Known }
 
+/** Evidence as recorded by engine 0.2 (plugin API v4 and earlier), when a Deduction returned it. */
 export interface Evidence { cells: Cell[]; lines: LineRef[]; explanation: string }
+
+/** Inference-tag layers per cell (Board.LayerCount). */
+export const LAYER_COUNT = 8;
+
+/** A tag on one layer of one cell (null: cleared). */
+export interface TagEntry extends Cell { layer: number; tag: string | null }
+
+/** One write a plugin made during a step, in order. */
+export type Operation =
+  | { op: 'cell'; x: number; y: number; state: Known }
+  | { op: 'tag'; x: number; y: number; layer: number; tag: string | null }
+  | { op: 'explain'; text: string };
 
 export interface StepEvent {
   stepIndex: number;
@@ -16,9 +29,17 @@ export interface StepEvent {
   afterRevision: number;
   pluginId: string;
   pluginVersion: string;
+  /** The writes in order (engine 0.3+). Older records have only assignments and evidence: see operationsOf. */
+  operations?: Operation[];
+  /** The line a line-unit plugin was called on (engine 0.3+). */
+  line?: LineRef | null;
+  /** Cells this step set (derived from the operations). */
   assignments: Assignment[];
   alreadyKnown: Assignment[];
-  evidence: Evidence;
+  /** The Explain texts joined by newlines (engine 0.3+). */
+  explanation?: string;
+  /** Engine 0.2 only. */
+  evidence?: Evidence;
 }
 
 export type RunStatus =
@@ -32,7 +53,8 @@ export interface Termination {
   code: string;
   message: string;
   pluginId: string | null;
-  deductionIndex: number | null;
+  /** Engine 0.2 only: which listed deduction was invalid. */
+  deductionIndex?: number | null;
   exceptionType: string | null;
   cell: Cell | null;
   lines: LineRef[];
@@ -68,7 +90,6 @@ export interface PluginRef { role?: PluginRole; pluginId: string; version: strin
 
 export interface Limits {
   maxSteps: number | null;
-  maxDeductionsPerCall: number;
   perCallMs: number | null;
   runMs: number | null;
 }
@@ -82,6 +103,8 @@ export interface Trace {
   plugins: PluginRef[];
   limits: Limits;
   initialBoard: string[] | null;
+  /** Tags on the start board (a branch from a tagged board). */
+  initialTags?: TagEntry[];
   status: RunStatus;
   termination: Termination | null;
   steps: StepEvent[];
@@ -91,9 +114,12 @@ export interface PluginStatistics {
   pluginId: string;
   calls: number;
   acceptedSteps: number;
-  examinedDeductions: number;
+  /** Engine 0.2 only. */
+  examinedDeductions?: number;
   newCells: number;
   newFilled: number;
+  /** Tag writes (including clears) in accepted steps (engine 0.3+). */
+  tagWrites?: number;
   elapsedMs: number;
 }
 
@@ -181,14 +207,14 @@ export interface Settings {
 export const defaultSettings: Settings = {
   id: 'settings',
   lineup: [], completion: null, strategy: null,
-  limits: { maxSteps: null, maxDeductionsPerCall: 100_000, perCallMs: 2000, runMs: 30_000 },
+  limits: { maxSteps: null, perCallMs: 2000, runMs: 30_000 },
   watchdogMs: 8000,
   cellSize: 26,
   lastPuzzleId: null,
   folders: [],
 };
 
-export const PLUGIN_API_VERSION = 4;
+export const PLUGIN_API_VERSION = 5;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';

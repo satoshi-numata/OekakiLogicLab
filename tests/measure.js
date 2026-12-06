@@ -14,10 +14,10 @@ async page => {
     const lengths = await Promise.all(responses.map(async r => Number(await r.headerValue('content-length') || 0)));
     const timings = await tab.evaluate(async () => {
       const { compiler, exec } = window.__lab;
-      const plugin = 'using System.Collections.Generic; using System.Threading; using OekakiLogic.Api; public class P : BoardDeductionPlugin { public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) { foreach (var line in board.Lines) { } yield break; } }';
+      const plugin = 'using OekakiLogic.Api; public class P : BoardDeductionPlugin { public override void Infer(IBoard board) { foreach (var line in board.Lines) { } } }';
       const scope = 'using OekakiLogic.Api; class Scope { public int N(IReadOnlyBoard board) => board.Width; }';
       const puzzle = { schemaVersion: 1, width: 20, height: 20, rowClues: Array(20).fill([10]), columnClues: Array(20).fill([10]), initialCells: [] };
-      const limits = { maxSteps: null, maxDeductionsPerCall: 100000, perCallMs: 2000, runMs: 30000 };
+      const limits = { maxSteps: null, perCallMs: 2000, runMs: 30000 };
       const sha = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(b => b.toString(16).padStart(2, '0')).join('');
       const once = async i => {
         const t0 = performance.now();

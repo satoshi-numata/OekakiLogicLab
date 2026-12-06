@@ -26,8 +26,8 @@ async page => {
     };
     for (const [id, x] of [['First', 0], ['Second', 1]]) {
       await create(id, 'board', `public sealed class ${id} : BoardDeductionPlugin {
-        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) {
-          yield return new Deduction([new CellAssignment(${x}, ${x}, CellState.Filled)], Evidence.FromLine(LineRef.Row(${x}), "fixed"));
+        public override void Infer(IBoard board) {
+          board[${x}, ${x}] = CellState.Filled;
         }
       }`);
     }

@@ -73,7 +73,7 @@ export function canonicalJson(value: unknown): string {
 
 // ---- Conditions ---------------------------------------------------------------------------
 
-export interface ContributionTotal extends PluginContribution { calls: number; examined: number; elapsedMs: number }
+export interface ContributionTotal extends PluginContribution { calls: number; tagWrites: number; elapsedMs: number }
 
 export interface ConditionSummary {
   condition: Condition;
@@ -127,7 +127,7 @@ function summarizeCondition(condition: Condition, runs: ExperimentRun[], expecte
   const byStatus: Partial<Record<RunStatus, number>> = {};
   const verification = { proven: 0, refuted: 0, unknown: 0, unsat: 0, notChecked: 0 };
   const contributions = new Map<string, ContributionTotal>(condition.deductions.map(p =>
-    [p.pluginId, { pluginId: p.pluginId, steps: 0, cells: 0, filled: 0, calls: 0, examined: 0, elapsedMs: 0 }]));
+    [p.pluginId, { pluginId: p.pluginId, steps: 0, cells: 0, filled: 0, calls: 0, tagWrites: 0, elapsedMs: 0 }]));
   let verifiedSolved = 0;
   let steps = 0;
   let cells = 0;
@@ -146,14 +146,14 @@ function summarizeCondition(condition: Condition, runs: ExperimentRun[], expecte
       default: verification.notChecked++;
     }
     for (const c of run.contributions) {
-      const total = contributions.get(c.pluginId) ?? { pluginId: c.pluginId, steps: 0, cells: 0, filled: 0, calls: 0, examined: 0, elapsedMs: 0 };
+      const total = contributions.get(c.pluginId) ?? { pluginId: c.pluginId, steps: 0, cells: 0, filled: 0, calls: 0, tagWrites: 0, elapsedMs: 0 };
       total.steps += c.steps; total.cells += c.cells; total.filled += c.filled;
       cells += c.cells;
       contributions.set(c.pluginId, total);
     }
     for (const s of run.statistics as PluginStatistics[]) {
       const total = contributions.get(s.pluginId);
-      if (total) { total.calls += s.calls; total.examined += s.examinedDeductions; total.elapsedMs += s.elapsedMs; }
+      if (total) { total.calls += s.calls; total.tagWrites += s.tagWrites ?? 0; total.elapsedMs += s.elapsedMs; }
     }
   }
   return {

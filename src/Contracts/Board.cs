@@ -26,8 +26,35 @@ public interface IReadOnlyLine : IReadOnlyList<CellState>
     /// <summary>position 番目（0 始まり）のマスの盤面上の座標。</summary>
     Cell ToCell(int position);
 
-    /// <summary>position 番目のマスを state に確定する <see cref="CellAssignment"/> を作る。盤面は変わらない。</summary>
-    CellAssignment Assign(int position, CellState state);
+    /// <summary>position 番目のマスの、レイヤー layer（0 ～ <see cref="Board.LayerCount"/>-1）の推論タグ。なければ null。</summary>
+    string? GetTag(int position, int layer);
+}
+
+/// <summary>
+/// 書き込める 1 本の行または列（LineDeductionPlugin.InferLine に渡される）。マスを黒・白に確定し、
+/// マスごとの推論タグを書き込める。書いた内容は呼出しが終わると盤面に反映され、一手として記録される。
+/// </summary>
+public interface ILine : IReadOnlyLine
+{
+    /// <summary>
+    /// position 番目のマスの状態。代入すると確定する。未確定のマスを <see cref="CellState.Filled"/> か <see cref="CellState.Empty"/>
+    /// にするか、既に同じ値のマスに同じ値を書くことだけができる。
+    /// </summary>
+    /// <exception cref="InvalidOperationException">既に別の値に確定しているマスに書いた、または <see cref="CellState.Unknown"/> を書いた。</exception>
+    /// <exception cref="ArgumentOutOfRangeException">position が範囲外。</exception>
+    new CellState this[int position] { get; set; }
+
+    /// <summary>position 番目のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。</summary>
+    void SetTag(int position, int layer, string? tag);
+
+    /// <summary>この行・列の全マスから、レイヤー layer のタグを消す。</summary>
+    void ClearTags(int layer);
+
+    /// <summary>この行・列の全マスから、全レイヤーのタグを消す。</summary>
+    void ClearTags();
+
+    /// <summary>この一手の説明を書き足す（履歴に表示される）。複数回呼ぶと改行でつながる。</summary>
+    void Explain(string text);
 }
 
 /// <summary>読み取り専用の盤面。プラグインはこの型だけを通して盤面を読む。</summary>
@@ -65,22 +92,91 @@ public interface IReadOnlyBoard
 
     /// <summary>cell が盤面の範囲内か。</summary>
     bool Contains(Cell cell);
+
+    /// <summary>(x, y) のマスの、レイヤー layer（0 ～ <see cref="Board.LayerCount"/>-1）の推論タグ。なければ null。</summary>
+    string? GetTag(int x, int y, int layer);
+
+    /// <summary>cell のマスの、レイヤー layer の推論タグ。なければ null。</summary>
+    string? GetTag(Cell cell, int layer);
 }
 
 /// <summary>
-/// 不変の盤面スナップショット。問題（ヒント）と各マスの状態を持つ。
+/// 書き込める盤面（BoardDeductionPlugin.Infer に渡される）。マスを黒・白に確定し、マスごとの推論タグを書き込める。
+/// 書いた内容は呼出しが終わると盤面に反映され、一手として記録される。行・列（<see cref="ILine"/>）を通して書いてもよい。
+/// </summary>
+public interface IBoard : IReadOnlyBoard
+{
+    /// <summary>(x, y) のマスの状態。代入すると確定する（<see cref="ILine.this[int]"/> と同じ規則）。</summary>
+    new CellState this[int x, int y] { get; set; }
+
+    /// <summary>cell のマスの状態。代入すると確定する。</summary>
+    new CellState this[Cell cell] { get; set; }
+
+    /// <summary>y 行目。</summary>
+    new ILine GetRow(int y);
+
+    /// <summary>x 列目。</summary>
+    new ILine GetColumn(int x);
+
+    /// <summary>参照で指定した行・列。</summary>
+    new ILine GetLine(LineRef line);
+
+    /// <summary>全行（上から）。</summary>
+    new IReadOnlyList<ILine> Rows { get; }
+
+    /// <summary>全列（左から）。</summary>
+    new IReadOnlyList<ILine> Columns { get; }
+
+    /// <summary>全行のあとに全列を並べたもの。</summary>
+    new IEnumerable<ILine> Lines { get; }
+
+    /// <summary>(x, y) のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。</summary>
+    void SetTag(int x, int y, int layer, string? tag);
+
+    /// <summary>cell のマスのレイヤー layer に推論タグを書く。null（または空文字列）で消す。</summary>
+    void SetTag(Cell cell, int layer, string? tag);
+
+    /// <summary>全マスから、レイヤー layer のタグを消す。</summary>
+    void ClearTags(int layer);
+
+    /// <summary>全マスから、全レイヤーのタグを消す。</summary>
+    void ClearTags();
+
+    /// <summary>この一手の説明を書き足す（履歴に表示される）。複数回呼ぶと改行でつながる。</summary>
+    void Explain(string text);
+}
+
+/// <summary>1 マスの 1 レイヤーへの推論タグの書込み。Tag が null なら消す。</summary>
+public readonly record struct TagAssignment(Cell Cell, int Layer, string? Tag)
+{
+    /// <inheritdoc/>
+    public override string ToString() => $"{Cell}[{Layer}] = {Tag ?? "null"}";
+}
+
+/// <summary>
+/// 不変の盤面スナップショット。問題（ヒント）と各マスの状態、マスごとの推論タグ（<see cref="LayerCount"/> 枚のレイヤー）を持つ。
 /// 変更系の操作は常に新しい <see cref="Board"/> を返し、元の盤面は変わらない。
 /// </summary>
 public sealed class Board : IReadOnlyBoard
 {
+    /// <summary>推論タグのレイヤー数。レイヤーは 0 ～ LayerCount-1。</summary>
+    public const int LayerCount = 8;
+
+    /// <summary>推論タグの最大文字数。</summary>
+    public const int MaxTagLength = 32;
+
+    private static readonly string?[]?[] NoTags = new string?[]?[LayerCount];
+
     private readonly CellState[] cells; // row-major: index = y * Width + x
+    private readonly string?[]?[] tags; // per layer, row-major; a layer with no tags is null (shared between boards)
     private readonly Line[] rows;
     private readonly Line[] columns;
 
-    private Board(Puzzle puzzle, CellState[] cells)
+    private Board(Puzzle puzzle, CellState[] cells, string?[]?[] tags)
     {
         Puzzle = puzzle;
         this.cells = cells;
+        this.tags = tags;
         rows = new Line[puzzle.Height];
         columns = new Line[puzzle.Width];
         for (var y = 0; y < rows.Length; y++) rows[y] = new Line(this, LineRef.Row(y), puzzle.Width, puzzle.RowClues[y]);
@@ -162,7 +258,7 @@ public sealed class Board : IReadOnlyBoard
         puzzle.EnsureValid();
         var cells = new CellState[puzzle.Width * puzzle.Height];
         foreach (var (cell, state) in puzzle.InitialCells) cells[cell.Y * puzzle.Width + cell.X] = state;
-        return new Board(puzzle, cells);
+        return new Board(puzzle, cells, NoTags);
     }
 
     /// <summary>
@@ -192,7 +288,7 @@ public sealed class Board : IReadOnlyBoard
                     var c => throw new FormatException($"({x}, {y}) の文字 '{c}' は使えません。# x . のいずれかです。"),
                 };
         }
-        return new Board(puzzle, cells);
+        return new Board(puzzle, cells, NoTags);
     }
 
     /// <summary>テキスト（改行区切り）から盤面を作る。<see cref="Parse(Puzzle, IEnumerable{string})"/> を参照。</summary>
@@ -200,6 +296,96 @@ public sealed class Board : IReadOnlyBoard
     {
         ArgumentNullException.ThrowIfNull(text);
         return Parse(puzzle, text.Replace("\r\n", "\n").Trim('\n').Split('\n'));
+    }
+
+    /// <inheritdoc/>
+    public string? GetTag(int x, int y, int layer)
+    {
+        if ((uint)x >= (uint)Width) throw new ArgumentOutOfRangeException(nameof(x), x, $"X は 0 ～ {Width - 1} です。");
+        if ((uint)y >= (uint)Height) throw new ArgumentOutOfRangeException(nameof(y), y, $"Y は 0 ～ {Height - 1} です。");
+        CheckLayer(layer);
+        return tags[layer]?[y * Width + x];
+    }
+
+    /// <inheritdoc/>
+    public string? GetTag(Cell cell, int layer) => GetTag(cell.X, cell.Y, layer);
+
+    /// <summary>タグが 1 つ以上あるか。</summary>
+    public bool HasTags => Array.Exists(tags, layer => layer is not null);
+
+    /// <summary>付いているタグ（レイヤー順、各レイヤーは上の行から）。</summary>
+    public IEnumerable<TagAssignment> Tags
+    {
+        get
+        {
+            for (var layer = 0; layer < LayerCount; layer++)
+            {
+                if (tags[layer] is not { } values) continue;
+                for (var i = 0; i < values.Length; i++)
+                    if (values[i] is { } tag) yield return new TagAssignment(new Cell(i % Width, i / Width), layer, tag);
+            }
+        }
+    }
+
+    /// <summary>レイヤーが 0 ～ <see cref="LayerCount"/>-1 か確かめる。</summary>
+    /// <exception cref="ArgumentOutOfRangeException">範囲外。</exception>
+    public static void CheckLayer(int layer)
+    {
+        if ((uint)layer >= LayerCount) throw new ArgumentOutOfRangeException(nameof(layer), layer, $"レイヤーは 0 ～ {LayerCount - 1} です。");
+    }
+
+    /// <summary>
+    /// 書き込むタグを正規化する。空文字列は null（消す）になる。<see cref="MaxTagLength"/> 文字を超えるか改行などの制御文字を含むと例外。
+    /// </summary>
+    /// <exception cref="ArgumentException">タグが長すぎるか、制御文字を含む。</exception>
+    public static string? NormalizeTag(string? tag)
+    {
+        if (string.IsNullOrEmpty(tag)) return null;
+        if (tag.Length > MaxTagLength) throw new ArgumentException($"タグは {MaxTagLength} 文字以内です（{tag.Length} 文字）。", nameof(tag));
+        foreach (var c in tag)
+            if (char.IsControl(c)) throw new ArgumentException("タグに改行などの制御文字は使えません。", nameof(tag));
+        return tag;
+    }
+
+    /// <summary>
+    /// タグを書き込んだ新しい盤面を返す（マスの状態は変わらない）。Tag が null または空文字列のものはそのタグを消す。
+    /// 範囲外・不正なタグは例外になり、部分的に適用されることはない。
+    /// </summary>
+    public Board WithTags(IEnumerable<TagAssignment> assignments)
+    {
+        ArgumentNullException.ThrowIfNull(assignments);
+        var next = (string?[]?[])tags.Clone();
+        var copied = new bool[LayerCount];
+        foreach (var (cell, layer, value) in assignments)
+        {
+            if (!Contains(cell)) throw new ArgumentOutOfRangeException(nameof(assignments), cell, $"{cell} は盤面の外です。");
+            CheckLayer(layer);
+            var tag = NormalizeTag(value);
+            if (!copied[layer])
+            {
+                if (next[layer] is null && tag is null) continue;
+                next[layer] = next[layer] is { } existing ? (string?[])existing.Clone() : new string?[cells.Length];
+                copied[layer] = true;
+            }
+            next[layer]![cell.Y * Width + cell.X] = tag;
+        }
+        for (var layer = 0; layer < LayerCount; layer++)
+            if (copied[layer] && Array.TrueForAll(next[layer]!, t => t is null)) next[layer] = null;
+        return new Board(Puzzle, cells, next);
+    }
+
+    /// <summary>同じ問題（同一インスタンス）で、全マスの全レイヤーのタグが等しいか。</summary>
+    public bool HasSameTags(Board other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        if (!ReferenceEquals(Puzzle, other.Puzzle)) return false;
+        for (var layer = 0; layer < LayerCount; layer++)
+        {
+            var (a, b) = (tags[layer], other.tags[layer]);
+            if (ReferenceEquals(a, b)) continue;
+            if (a is null || b is null || !a.AsSpan().SequenceEqual(b)) return false;
+        }
+        return true;
     }
 
     /// <summary>
@@ -221,7 +407,7 @@ public sealed class Board : IReadOnlyBoard
                 throw new InvalidOperationException($"{cell} は既に {target} なので {state} にはできません。");
             target = state;
         }
-        return new Board(Puzzle, next);
+        return new Board(Puzzle, next, tags);
     }
 
     /// <summary>1 マスだけ確定した新しい盤面を返す。</summary>
@@ -244,7 +430,7 @@ public sealed class Board : IReadOnlyBoard
     /// <summary>盤面全体のテキスト表現（改行区切り）。<see cref="Parse(Puzzle, string)"/> で読み戻せる。</summary>
     public override string ToString() => string.Join("\n", ToRows());
 
-    /// <summary>同じ問題（同一インスタンス）で、全マスの状態が等しいか。</summary>
+    /// <summary>同じ問題（同一インスタンス）で、全マスの状態が等しいか（タグは比べない）。</summary>
     public bool HasSameCells(Board other)
     {
         ArgumentNullException.ThrowIfNull(other);
@@ -274,7 +460,7 @@ public sealed class Board : IReadOnlyBoard
                 ? id.CellAt(position)
                 : throw new ArgumentOutOfRangeException(nameof(position), position, $"位置は 0 ～ {length - 1} です。");
 
-        public CellAssignment Assign(int position, CellState state) => new(ToCell(position), state);
+        public string? GetTag(int position, int layer) => board.GetTag(ToCell(position), layer);
 
         public IEnumerator<CellState> GetEnumerator()
         {

@@ -1,9 +1,9 @@
 // Pure helpers for the page. None of these deduce cells: they parse input, apply recorded steps and format text.
-import { applyAssignments, emptyRows, symbolOf } from './trace';
-import type { Assignment, Cell, CellState, LineRef, PuzzleBody, PuzzleRecord, RunStatus, StepEvent } from './types';
+import { applyAssignments, emptyRows, operationsOf, symbolOf } from './trace';
+import type { Assignment, Cell, CellState, LineRef, Operation, PuzzleBody, PuzzleRecord, RunStatus, StepEvent } from './types';
 
 // Replaying recorded steps lives in trace.ts (shared with the experiment modules and Node tests).
-export { applyAssignments, boardAt, countKnown, emptyRows, symbolOf } from './trace';
+export { applyAssignments, boardAt, countKnown, emptyRows, explanationOf, linesOf, operationsOf, snapshotAt, symbolOf, tagKey } from './trace';
 
 export const statusLabels: Record<RunStatus, string> = {
   RUNNING: '実行中',
@@ -103,10 +103,19 @@ export const cellLabel = (c: Cell) => `列${c.x + 1}・行${c.y + 1}`;
 export function describeStep(step: StepEvent): string {
   const filled = step.assignments.filter(a => a.state === 'filled').length;
   const empty = step.assignments.length - filled;
+  const tags = operationsOf(step).filter(o => o.op === 'tag').length;
   const parts = [];
   if (filled) parts.push(`黒 ${filled}`);
   if (empty) parts.push(`白 ${empty}`);
-  return `${parts.join('・')} マス`;
+  const cells = parts.length ? `${parts.join('・')} マス` : '';
+  return [cells, tags ? `タグ ${tags}` : ''].filter(Boolean).join(' · ');
+}
+
+/** A step's operation in words, for the history. */
+export function describeOperation(o: Operation): string {
+  if (o.op === 'cell') return `${cellLabel(o)} を${o.state === 'filled' ? '黒' : '白'}に確定`;
+  if (o.op === 'tag') return o.tag === null ? `${cellLabel(o)} のレイヤー ${o.layer} のタグを消す` : `${cellLabel(o)} のレイヤー ${o.layer} にタグ「${o.tag}」`;
+  return `説明: ${o.text}`;
 }
 
 // ---- Puzzle JSON (design document 13.2) -----------------------------------------------------

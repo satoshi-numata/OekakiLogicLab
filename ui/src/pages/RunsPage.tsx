@@ -95,7 +95,7 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
                       </dd></div>;
                     })}
                     <dt>推論プラグイン</dt><dd>{trace.plugins.filter(p => (p.role ?? 'deduction') === 'deduction').map(p => p.pluginId).join('、') || 'なし'}</dd>
-                    <dt>制限</dt><dd>手数 {trace.limits.maxSteps ?? '無制限'} · 1 回 {trace.limits.maxDeductionsPerCall} 件 · {trace.limits.perCallMs ?? '—'} ms / 呼出し · {trace.limits.runMs ?? '—'} ms / 実行</dd>
+                    <dt>制限</dt><dd>手数 {trace.limits.maxSteps ?? '無制限'} · {trace.limits.perCallMs ?? '—'} ms / 呼出し · {trace.limits.runMs ?? '—'} ms / 実行</dd>
                     {selected.computeMs !== null && <><dt>計算時間</dt><dd>{selected.computeMs.toFixed(1)} ms</dd></>}
                     <dt>開始盤面</dt><dd>{trace.initialBoard ? `${countKnown(trace.initialBoard)} マス確定済み` : '（入力異常のためなし）'}</dd>
                   </dl>

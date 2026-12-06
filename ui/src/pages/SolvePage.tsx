@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData, useRun, useWorker } from '../app';
-import { BoardView, keySet } from '../components/BoardView';
-import { HistoryList, StatisticsTable, StepDetail, TerminationView, stepHighlights } from '../components/TraceView';
-import { boardAt, cellKey, countKnown, setCell, statusLabels } from '../model';
+import { BoardView } from '../components/BoardView';
+import { HistoryList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
+import { cellKey, countKnown, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
+import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
 import type { CellState, LineupEntry, PluginRecord } from '../types';
 
 const phaseLabels = { idle: '未開始', starting: '準備中', ready: '開始済み', running: '実行中', paused: '一時停止中', done: '終了' };
@@ -13,6 +14,9 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   const [puzzles] = useData(() => db.all('puzzles'), []);
   const [catalog] = useData(async () => ({ plugins: await db.all('plugins') }), []);
   const [viewRevision, setViewRevision] = useState<number | null>(null);
+  /** Writes of the selected step shown so far (undefined: the whole step). */
+  const [viewOperation, setViewOperation] = useState<number | undefined>(undefined);
+  const [tagView, setTagView] = useState<TagView>('all');
   const [editing, setEditing] = useState(false);
   const workerReady = useWorker(executionWorker).state === 'ready';
 
@@ -30,20 +34,37 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [puzzles, params]);
 
-  useEffect(() => { setViewRevision(null); }, [state.trace === null, state.puzzle?.id]);
+  useEffect(() => { setViewRevision(null); setViewOperation(undefined); }, [state.trace === null, state.puzzle?.id]);
 
   const trace = state.trace;
   const last = trace?.steps.length ?? 0;
   const revision = trace ? Math.min(viewRevision ?? last, last) : 0;
-  const rows = useMemo(() => (trace ? boardAt(trace, revision) : run.startBoard()), [trace, revision, state.startRows, state.puzzle]);
+  const operation = trace && revision > 0 ? viewOperation : undefined;
+  // The board and tags shown: the start board, or the record replayed up to the selected step (and operation).
+  const snapshot = useMemo(() => {
+    if (trace) return snapshotAt(trace, revision, operation);
+    const start = run.startBoard();
+    return start ? { rows: start, tags: tagMapOf(state.startTags) } : null;
+  }, [trace, revision, operation, state.startRows, state.startTags, state.puzzle]);
+  const rows = snapshot?.rows ?? null;
+  const select = (r: number, op?: number) => {
+    setViewRevision(r >= last && op === undefined ? null : r);
+    setViewOperation(op);
+  };
   const highlights = useMemo(() => {
-    const h = stepHighlights(trace, revision);
-    const preview = state.preview?.deduction;
-    if (preview && revision === last) {
-      return { preview: new Map<string, CellState>(preview.assignments.map(a => [cellKey(a), a.state])), evidence: keySet(preview.evidence.cells), lines: preview.evidence.lines };
+    const preview = state.preview?.step;
+    if (preview && revision === last && snapshot) {
+      // A Try shows the cells it would set and the tags as they would be after it.
+      const ops = operationsOf(preview);
+      return {
+        preview: new Map<string, CellState>(preview.assignments.map(a => [cellKey(a), a.state])), lines: linesOf(preview),
+        tagChanged: new Set(ops.flatMap(o => (o.op === 'tag' ? [cellKey(o)] : []))),
+        tags: tagHighlights(applyOperations(snapshot, ops).tags, tagView),
+      };
     }
-    return h;
-  }, [trace, revision, last, state.preview]);
+    return { ...stepHighlights(trace, revision, operation), tags: snapshot ? tagHighlights(snapshot.tags, tagView) : undefined };
+  }, [trace, revision, operation, last, state.preview, snapshot, tagView]);
+  const layersInUse = useMemo(() => usedLayers(snapshot?.tags ?? new Map()), [snapshot]);
 
   const puzzle = state.puzzle;
   if (!puzzles) return <p className="loading">読み込み中…</p>;
@@ -71,7 +92,8 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
   const branch = () => {
     if (!trace) return;
     if (active && !confirm(`${revision} 手目の盤面を開始盤面にして、やり直します。実行中の推論（未保存）は破棄されます。`)) return;
-    run.reset(boardAt(trace, revision));
+    const { rows: start, tags } = snapshotAt(trace, revision);
+    run.reset(start, tagEntries(tags));
   };
 
   return (
@@ -90,8 +112,8 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
       <div className="solve-layout">
         <div className="board-pane">
           <div className="toolbar" role="toolbar" aria-label="推論の操作">
-            <button onClick={() => { setViewRevision(null); run.step(); }} disabled={busy || finished || editing || !workerReady}>1 手進める</button>
-            <button className="primary" onClick={() => { setViewRevision(null); run.run(); }} disabled={busy || finished || editing || !workerReady}>実行</button>
+            <button onClick={() => { select(last); run.step(); }} disabled={busy || finished || editing || !workerReady}>1 手進める</button>
+            <button className="primary" onClick={() => { select(last); run.run(); }} disabled={busy || finished || editing || !workerReady}>実行</button>
             <button onClick={() => run.pause()} disabled={state.phase !== 'running'}>一時停止</button>
             <button onClick={() => run.stop()} disabled={!active}>停止</button>
             <button onClick={() => { setEditing(false); run.reset(); }} disabled={busy || (!trace && !state.error)}>リセット</button>
@@ -105,14 +127,15 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
             <BoardView
               width={puzzle.width} height={puzzle.height} rowClues={puzzle.rowClues} columnClues={puzzle.columnClues}
               rows={rows} cellSize={settings.cellSize} highlights={editing ? {} : highlights}
-              label={`${puzzle.title} の盤面（${revision} 手目）`}
+              label={`${puzzle.title} の盤面（${revision} 手目${operation !== undefined ? `・操作 ${operation}` : ''}）`}
               paint={editing ? {
                 next: (current, secondary) => secondary ? (current === 'empty' ? 'unknown' : 'empty') : current === 'unknown' ? 'filled' : current === 'filled' ? 'empty' : 'unknown',
                 apply: (cell, s) => run.reset(setCell(run.startBoard()!, cell, s)),
               } : undefined}
             />
           </div>
-          <p className="legend"><span className="sw filled" />黒 <span className="sw empty" />白（×） <span className="sw changed" />この手で確定 <span className="sw evidence" />根拠 <span className="sw preview" />試行プレビュー</p>
+          <p className="legend"><span className="sw filled" />黒 <span className="sw empty" />白（×） <span className="sw changed" />この手で確定 <span className="sw tag-changed" />この手でタグを変更 <span className="sw preview" />試行プレビュー</p>
+          <TagLayerPicker view={tagView} used={layersInUse} onChange={setTagView} />
         </div>
 
         <aside className="side">
@@ -154,7 +177,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
           <LineupPanel
             lineup={lineup} pinned={pinned} catalog={catalog} disabled={busy || active}
             onChange={next => updateSettings({ lineup: next })}
-            onTry={id => { setViewRevision(null); run.tryPlugin(id); }}
+            onTry={id => { select(last); run.tryPlugin(id); }}
             canTry={!busy && !finished && !editing && workerReady}
             onOpen={id => navigate(`studio?id=${encodeURIComponent(id)}`)}
           />
@@ -162,17 +185,17 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
           {state.preview && (
             <section className="panel preview-panel" aria-label="試行の結果">
               <div className="panel-head"><h2>試行: {state.preview.pluginId}</h2><button onClick={() => run.clearPreview()}>閉じる</button></div>
-              {state.preview.deduction ? <StepDetail step={state.preview.deduction} title="この盤面で最初に採用される一手" />
+              {state.preview.step ? <StepDetail step={state.preview.step} title="この盤面で最初に採用される一手" />
                 : state.preview.failure ? <TerminationView termination={state.preview.failure} />
-                : <p>新しいマスを確定する推論はありませんでした（盤面は変わりません）。</p>}
+                : <p>盤面を変える書込みはありませんでした（新しく確定するマスも、新しいタグもありません）。</p>}
             </section>
           )}
 
           {trace && (
             <section className="panel" aria-label="履歴">
               <h2>履歴</h2>
-              <HistoryList trace={trace} revision={revision} onSelect={r => setViewRevision(r >= last ? null : r)} />
-              {selectedStep && <StepDetail step={selectedStep} />}
+              <HistoryList trace={trace} revision={revision} operation={operation} onSelect={select} />
+              {selectedStep && <StepDetail step={selectedStep} operation={operation} onSelectOperation={op => select(revision, op)} />}
             </section>
           )}
           {trace && <StatisticsTable statistics={state.statistics} />}
@@ -208,7 +231,7 @@ function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTr
   return (
     <section className="panel" aria-label="推論の並び">
       <h2>推論の並び</h2>
-      <p className="note">BasicStrategy は上から順に試し、最初に新しいマスを確定した一手を採用して先頭からやり直します（priority-restart-v1）。</p>
+      <p className="note">BasicStrategy は上から順に試し、最初に盤面を変えた（マスを確定したかタグを書き換えた）呼出しを一手として採用して、先頭からやり直します（priority-restart-v1）。</p>
       {pinned && <p className="note pinned">この実行のプラグイン: {pinned.length ? pinned.map(p => p.pluginId).join('、') : 'なし'}（開始時にコンパイル済みだったコード）。並びの変更はリセット後に反映されます。</p>}
       {lineup.length === 0 ? (
         <Empty>コンパイル済みのプラグインがありません。<a href="#/studio">プラグイン</a>でコンパイルすると、ここに追加されます。</Empty>

@@ -65,9 +65,10 @@ public class OracleTests
 
     private sealed class FixedDiagonal : BoardDeductionPlugin
     {
-        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
+        public override void Infer(IBoard board)
         {
-            yield return new Deduction([Black(1, 1)], Evidence.FromLine(LineRef.Row(1), "fixed fixture"));
+            board[1, 1] = CellState.Filled;
+            board.Explain("fixed fixture");
         }
     }
 

@@ -6,21 +6,18 @@ public sealed class PluginRoleTests
 {
     private sealed class FixedCell(int x) : BoardDeductionPlugin
     {
-        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
-        {
-            yield return new Deduction([new CellAssignment(x, x, CellState.Filled)], Evidence.FromLine(LineRef.Row(x), "fixture"));
-        }
+        public override void Infer(IBoard board) => board[x, x] = CellState.Filled;
     }
 
-    /// <summary>A line-unit fixture: records the lines it is shown and returns a fixed answer (no reasoning).</summary>
-    private sealed class LineFixture(Func<IReadOnlyLine, IEnumerable<Deduction>?> answer) : LineDeductionPlugin
+    /// <summary>A line-unit fixture: records the lines it is shown and writes a fixed answer (no reasoning).</summary>
+    private sealed class LineFixture(Action<ILine> answer) : LineDeductionPlugin
     {
         public List<LineRef> Seen { get; } = [];
 
-        public override IEnumerable<Deduction> InferLine(IReadOnlyLine line)
+        public override void InferLine(ILine line)
         {
             Seen.Add(line.Id);
-            return answer(line)!;
+            answer(line);
         }
     }
 
@@ -37,41 +34,35 @@ public sealed class PluginRoleTests
     [Fact]
     public void A_line_unit_plugin_is_shown_every_row_then_every_column()
     {
-        var plugin = new LineFixture(_ => []);
+        var plugin = new LineFixture(_ => { });
         var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", plugin)]);
         Assert.Equal(RunStatus.Stalled, session.Run());
         Assert.Equal([LineRef.Row(0), LineRef.Row(1), LineRef.Column(0), LineRef.Column(1)], plugin.Seen);
-        var direct = new LineFixture(_ => []);
-        Assert.Empty(direct.Infer(session.Board!));
-        Assert.Equal(plugin.Seen, direct.Seen);
     }
 
     [Fact]
     public void A_line_unit_deduction_on_its_line_is_accepted()
     {
-        var plugin = new LineFixture(line => line.Id == LineRef.Column(1)
-            ? [new Deduction([line.Assign(0, CellState.Filled)], Evidence.FromLine(line.Id, "fixture"))] : []);
+        var plugin = new LineFixture(line =>
+        {
+            if (line.Id == LineRef.Column(1)) line[0] = CellState.Filled;
+        });
         var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", plugin)]);
         var outcome = session.Step();
         Assert.Equal(new CellAssignment(1, 0, CellState.Filled), Assert.Single(outcome.Step!.Changes));
+        Assert.Equal(LineRef.Column(1), outcome.Step.Line);
         Assert.Equal([LineRef.Row(0), LineRef.Row(1), LineRef.Column(0), LineRef.Column(1)], plugin.Seen);
     }
 
     [Fact]
-    public void A_line_unit_plugin_cannot_assign_outside_its_line_or_return_null()
+    public void A_line_unit_plugin_can_only_address_its_own_cells()
     {
-        var outside = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line =>
-            [new Deduction([new CellAssignment(0, 1, CellState.Filled)], Evidence.FromLine(line.Id, "fixture"))]))]);
+        var outside = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line => line[2] = CellState.Filled))]);
         Assert.Equal(RunStatus.InvalidDeduction, outside.Run());
-        Assert.Equal("deduction.outside-line", outside.Termination!.Code);
-        Assert.Equal(new Cell(0, 1), outside.Termination.Cell);
+        Assert.Equal("write.bounds", outside.Termination!.Code);
         Assert.Equal([LineRef.Row(0)], outside.Termination.Lines);
+        Assert.Contains("1 行目", outside.Termination.Message);
         Assert.Equal(0, outside.Revision);
-
-        var nothing = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line => line.Index == 1 ? null : []))]);
-        Assert.Equal(RunStatus.InvalidDeduction, nothing.Run());
-        Assert.Equal("plugin.null-sequence", nothing.Termination!.Code);
-        Assert.Contains("2 行目", nothing.Termination.Message);
     }
 
     [Fact]
@@ -96,7 +87,7 @@ public sealed class PluginRoleTests
     public void Describe_has_a_default_and_can_be_overridden()
     {
         Assert.Equal("このプラグインの特徴", new FixedCell(0).Describe());
-        Assert.Equal("このプラグインの特徴", new LineFixture(_ => []).Describe());
+        Assert.Equal("このプラグインの特徴", new LineFixture(_ => { }).Describe());
         Assert.Equal("fixture", new Described().Describe());
     }
 

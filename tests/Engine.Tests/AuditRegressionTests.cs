@@ -86,8 +86,8 @@ public sealed class AuditRegressionTests
     {
         var duplicate = CrossTrace(t =>
         {
-            var assignments = t["steps"]![0]!["assignments"]!.AsArray();
-            assignments.Add(assignments[0]!.DeepClone());
+            var operations = t["steps"]![0]!["operations"]!.AsArray();
+            operations.Add(operations[0]!.DeepClone());
             return t;
         });
         Assert.Throws<ReplayException>(() => Interchange.ParseTrace(duplicate));
@@ -117,14 +117,15 @@ public sealed class AuditRegressionTests
         Assert.Equal(EngineOptions.Default, Interchange.ParseLimits(null));
         Assert.Equal(EngineOptions.Default, Interchange.ParseLimits("null"));
         Assert.Equal(EngineOptions.Default, Interchange.ParseLimits("{}"));
+        // maxDeductionsPerCall was a limit of engine 0.2; it is read and ignored.
         var parsed = Interchange.ParseLimits("""{"maxSteps":4,"maxDeductionsPerCall":7,"perCallMs":2000,"runMs":null}""");
-        Assert.Equal(new EngineOptions { MaxSteps = 4, MaxDeductionsPerCall = 7, PerCallTimeLimit = TimeSpan.FromSeconds(2) }, parsed);
+        Assert.Equal(new EngineOptions { MaxSteps = 4, PerCallTimeLimit = TimeSpan.FromSeconds(2) }, parsed);
     }
 
     [Fact]
     public void Limits_round_trip_through_a_trace()
     {
-        var options = new EngineOptions { MaxSteps = 9, MaxDeductionsPerCall = 50, PerCallTimeLimit = TimeSpan.FromMilliseconds(250), RunTimeLimit = TimeSpan.FromSeconds(3) };
+        var options = new EngineOptions { MaxSteps = 9, PerCallTimeLimit = TimeSpan.FromMilliseconds(250), RunTimeLimit = TimeSpan.FromSeconds(3) };
         var trace = new ReasoningSession(Puzzles.Ambiguous2(), [], options).ToTrace();
         var limits = JsonNode.Parse(Interchange.SerializeTrace(trace))!["limits"]!.ToJsonString();
         Assert.Equal(options, Interchange.ParseLimits(limits));
@@ -132,7 +133,6 @@ public sealed class AuditRegressionTests
 
     [Theory]
     [InlineData("""{"maxSteps":1.5}""")]
-    [InlineData("""{"maxDeductionsPerCall":"many"}""")]
     [InlineData("""{"perCallMs":1e300}""")]
     [InlineData("""{"runMs":"30s"}""")]
     [InlineData("[]")]

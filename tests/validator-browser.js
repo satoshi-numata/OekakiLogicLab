@@ -22,14 +22,13 @@ async page => {
     const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     await editor.focus();
     await tab.keyboard.press('ControlOrMeta+a');
-    await tab.keyboard.insertText(`using System.Collections.Generic;
-using System.Threading;
-using OekakiLogic.Api;
+    await tab.keyboard.insertText(`using OekakiLogic.Api;
 public class Fixture : BoardDeductionPlugin
 {
-    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
+    public override void Infer(IBoard board)
     {
-        yield return new Deduction([new CellAssignment(0, 0, CellState.Filled)], Evidence.FromLine(LineRef.Row(0), "fixed claim"));
+        board[0, 0] = CellState.Filled;
+        board.Explain("fixed claim");
     }
 }`);
     await button('コンパイル').click();

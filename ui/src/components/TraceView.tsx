@@ -1,46 +1,112 @@
 import { useEffect, useRef } from 'react';
-import { cellKey, cellLabel, describeStep, lineLabel, statusLabels } from '../model';
-import type { PluginStatistics, StepEvent, Termination, Trace } from '../types';
+import { cellKey, cellLabel, describeOperation, describeStep, explanationOf, lineLabel, linesOf, operationsOf, statusLabels } from '../model';
+import type { TagMap } from '../trace';
+import { LAYER_COUNT, type Operation, type PluginStatistics, type StepEvent, type Termination, type Trace } from '../types';
 import type { Highlights } from './BoardView';
 import { keySet } from './BoardView';
 
-/** Highlights for the board after `revision` steps: the step that produced it and its evidence. */
-export function stepHighlights(trace: Trace | null, revision: number): Highlights {
+/** Which tags the board shows: one layer, every layer, or none. */
+export type TagView = number | 'all' | 'none';
+
+const opCell = (o: Operation) => (o.op === 'explain' ? null : cellKey(o));
+
+/**
+ * Highlights for the board after `revision` steps: the step that produced it (cells it set, cells whose tags it
+ * changed, the line a line-unit plugin was called on). With `operation`, only the first `operation` writes of the step
+ * count, and the last of them is marked as the current one.
+ */
+export function stepHighlights(trace: Trace | null, revision: number, operation?: number): Highlights {
   const step = trace && revision > 0 ? trace.steps[revision - 1] : undefined;
-  const termination = trace && revision === trace.steps.length ? trace.termination : null;
+  const termination = trace && revision === trace.steps.length && operation === undefined ? trace.termination : null;
+  const ops = step ? operationsOf(step).slice(0, operation) : [];
+  const current = operation !== undefined && operation > 0 ? ops.slice(0, operation).reverse().find(o => o.op !== 'explain') : undefined;
   return {
-    changed: step ? keySet(step.assignments) : undefined,
-    evidence: step ? keySet(step.evidence.cells) : undefined,
-    lines: step?.evidence.lines,
+    changed: step ? new Set(ops.filter(o => o.op === 'cell').map(o => cellKey(o as Operation & { op: 'cell' }))) : undefined,
+    tagChanged: step ? new Set(ops.filter(o => o.op === 'tag').map(o => cellKey(o as Operation & { op: 'tag' }))) : undefined,
+    current: current ? opCell(current) ?? undefined : undefined,
+    evidence: step?.evidence ? keySet(step.evidence.cells) : undefined,
+    lines: step ? linesOf(step) : undefined,
     problemCells: termination?.cell ? new Set([cellKey(termination.cell)]) : undefined,
     problemLines: termination ? [...termination.lines, ...termination.puzzleIssues.flatMap(i => (i.line ? [i.line] : []))] : undefined,
   };
 }
 
+/** The tags to draw in the cells for a view: the chosen layer's tag, or every layer's tags joined by "/". */
+export function tagHighlights(tags: TagMap, view: TagView): Highlights['tags'] {
+  if (view === 'none' || tags.size === 0) return undefined;
+  const byCell = new Map<string, (string | undefined)[]>();
+  for (const [key, tag] of tags) {
+    const [x, y, layer] = key.split(',').map(Number);
+    const cell = `${x},${y}`;
+    const layers = byCell.get(cell) ?? [];
+    layers[layer] = tag;
+    byCell.set(cell, layers);
+  }
+  const result = new Map<string, { text: string; title: string }>();
+  for (const [cell, layers] of byCell) {
+    const title = layers.flatMap((t, l) => (t === undefined ? [] : [`L${l}=${t}`])).join(' ');
+    const text = view === 'all' ? layers.filter(t => t !== undefined).join('/') : layers[view];
+    if (text) result.set(cell, { text, title });
+  }
+  return result;
+}
+
+/** Chooses which tag layer the board shows. Layers that hold tags are marked. */
+export function TagLayerPicker({ view, used, onChange }: { view: TagView; used: Set<number>; onChange: (view: TagView) => void }) {
+  return (
+    <div className="tag-layers" role="group" aria-label="表示するタグのレイヤー">
+      <span>タグ</span>
+      <button aria-pressed={view === 'none'} onClick={() => onChange('none')}>なし</button>
+      <button aria-pressed={view === 'all'} onClick={() => onChange('all')} title="全レイヤーのタグを / でつないで表示">すべて</button>
+      {Array.from({ length: LAYER_COUNT }, (_, layer) => (
+        <button key={layer} aria-pressed={view === layer} className={used.has(layer) ? 'used' : undefined}
+          onClick={() => onChange(layer)} aria-label={`レイヤー ${layer}${used.has(layer) ? '（タグあり）' : ''}`}>{layer}</button>
+      ))}
+    </div>
+  );
+}
+
 interface HistoryProps {
   trace: Trace;
   revision: number;
-  onSelect: (revision: number) => void;
+  /** Writes of the selected step shown so far (undefined: the whole step). */
+  operation?: number;
+  onSelect: (revision: number, operation?: number) => void;
 }
 
-export function HistoryList({ trace, revision, onSelect }: HistoryProps) {
+export function HistoryList({ trace, revision, operation, onSelect }: HistoryProps) {
   const list = useRef<HTMLOListElement>(null);
   useEffect(() => {
     list.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
   }, [revision]);
   const last = trace.steps.length;
+  const ops = revision > 0 ? operationsOf(trace.steps[revision - 1]).length : 0;
+  const at = operation ?? ops;
+  // Stepping by operation walks through each step's writes, then on to the next step.
+  const previousOperation = () => {
+    if (revision === 0) return;
+    if (at > 0) onSelect(revision, at - 1);
+    else if (revision > 1) onSelect(revision - 1, operationsOf(trace.steps[revision - 2]).length - 1);
+    else onSelect(0);
+  };
+  const nextOperation = () => {
+    if (revision > 0 && at < ops) onSelect(revision, at + 1 >= ops ? undefined : at + 1);
+    else if (revision < last) onSelect(revision + 1, operationsOf(trace.steps[revision]).length > 1 ? 1 : undefined);
+  };
   return (
     <div className="history">
       <div className="history-controls">
         <button onClick={() => onSelect(0)} disabled={revision === 0} aria-label="最初へ">⏮</button>
         <button onClick={() => onSelect(revision - 1)} disabled={revision === 0} aria-label="1 手戻る">◀</button>
+        <button onClick={previousOperation} disabled={revision === 0} aria-label="1 操作戻る" title="1 マスの操作ずつ戻る">‹</button>
         <input
           type="range" min={0} max={last} value={revision} aria-label="表示する手"
           onChange={e => onSelect(Number(e.target.value))}
         />
+        <button onClick={nextOperation} disabled={revision >= last && at >= ops} aria-label="1 操作進む" title="1 マスの操作ずつ進む">›</button>
         <button onClick={() => onSelect(revision + 1)} disabled={revision >= last} aria-label="1 手進む">▶</button>
-        <button onClick={() => onSelect(last)} disabled={revision >= last} aria-label="最新へ">⏭</button>
-        <span className="revision">{revision} / {last} 手</span>
+        <button onClick={() => onSelect(last)} disabled={revision >= last && operation === undefined} aria-label="最新へ">⏭</button>
+        <span className="revision">{revision} / {last} 手{operation !== undefined ? `（操作 ${operation} / ${ops}）` : ''}</span>
       </div>
       <ol className="steps" ref={list} aria-label="推論の履歴">
         <li aria-current={revision === 0 ? 'step' : undefined}>
@@ -50,9 +116,9 @@ export function HistoryList({ trace, revision, onSelect }: HistoryProps) {
           <li key={step.stepIndex} aria-current={revision === step.stepIndex ? 'step' : undefined}>
             <button onClick={() => onSelect(step.stepIndex)}>
               <span className="num">{step.stepIndex}</span>
-              <span className="plugin">{step.pluginId}</span>
+              <span className="plugin">{step.pluginId}{step.line ? ` · ${lineLabel(step.line)}` : ''}</span>
               <span className="what">{describeStep(step)}</span>
-              <span className="why">{step.evidence.explanation}</span>
+              <span className="why">{explanationOf(step)}</span>
             </button>
           </li>
         ))}
@@ -61,20 +127,44 @@ export function HistoryList({ trace, revision, onSelect }: HistoryProps) {
   );
 }
 
-export function StepDetail({ step, title = '選択中の一手' }: { step: StepEvent; title?: string }) {
+interface StepDetailProps {
+  step: StepEvent;
+  title?: string;
+  /** Writes shown so far, for playing the step back one operation at a time. */
+  operation?: number;
+  onSelectOperation?: (operation: number | undefined) => void;
+}
+
+export function StepDetail({ step, title = '選択中の一手', operation, onSelectOperation }: StepDetailProps) {
+  const ops = operationsOf(step);
+  const tags = ops.filter(o => o.op === 'tag');
+  const lines = linesOf(step);
   return (
     <section className="detail" aria-label={title}>
       <h3>{title}: #{step.stepIndex} · {step.pluginId}</h3>
-      <p className="explanation">{step.evidence.explanation || '（説明なし）'}</p>
+      <p className="explanation">{explanationOf(step) || '（説明なし）'}</p>
       <dl>
         <dt>確定</dt>
         <dd>{step.assignments.map(a => `${cellLabel(a)}=${a.state === 'filled' ? '黒' : '白'}`).join('、') || 'なし'}</dd>
+        <dt>タグ</dt>
+        <dd>{tags.length ? `${tags.length} 件の書込み` : 'なし'}</dd>
         {step.alreadyKnown.length > 0 && <><dt>既知（進捗に数えない）</dt><dd>{step.alreadyKnown.length} マス</dd></>}
-        <dt>根拠の行・列</dt>
-        <dd>{step.evidence.lines.map(lineLabel).join('、') || 'なし'}</dd>
-        <dt>根拠のマス</dt>
-        <dd>{step.evidence.cells.map(cellLabel).join('、') || 'なし'}</dd>
+        {lines.length > 0 && <><dt>{step.line ? '呼ばれた行・列' : '根拠の行・列'}</dt><dd>{lines.map(lineLabel).join('、')}</dd></>}
+        {step.evidence && step.evidence.cells.length > 0 && <><dt>根拠のマス</dt><dd>{step.evidence.cells.map(cellLabel).join('、')}</dd></>}
       </dl>
+      <h4>操作（{ops.length}）</h4>
+      <ol className="operations" aria-label="この一手の操作">
+        {ops.map((o, i) => {
+          const shown = operation === undefined || i < operation;
+          return (
+            <li key={i} className={shown ? 'applied' : 'pending'} aria-current={operation !== undefined && i === operation - 1 ? 'true' : undefined}>
+              {onSelectOperation
+                ? <button onClick={() => onSelectOperation(i + 1 >= ops.length ? undefined : i + 1)} title="この操作までを盤面に表示">{describeOperation(o)}</button>
+                : <span>{describeOperation(o)}</span>}
+            </li>
+          );
+        })}
+      </ol>
     </section>
   );
 }
@@ -86,7 +176,7 @@ export function TerminationView({ termination }: { termination: Termination }) {
       <p>{termination.message}</p>
       <dl>
         <dt>コード</dt><dd><code>{termination.code}</code></dd>
-        {termination.pluginId && <><dt>プラグイン</dt><dd>{termination.pluginId}{termination.deductionIndex !== null ? `（${termination.deductionIndex + 1} 件目の推論）` : ''}</dd></>}
+        {termination.pluginId && <><dt>プラグイン</dt><dd>{termination.pluginId}{termination.deductionIndex != null ? `（${termination.deductionIndex + 1} 件目の推論）` : ''}</dd></>}
         {termination.exceptionType && <><dt>例外</dt><dd><code>{termination.exceptionType}</code></dd></>}
         {termination.cell && <><dt>マス</dt><dd>{cellLabel(termination.cell)}</dd></>}
         {termination.lines.length > 0 && <><dt>行・列</dt><dd>{termination.lines.map(lineLabel).join('、')}</dd></>}
@@ -103,11 +193,11 @@ export function StatisticsTable({ statistics }: { statistics: PluginStatistics[]
   return (
     <table className="stats">
       <caption>プラグイン別の統計（この実行）</caption>
-      <thead><tr><th>プラグイン</th><th>呼出し</th><th>採用</th><th>検査した推論</th><th>新マス</th><th>うち黒</th><th>時間</th></tr></thead>
+      <thead><tr><th>プラグイン</th><th>呼出し</th><th>採用</th><th>タグの書込み</th><th>新マス</th><th>うち黒</th><th>時間</th></tr></thead>
       <tbody>
         {statistics.map(s => (
           <tr key={s.pluginId}>
-            <td>{s.pluginId}</td><td>{s.calls}</td><td>{s.acceptedSteps}</td><td>{s.examinedDeductions}</td>
+            <td>{s.pluginId}</td><td>{s.calls}</td><td>{s.acceptedSteps}</td><td>{s.tagWrites ?? '—'}</td>
             <td>{s.newCells}</td><td>{s.newFilled}</td><td>{s.elapsedMs.toFixed(1)} ms</td>
           </tr>
         ))}

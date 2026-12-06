@@ -121,7 +121,6 @@ public static class Interchange
             writer.WriteEndArray();
             writer.WriteStartObject("limits");
             WriteNullableNumber(writer, "maxSteps", trace.Options.MaxSteps);
-            writer.WriteNumber("maxDeductionsPerCall", trace.Options.MaxDeductionsPerCall);
             WriteNullableNumber(writer, "perCallMs", trace.Options.PerCallTimeLimit?.TotalMilliseconds);
             WriteNullableNumber(writer, "runMs", trace.Options.RunTimeLimit?.TotalMilliseconds);
             writer.WriteEndObject();
@@ -130,6 +129,7 @@ public static class Interchange
                 writer.WriteStartArray("initialBoard");
                 foreach (var row in initial.ToRows()) writer.WriteStringValue(row);
                 writer.WriteEndArray();
+                if (initial.HasTags) WriteTags(writer, "initialTags", initial.Tags);
             }
             else
             {
@@ -155,7 +155,7 @@ public static class Interchange
         var byId = new Dictionary<string, PluginRef>(StringComparer.Ordinal);
         foreach (var plugin in plugins)
             if (!byId.TryAdd(plugin.PluginId, plugin)) throw Error($"plugins に {plugin.PluginId} が複数回あります。");
-        var options = ReadLimits(Property(root, "limits"), strict: true);
+        var options = ReadLimits(Property(root, "limits"));
         Board? initial = null;
         if (Property(root, "initialBoard") is { ValueKind: not JsonValueKind.Null } rows)
         {
@@ -167,6 +167,8 @@ public static class Interchange
             {
                 throw Error("initialBoard を読めません: " + ex.Message, ex);
             }
+            if (root.TryGetProperty("initialTags", out var tags) && tags.ValueKind != JsonValueKind.Null)
+                initial = WithTags(initial, ReadTags(tags, "initialTags"), "initialTags");
         }
         var steps = Array(Property(root, "steps"), "steps").Select(s => ReadStep(s, byId)).ToArray();
         var trace = new RunTrace(
@@ -222,13 +224,29 @@ public static class Interchange
         }
     }
 
+    /// <summary>タグの JSON 配列（<c>[{ x, y, layer, tag }]</c>、実行記録の <c>initialTags</c> と同じ形）を盤面に書き込む。</summary>
+    public static Board ParseBoardTags(Board board, string? json)
+    {
+        ArgumentNullException.ThrowIfNull(board);
+        if (json is null || json.Trim() is "" or "null") return board;
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return WithTags(board, ReadTags(document.RootElement, "tags"), "tags");
+        }
+        catch (JsonException ex)
+        {
+            throw Error("JSON として読めません: " + ex.Message, ex);
+        }
+    }
+
     /// <summary>
     /// 実行の制限 JSON（実行記録の <c>limits</c> と同じ形）を読む。欄がなければ <see cref="EngineOptions.Default"/> の値。
     /// 時間は有限で <see cref="TimeSpan"/> に収まるミリ秒でなければ <see cref="InterchangeFormatException"/>。
     /// 値の範囲（負の上限など）は検査しない。実行開始時に <see cref="ReasoningSession"/> が入力異常として記録する。
     /// </summary>
     public static EngineOptions ParseLimits(string? json) =>
-        json is null || json.Trim() is "" or "null" ? EngineOptions.Default : Read(json, root => ReadLimits(root, strict: false));
+        json is null || json.Trim() is "" or "null" ? EngineOptions.Default : Read(json, root => ReadLimits(root));
 
     // ---- Names ----------------------------------------------------------------------------
 
@@ -346,6 +364,25 @@ public static class Interchange
         writer.WriteEndObject();
     }
 
+    private static void WriteTags(Utf8JsonWriter writer, string name, IEnumerable<TagAssignment> tags)
+    {
+        writer.WriteStartArray(name);
+        foreach (var (cell, layer, tag) in tags)
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("x", cell.X);
+            writer.WriteNumber("y", cell.Y);
+            writer.WriteNumber("layer", layer);
+            writer.WriteString("tag", tag);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
+    /// <summary>
+    /// A step: its operations in order, plus derived fields for readers (assignments, explanation) that
+    /// <see cref="ReadStep"/> ignores when operations are present.
+    /// </summary>
     private static void WriteStep(Utf8JsonWriter writer, Step step)
     {
         writer.WriteStartObject();
@@ -354,17 +391,47 @@ public static class Interchange
         writer.WriteNumber("afterRevision", step.AfterRevision);
         writer.WriteString("pluginId", step.Plugin.PluginId);
         writer.WriteString("pluginVersion", step.Plugin.Version);
+        if (step.Line is { } line)
+        {
+            writer.WritePropertyName("line");
+            WriteLine(writer, line);
+        }
+        else
+        {
+            writer.WriteNull("line");
+        }
+        writer.WriteStartArray("operations");
+        foreach (var operation in step.Operations)
+        {
+            writer.WriteStartObject();
+            switch (operation)
+            {
+                case CellOperation(var cell, var state):
+                    writer.WriteString("op", "cell");
+                    writer.WriteNumber("x", cell.X);
+                    writer.WriteNumber("y", cell.Y);
+                    writer.WriteString("state", StateName(state));
+                    break;
+                case TagOperation(var cell, var layer, var tag):
+                    writer.WriteString("op", "tag");
+                    writer.WriteNumber("x", cell.X);
+                    writer.WriteNumber("y", cell.Y);
+                    writer.WriteNumber("layer", layer);
+                    writer.WriteString("tag", tag);
+                    break;
+                case ExplainOperation(var text):
+                    writer.WriteString("op", "explain");
+                    writer.WriteString("text", text);
+                    break;
+                default:
+                    throw new ArgumentOutOfRangeException(nameof(step), operation, "未知の操作です。");
+            }
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
         WriteAssignments(writer, "assignments", step.Changes);
         WriteAssignments(writer, "alreadyKnown", step.AlreadyKnown);
-        writer.WriteStartObject("evidence");
-        writer.WriteStartArray("cells");
-        foreach (var cell in step.Evidence.Cells) WriteCell(writer, cell);
-        writer.WriteEndArray();
-        writer.WriteStartArray("lines");
-        foreach (var line in step.Evidence.Lines) WriteLine(writer, line);
-        writer.WriteEndArray();
-        writer.WriteString("explanation", step.Evidence.Explanation);
-        writer.WriteEndObject();
+        writer.WriteString("explanation", step.Explanation);
         writer.WriteEndObject();
     }
 
@@ -376,7 +443,6 @@ public static class Interchange
         writer.WriteString("code", termination.Code);
         writer.WriteString("message", termination.Message);
         writer.WriteString("pluginId", termination.PluginId);
-        WriteNullableNumber(writer, "deductionIndex", termination.DeductionIndex);
         writer.WriteString("exceptionType", termination.ExceptionType);
         if (termination.Cell is { } cell)
         {
@@ -473,27 +539,47 @@ public static class Interchange
         var number = RequiredInt(element, "stepIndex");
         if (RequiredInt(element, "beforeRevision") != number - 1 || RequiredInt(element, "afterRevision") != number)
             throw Error($"手番 {number} のリビジョンが手番と一致しません。");
-        var evidence = Property(element, "evidence");
-        return new Step(
-            number,
-            plugin,
-            ReadAssignments(Property(element, "assignments"), "assignments"),
-            element.TryGetProperty("alreadyKnown", out var known2) ? ReadAssignments(known2, "alreadyKnown") : [],
-            new Evidence(
-                Array(Property(evidence, "cells"), "cells").Select(ReadCell).ToArray(),
-                Array(Property(evidence, "lines"), "lines").Select(ReadLine).ToArray(),
-                RequiredString(evidence, "explanation")));
+        var known = element.TryGetProperty("alreadyKnown", out var k) ? ReadAssignments(k, "alreadyKnown") : [];
+        var line = element.TryGetProperty("line", out var l) && l.ValueKind != JsonValueKind.Null ? ReadLine(l) : (LineRef?)null;
+        if (element.TryGetProperty("operations", out var operations))
+            return new Step(number, plugin, Array(operations, "operations").Select(ReadOperation).ToArray(), known) { Line = line };
+        // A step recorded before operations (engine 0.2): its assignments, then its explanation.
+        List<Operation> legacy = [.. ReadAssignments(Property(element, "assignments"), "assignments").Select(a => new CellOperation(a.Cell, a.State))];
+        if (element.TryGetProperty("evidence", out var evidence) && OptionalString(evidence, "explanation") is { Length: > 0 } explanation)
+            legacy.Add(new ExplainOperation(explanation));
+        return new Step(number, plugin, legacy, known);
     }
 
-    private static EngineOptions ReadLimits(JsonElement limits, bool strict)
+    private static Operation ReadOperation(JsonElement element) => RequiredString(element, "op") switch
+    {
+        "cell" => new CellOperation(ReadCell(element), ParseState(RequiredString(element, "state"))),
+        "tag" => new TagOperation(ReadCell(element), RequiredInt(element, "layer"), OptionalString(element, "tag")),
+        "explain" => new ExplainOperation(RequiredString(element, "text")),
+        var op => throw Error($"未知の操作: {op}"),
+    };
+
+    private static TagAssignment[] ReadTags(JsonElement element, string name) =>
+        Array(element, name).Select(t => new TagAssignment(ReadCell(t), RequiredInt(t, "layer"), OptionalString(t, "tag"))).ToArray();
+
+    private static Board WithTags(Board board, IEnumerable<TagAssignment> tags, string name)
+    {
+        try
+        {
+            return board.WithTags(tags);
+        }
+        catch (ArgumentException ex)
+        {
+            throw Error($"{name} を読めません: " + ex.Message, ex);
+        }
+    }
+
+    private static EngineOptions ReadLimits(JsonElement limits)
     {
         if (limits.ValueKind != JsonValueKind.Object) throw Error("limits はオブジェクトです。");
         return new EngineOptions
         {
+            // maxDeductionsPerCall (engine 0.2) is ignored: a call no longer lists deductions.
             MaxSteps = OptionalInt(limits, "maxSteps"),
-            MaxDeductionsPerCall = strict || limits.TryGetProperty("maxDeductionsPerCall", out var max) && max.ValueKind != JsonValueKind.Null
-                ? RequiredInt(limits, "maxDeductionsPerCall")
-                : EngineOptions.Default.MaxDeductionsPerCall,
             PerCallTimeLimit = Milliseconds(limits, "perCallMs"),
             RunTimeLimit = Milliseconds(limits, "runMs"),
         };
@@ -511,7 +597,6 @@ public static class Interchange
         new(ParseStatus(RequiredString(element, "status")), RequiredString(element, "code"), RequiredString(element, "message"))
         {
             PluginId = OptionalString(element, "pluginId"),
-            DeductionIndex = OptionalInt(element, "deductionIndex"),
             ExceptionType = OptionalString(element, "exceptionType"),
             Cell = element.TryGetProperty("cell", out var cell) && cell.ValueKind != JsonValueKind.Null ? ReadCell(cell) : null,
             Lines = element.TryGetProperty("lines", out var lines) ? Array(lines, "lines").Select(ReadLine).ToArray() : [],

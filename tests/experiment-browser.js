@@ -28,26 +28,29 @@ async page => {
       const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
       await editor.focus();
       await tab.keyboard.press('ControlOrMeta+a');
-      await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n' + code);
+      await tab.keyboard.insertText('using System.Linq;\nusing OekakiLogic.Api;\n' + code);
       await button('コンパイル').click();
       await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     };
-    // Test fixtures: rows of the known answer of the 5x5 cross, one row per deduction. Other sizes: nothing.
+    // Test fixtures: rows of the known answer of the 5x5 cross, the first unfinished row of the range per call.
+    // Other sizes: nothing.
     const rows = (name, from, to) => `public sealed class ${name} : BoardDeductionPlugin {
       static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];
-      public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) {
-        if (board.Width != 5 || board.Height != 5) yield break;
+      public override void Infer(IBoard board) {
+        if (board.Width != 5 || board.Height != 5) return;
         for (var y = ${from}; y <= ${to}; y++) {
-          var cells = new List<CellAssignment>();
-          for (var x = 0; x < 5; x++) cells.Add(new CellAssignment(x, y, Answer[y][x] == '#' ? CellState.Filled : CellState.Empty));
-          yield return new Deduction(cells, Evidence.FromLine(LineRef.Row(y), "test fixture row " + y));
+          var row = board.GetRow(y);
+          if (!row.Contains(CellState.Unknown)) continue;
+          for (var x = 0; x < 5; x++) row[x] = Answer[y][x] == '#' ? CellState.Filled : CellState.Empty;
+          board.Explain("test fixture row " + y);
+          return;
         }
       }
     }`;
     await create('Top', rows('Top', 0, 2));
     await create('Bottom', rows('Bottom', 2, 4));
     await create('Throws', `public sealed class Throws : BoardDeductionPlugin {
-      public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) => throw new System.InvalidOperationException("test failure");
+      public override void Infer(IBoard board) => throw new System.InvalidOperationException("test failure");
     }`);
 
     const lab = () => tab.evaluate(async () => {

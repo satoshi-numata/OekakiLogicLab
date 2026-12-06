@@ -3,7 +3,7 @@ using OekakiLogic.Api;
 namespace OekakiLogic.Engine;
 
 /// <summary>
-/// 実行の記録。初期盤面と順序付きの差分（<see cref="Step"/>）から、任意の時点の盤面を再生できる。
+/// 実行の記録。初期盤面と順序付きの差分（<see cref="Step"/>）から、任意の時点の盤面（タグを含む）を再生できる。
 /// 再生ではプラグインを一切実行しない。
 /// </summary>
 /// <param name="Puzzle">問題。</param>
@@ -68,17 +68,19 @@ public static class Replay
         {
             if (step.Number != expected)
                 throw new ReplayException($"手番 {expected} の位置に手番 {step.Number} の記録があります。");
-            if (step.Changes.Count == 0)
-                throw new ReplayException($"手番 {step.Number} に新しく確定したマスがありません。");
-            // The engine never records a cell twice in one step (DeductionChecker rejects duplicates),
+            var changes = step.Changes;
+            var tags = step.TagChanges;
+            if (changes.Count == 0 && tags.Count == 0)
+                throw new ReplayException($"手番 {step.Number} にマスの確定もタグの変化もありません。");
+            // The engine records each cell once per step (later writes of the same value are not operations),
             // so a duplicate means the record was not produced by it.
             var seen = new HashSet<Cell>();
-            foreach (var assignment in step.Changes.Concat(step.AlreadyKnown))
+            foreach (var assignment in changes.Concat(step.AlreadyKnown))
             {
                 if (!seen.Add(assignment.Cell))
                     throw new ReplayException($"手番 {step.Number} で {assignment.Cell} が重複しています。");
             }
-            foreach (var change in step.Changes)
+            foreach (var change in changes)
             {
                 if (!board.Contains(change.Cell) || board[change.Cell] != CellState.Unknown)
                     throw new ReplayException($"手番 {step.Number} の {change.Cell} は未確定ではないため再生できません。");
@@ -88,14 +90,18 @@ public static class Replay
                 if (!board.Contains(known.Cell) || board[known.Cell] != known.State)
                     throw new ReplayException($"手番 {step.Number} の既知マス {known.Cell} が記録と一致しません。");
             }
+            Board next;
             try
             {
-                board = board.With(step.Changes);
+                next = board.With(changes).WithTags(tags);
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException)
             {
                 throw new ReplayException($"手番 {step.Number} を再生できません: {ex.Message}");
             }
+            if (changes.Count == 0 && next.HasSameTags(board))
+                throw new ReplayException($"手番 {step.Number} はタグを書き換えていますが、盤面は変わっていません。");
+            board = next;
             expected++;
             yield return board;
         }

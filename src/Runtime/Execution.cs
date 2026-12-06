@@ -35,8 +35,8 @@ public static partial class ExecutionService
             var type = Assembly.Load(image).GetType(entryType, throwOnError: false);
             if (type is null || PluginRoles.Of(type) is null || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
                 return Error("artifact.contract", $"{entryType} は引数なしで生成できる 単一役割のプラグインではありません。");
-            // A build of an earlier API overrides members the current base classes no longer have (Infer with a
-            // CancellationToken), so the current abstract members stay unimplemented. Reflection only: no plugin code runs.
+            // A build of an earlier API overrides members the current base classes no longer have (InferLine returning
+            // deductions), so the current abstract members stay unimplemented. Reflection only: no plugin code runs.
             if (type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Any(m => m.IsAbstract))
                 return Outdated(entryType);
             Artifacts[artifactHash] = type;
@@ -44,7 +44,7 @@ public static partial class ExecutionService
         }
         catch (TypeLoadException)
         {
-            // A build of an earlier API names types the current contracts no longer have (IAlgorithm).
+            // A build of an earlier API names types the current contracts no longer have (Deduction, Evidence).
             return Outdated(entryType);
         }
         catch (Exception ex) when (ex is BadImageFormatException or FileLoadException)
@@ -60,8 +60,8 @@ public static partial class ExecutionService
     public static bool IsLoaded(string artifactHash) => Artifacts.ContainsKey(artifactHash);
 
     /// <summary>
-    /// Starts a run. Config: { puzzle: &lt;puzzle JSON&gt;, startBoard: [rows] | null,
-    /// plugins: [{ pluginId, version, artifactHash }], limits: { maxSteps, maxDeductionsPerCall, perCallMs, runMs } }.
+    /// Starts a run. Config: { puzzle: &lt;puzzle JSON&gt;, startBoard: [rows] | null, startTags: [{ x, y, layer, tag }] | null,
+    /// plugins: [{ pluginId, version, artifactHash }], limits: { maxSteps, perCallMs, runMs } }.
     /// Returns the trace header (the trace with no steps yet).
     /// </summary>
     [JSExport]
@@ -96,7 +96,7 @@ public static partial class ExecutionService
             var rows = config["startBoard"] is JsonArray array ? array.Select(r => (string)r!).ToArray() : null;
             session = rows is null || !puzzle.IsValid
                 ? new ReasoningSession(puzzle, bindings, options)
-                : new ReasoningSession(Interchange.ParseBoardRows(puzzle, rows), bindings, options);
+                : new ReasoningSession(Interchange.ParseBoardTags(Interchange.ParseBoardRows(puzzle, rows), config["startTags"]?.ToJsonString()), bindings, options);
             return Ok(new JsonObject { ["trace"] = JsonNode.Parse(Interchange.SerializeTrace(session.ToTrace())) });
         }
         catch (Exception ex) when (ex is InterchangeFormatException or JsonException or InvalidOperationException or NullReferenceException or FormatException)
@@ -147,13 +147,8 @@ public static partial class ExecutionService
             var result = new JsonObject
             {
                 ["failure"] = trial.Failure is null ? null : JsonNode.Parse(Interchange.SerializeTermination(trial.Failure)),
-                ["deduction"] = null,
+                ["step"] = trial.Step is null ? null : JsonNode.Parse(Interchange.SerializeStep(trial.Step)),
             };
-            if (trial.Deduction is { } check)
-            {
-                var preview = new Step(session.Revision + 1, trial.Plugin, check.Changes, check.AlreadyKnown, check.Evidence!);
-                result["deduction"] = JsonNode.Parse(Interchange.SerializeStep(preview));
-            }
             return Ok(result);
         }
         catch (Exception ex) when (ex is TargetInvocationException or TypeLoadException)
@@ -210,9 +205,9 @@ public static partial class ExecutionService
             ["pluginId"] = s.PluginId,
             ["calls"] = s.Calls,
             ["acceptedSteps"] = s.AcceptedSteps,
-            ["examinedDeductions"] = s.ExaminedDeductions,
             ["newCells"] = s.NewCells,
             ["newFilled"] = s.NewFilled,
+            ["tagWrites"] = s.TagWrites,
             ["elapsedMs"] = s.Elapsed.TotalMilliseconds,
         }).ToArray()),
     };

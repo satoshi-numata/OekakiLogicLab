@@ -62,15 +62,26 @@ public static partial class CompilerService
             }).ToArray();
 
     /// <summary>
-    /// Says what to write instead of only "inaccessible" (DeductionPlugin cannot be inherited directly) or "no suitable
-    /// method found to override" (no plugin method takes a CancellationToken).
+    /// Says what to write instead of only "inaccessible" (DeductionPlugin cannot be inherited directly), "no suitable
+    /// method found to override" (no plugin method takes a CancellationToken; Infer and InferLine take a writable board
+    /// or line) or "type not found" (Deduction and Evidence are gone).
     /// </summary>
     private static string Explain(Diagnostic d) =>
         d.Id is "CS0122" or "CS1729" && DirectDeductionBase().IsMatch(d.GetMessage())
             ? "DeductionPlugin は直接継承できません。BoardDeductionPlugin（ボード単位: 盤面全体を読む）か LineDeductionPlugin（ライン単位: 行・列を 1 本ずつ読む）を継承してください。"
             : d.Id == "CS0115" && InferWithToken().IsMatch(d.GetMessage())
-            ? "プラグインのメソッド（Infer・InferLine・Check・SelectNext）は CancellationToken を受け取りません。引数から除いて、Infer(IReadOnlyBoard board) のように書き換えてください。続けられない問題が起きたときは例外（InvalidOperationException など）を投げます。"
+            ? "プラグインのメソッド（Infer・InferLine・Check・SelectNext）は CancellationToken を受け取りません。引数から除いてください。続けられない問題が起きたときは例外（InvalidOperationException など）を投げます。"
+            : d.Id == "CS0115" && ReadOnlyInfer().IsMatch(d.GetMessage())
+            ? "Deduction は推論を返さず、渡された盤面に書き込みます。public override void InferLine(ILine line)（ライン単位）か public override void Infer(IBoard board)（ボード単位）と書き、line[i] = CellState.Filled のように確定し、line.SetTag(i, layer, \"1\") でタグを書きます。"
+            : d.Id is "CS0246" && DeductionTypes().IsMatch(d.GetMessage())
+            ? "Deduction と Evidence はなくなりました。推論は渡された盤面（IBoard・ILine）に直接書き込み、説明は Explain(\"…\") で書きます。"
             : d.GetMessage();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\.(Infer|InferLine)\(IReadOnly(Board|Line)\)")]
+    private static partial System.Text.RegularExpressions.Regex ReadOnlyInfer();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"'(Deduction|Evidence)'")]
+    private static partial System.Text.RegularExpressions.Regex DeductionTypes();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(?<![A-Za-z_])DeductionPlugin(?![A-Za-z_])")]
     private static partial System.Text.RegularExpressions.Regex DirectDeductionBase();

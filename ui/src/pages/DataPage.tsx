@@ -139,9 +139,8 @@ export function DataPage() {
         <section className="panel">
           <h2>実行の制限</h2>
           <div className="form-grid">
-            <Field label="最大手数" hint="空欄で無制限"><input type="number" min={1} value={limits.maxSteps ?? ''} onChange={e => setLimit('maxSteps', optionalNumber(e.target.value))} /></Field>
-            <Field label="1 回の呼出しで検査する推論の上限"><input type="number" min={1} value={limits.maxDeductionsPerCall} onChange={e => setLimit('maxDeductionsPerCall', optionalNumber(e.target.value) ?? 1)} /></Field>
-            <Field label="1 回の呼出しの時間上限 (ms)" hint="空欄で無制限。列挙の合間で判定"><input type="number" min={1} value={limits.perCallMs ?? ''} onChange={e => setLimit('perCallMs', optionalNumber(e.target.value))} /></Field>
+            <Field label="最大手数" hint="空欄で無制限。タグだけを書き換え続けるプラグインはこの上限か時間上限で止まる"><input type="number" min={1} value={limits.maxSteps ?? ''} onChange={e => setLimit('maxSteps', optionalNumber(e.target.value))} /></Field>
+            <Field label="1 回の呼出しの時間上限 (ms)" hint="空欄で無制限。盤面への書込みのたびと呼出しの後に判定"><input type="number" min={1} value={limits.perCallMs ?? ''} onChange={e => setLimit('perCallMs', optionalNumber(e.target.value))} /></Field>
             <Field label="実行全体の計算時間上限 (ms)" hint="空欄で無制限"><input type="number" min={1} value={limits.runMs ?? ''} onChange={e => setLimit('runMs', optionalNumber(e.target.value))} /></Field>
             <Field label="Worker の監視時間 (ms)" hint="プラグインが戻らないとき Worker を終了して TIMEOUT にする"><input type="number" min={1000} value={watchdogMs} onChange={e => setWatchdogMs(Number(e.target.value))} /></Field>
             <Field label="マスの大きさ (px)"><input type="number" min={12} max={48} value={cellSize} onChange={e => setCellSize(Number(e.target.value))} /></Field>

@@ -173,8 +173,8 @@ public sealed class ArchitectureTests
         // Adding a public type to Contracts changes what every plugin can use; update this list only after review.
         string[] expected =
         [
-            "Axis", "Board", "Cell", "CellAssignment", "CellState", "Deduction", "Evidence",
-            "IReadOnlyBoard", "IReadOnlyLine", "LineRef", "Puzzle", "PuzzleException", "PuzzleIssue",
+            "Axis", "Board", "Cell", "CellAssignment", "CellState", "IBoard", "ILine",
+            "IReadOnlyBoard", "IReadOnlyLine", "LineRef", "Puzzle", "PuzzleException", "PuzzleIssue", "TagAssignment",
         ];
         var actual = typeof(Board).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal);
         Assert.Equal(expected, actual);

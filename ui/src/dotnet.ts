@@ -164,7 +164,8 @@ export interface Snapshot {
   statistics: PluginStatistics[];
 }
 
-export interface TryResult { failure: Termination | null; deduction: StepEvent | null }
+/** A Try: the step the plugin would make on the current board (null if it changes nothing), or its failure. */
+export interface TryResult { failure: Termination | null; step: StepEvent | null }
 
 type Reply<T> = ({ ok: true } & T) | { ok: false; code: string; message: string };
 

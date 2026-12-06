@@ -7,9 +7,11 @@ namespace OekakiLogic.Engine;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 1 手ごとに、有効なプラグインを指定順に呼ぶ。最初に「新しいマスを含む形式上正しい一手」を返したプラグインの
-/// その一手だけを受理し、列挙を破棄して盤面へ原子的に反映する。次の手は再び先頭のプラグインから調べる。
-/// 全プラグインが新しいマスを返さなければ <see cref="RunStatus.Stalled"/>。
+/// 1 手ごとに、有効なプラグインを指定順に呼ぶ。プラグインは書込み用の盤面（ライン単位なら 1 本の行・列）に
+/// マスの確定やタグを書く。盤面を変えた最初の呼出し（ライン単位なら 1 本の InferLine）を一手として受理し、
+/// 書いた内容を盤面へ原子的に反映する。次の手は再び先頭のプラグイン（先頭の行）から調べる。
+/// 盤面を変えるのは、マスの確定か、最後にマスが確定してから一度も現れていないタグの状態への変化だけ。
+/// 全プラグインが盤面を変えなければ <see cref="RunStatus.Stalled"/>。
 /// </para>
 /// <para>
 /// エンジンはヒントと既知の盤面以外からマスを確定しない。プラグインが 0 個なら盤面は決して変わらない。
@@ -23,6 +25,9 @@ public sealed class ReasoningSession
     private readonly PluginStatistics[] statistics;
     private readonly TimeProvider time;
     private readonly Dictionary<string, int> deductionIndices = new(StringComparer.Ordinal);
+    // Tag states seen since the last cell change. A call that only brings the tags back to one of them is no progress,
+    // so plugins that toggle tags cannot loop forever.
+    private readonly HashSet<string> tagStates = new(StringComparer.Ordinal);
     private long computeTicks;
     private bool checkStartOnFirstStep;
     private readonly IReadOnlyList<PluginBinding> bindings;
@@ -70,6 +75,7 @@ public sealed class ReasoningSession
             return;
         }
         InitialBoard = Board = start ?? Board.Create(puzzle);
+        tagStates.Add(TagState(Board));
         // Hand the host the initial trace before entering authored completion code.
         // A hard Worker timeout on this first check can then be recorded against the run.
         checkStartOnFirstStep = completion.Algorithm is not BasicCompletion;
@@ -142,19 +148,23 @@ public sealed class ReasoningSession
             var stats = statistics[i];
             var attempt = Evaluate(plugin, stats, board, cancellationToken, countForRun: true);
             if (attempt.Failure is { } failure) return Stop(failure);
-            if (attempt.Check is not { IsProgress: true } check) continue;
+            if (attempt.Result is not { } result) continue;
 
-            var step = new Step(steps.Count + 1, plugin.ToRef(), check.Changes, check.AlreadyKnown, check.Evidence!);
-            Board = board.With(check.Changes);
+            var step = result.ToStep(steps.Count + 1, plugin.ToRef());
+            Board = result.Board;
             steps.Add(step);
+            var changes = step.Changes;
             stats.AcceptedSteps++;
-            stats.NewCells += check.Changes.Count;
-            stats.NewFilled += check.Changes.Count(a => a.State == CellState.Filled);
+            stats.NewCells += changes.Count;
+            stats.NewFilled += changes.Count(a => a.State == CellState.Filled);
+            stats.TagWrites += step.Operations.Count(o => o is TagOperation);
+            if (changes.Count > 0) tagStates.Clear();
+            tagStates.Add(TagState(Board));
 
             CheckBoard(cancellationToken);
             return new(Status, step, Termination);
         }
-        return Stop(new Termination(RunStatus.Stalled, "stalled", "有効なプラグインをすべて試しましたが、新しく確定するマスはありませんでした。"));
+        return Stop(new Termination(RunStatus.Stalled, "stalled", "有効なプラグインをすべて試しましたが、盤面は変わりませんでした（新しく確定するマスも、新しいタグの状態もありません）。"));
     }
 
     /// <summary>終了状態になるまで進める。</summary>
@@ -174,7 +184,7 @@ public sealed class ReasoningSession
         if (Board is null) throw new InvalidOperationException("入力異常の実行ではプラグインを試せません。");
         if (plugin.Algorithm is not IDeductionPlugin) throw new ArgumentException("試行の対象は Deduction です。", nameof(plugin));
         var attempt = Evaluate(plugin, new PluginStatistics(plugin.PluginId), Board, cancellationToken, countForRun: false);
-        return new TrialResult(plugin.ToRef(), attempt.Check is { IsProgress: true } ? attempt.Check : null, attempt.Failure);
+        return new TrialResult(plugin.ToRef(), attempt.Result?.ToStep(steps.Count + 1, plugin.ToRef()), attempt.Failure);
     }
 
     /// <summary>実行の記録（再生用）。終了前でも作れる。</summary>
@@ -190,111 +200,81 @@ public sealed class ReasoningSession
     private Attempt Evaluate(PluginBinding plugin, PluginStatistics stats, Board board, CancellationToken cancellationToken, bool countForRun)
     {
         var started = time.GetTimestamp();
-        // A Deduction gets no token: the stop request and the time limits are checked here between its deductions,
-        // and a call that never yields is ended by the page terminating the Worker. Whatever it throws is PLUGIN_ERROR.
-        var call = new Call(plugin, stats, board, cancellationToken, started, countForRun);
-        Attempt result;
+        // A Deduction gets no token: the stop request and the time limits are checked whenever it writes to the board,
+        // between lines and after the call; a call that never returns is ended by the page terminating the Worker.
+        var call = new Call(plugin, board, cancellationToken, started, countForRun);
         stats.Calls++;
-        try
-        {
-            result = Enumerate(call);
-        }
-        catch (Exception ex)
-        {
-            result = new(null, PluginError("plugin.exception", ex, plugin, call.Index));
-        }
-
-        // Disposing runs the plugin's finally blocks, so it is part of the call and may fail as well.
-        try
-        {
-            call.Enumerator?.Dispose();
-        }
-        catch (Exception ex) when (result.Failure is null)
-        {
-            result = new(null, PluginError("plugin.dispose", ex, plugin, call.Index));
-        }
-        catch (Exception)
-        {
-            // Keep the first failure.
-        }
-
+        var result = plugin.Algorithm is LineDeductionPlugin lines ? ByLine(lines, call) : Invoke(call, null, work => ((IDeductionPlugin)plugin.Algorithm).Infer(work));
         var elapsed = time.GetTimestamp() - started;
         stats.Elapsed += time.GetElapsedTime(0, elapsed);
         if (countForRun) computeTicks += elapsed;
         return result;
     }
 
-    private Attempt Enumerate(Call call)
-    {
-        var plugin = call.Plugin;
-        // A line-unit plugin is called line by line here (not through its Infer), so each deduction is known to
-        // come from one row or column and can be held to it.
-        var sequence = plugin.Algorithm is LineDeductionPlugin lines ? ByLine(lines, call)
-            : ((IDeductionPlugin)plugin.Algorithm).Infer(call.Board);
-        if (sequence is null)
-            return new(null, Fail(RunStatus.InvalidDeduction, "plugin.null-sequence", "Infer が null を返しました。何もなければ空の列挙を返してください。", plugin));
-        call.Enumerator = sequence.GetEnumerator();
-        while (true)
-        {
-            if (call.UserToken.IsCancellationRequested)
-                return new(null, Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", plugin));
-            if (!call.Enumerator.MoveNext())
-                return call.NullLine is { } nullLine
-                    ? new(null, Fail(RunStatus.InvalidDeduction, "plugin.null-sequence",
-                        $"{Describe(nullLine)}の InferLine が null を返しました。何もなければ空の列挙を返してください。", plugin))
-                    : new(new DeductionCheck(), null);
-            call.Index++;
-            var elapsed = time.GetTimestamp() - call.Started;
-            if (Options.PerCallTimeLimit is { } perCall && time.GetElapsedTime(0, elapsed) > perCall)
-                return new(null, Fail(RunStatus.Timeout, "timeout.call", $"1 回の呼出しの時間制限 {perCall.TotalMilliseconds:0} ms を超えました。", plugin));
-            if (call.CountForRun && RunTimeExceeded(elapsed))
-                return new(null, RunTimeout() with { PluginId = plugin.PluginId });
-            if (call.Index >= Options.MaxDeductionsPerCall)
-                return new(null, Fail(RunStatus.LimitReached, "limit.deductions-per-call",
-                    $"1 回の呼出しで調べる推論の上限 {Options.MaxDeductionsPerCall} 件に達しました。", plugin));
-            call.Statistics.ExaminedDeductions++;
-
-            var check = DeductionChecker.Check(call.Board, call.Enumerator.Current);
-            if (check.Error is { } error)
-                return new(null, Fail(RunStatus.InvalidDeduction, error.Code, error.Message, plugin) with { DeductionIndex = call.Index, Cell = error.Cell });
-            if (call.Line is { } line)
-                foreach (var assignment in check.Changes.Concat(check.AlreadyKnown))
-                    if (!OnLine(assignment.Cell, line))
-                        return new(null, Fail(RunStatus.InvalidDeduction, "deduction.outside-line",
-                            $"{Describe(line)}の InferLine が、その外のマス {assignment.Cell} を確定しようとしました。ライン単位の推論は、渡された行・列のマスだけを確定できます。", plugin)
-                            with { DeductionIndex = call.Index, Cell = assignment.Cell, Lines = [line] });
-            if (check.IsProgress) return new(check, null);
-        }
-    }
-
-    /// <summary>Calls a line-unit plugin for each row (top to bottom), then each column (left to right).</summary>
-    private static IEnumerable<Deduction> ByLine(LineDeductionPlugin plugin, Call call)
+    /// <summary>Calls a line-unit plugin for each row (top to bottom), then each column (left to right), until one changes the board.</summary>
+    private Attempt ByLine(LineDeductionPlugin plugin, Call call)
     {
         foreach (var line in call.Board.Lines)
         {
-            call.Line = line.Id;
-            var deductions = plugin.InferLine(line);
-            if (deductions is null)
-            {
-                call.NullLine = line.Id;
-                yield break;
-            }
-            foreach (var deduction in deductions)
-                yield return deduction;
+            if (Interruption(call) is { } stop) return new(null, stop);
+            var attempt = Invoke(call, line.Id, work => plugin.InferLine(work.GetLine(line.Id)));
+            if (attempt.Failure is not null || attempt.Result is not null) return attempt;
         }
-        call.Line = null;
+        return new(null, null);
     }
 
-    private static bool OnLine(Cell cell, LineRef line) => line.Axis == Axis.Row ? cell.Y == line.Index : cell.X == line.Index;
+    /// <summary>
+    /// Runs one call on a fresh working board. An invalid write ends the run as INVALID_DEDUCTION even if the plugin
+    /// caught the exception; anything else it throws is PLUGIN_ERROR. In both cases what it wrote is discarded.
+    /// </summary>
+    private Attempt Invoke(Call call, LineRef? line, Action<WorkingBoard> body)
+    {
+        var plugin = call.Plugin;
+        var work = new WorkingBoard(call.Board, () => Interruption(call));
+        Exception? thrown = null;
+        try
+        {
+            body(work);
+        }
+        catch (Exception ex)
+        {
+            thrown = ex;
+        }
+        work.Close();
+        IReadOnlyList<LineRef> lines = line is { } l ? [l] : [];
+        if (work.Violation is { } violation)
+            return new(null, Fail(RunStatus.InvalidDeduction, violation.Code,
+                (line is { } at ? $"{WorkingBoard.Describe(at)}の InferLine: " : "") + violation.Message, plugin) with { Cell = violation.Cell, Lines = lines });
+        if (work.Interruption is { } interrupted) return new(null, interrupted);
+        if (thrown is not null) return new(null, PluginError("plugin.exception", thrown, plugin) with { Lines = lines });
+        if (Interruption(call) is { } stop) return new(null, stop);
 
-    private static Termination PluginError(string code, Exception ex, PluginBinding plugin, int index)
+        var after = work.Result();
+        if (!work.HasCellChanges && tagStates.Contains(TagState(after))) return new(null, null); // nothing new
+        return new(new CallResult(work.Operations.ToArray(), work.AlreadyKnown.ToArray(), line, after), null);
+    }
+
+    /// <summary>The stop request and the time limits, checked during and between calls.</summary>
+    private Termination? Interruption(Call call)
+    {
+        if (call.UserToken.IsCancellationRequested)
+            return Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", call.Plugin);
+        var elapsed = time.GetTimestamp() - call.Started;
+        if (Options.PerCallTimeLimit is { } perCall && time.GetElapsedTime(0, elapsed) > perCall)
+            return Fail(RunStatus.Timeout, "timeout.call", $"1 回の呼出しの時間制限 {perCall.TotalMilliseconds:0} ms を超えました。", call.Plugin);
+        if (call.CountForRun && RunTimeExceeded(elapsed))
+            return RunTimeout() with { PluginId = call.Plugin.PluginId };
+        return null;
+    }
+
+    /// <summary>A key for the tags on a board (tags cannot contain control characters, so these separators are safe).</summary>
+    private static string TagState(Board board) =>
+        string.Join("\u0001", board.Tags.Select(t => $"{t.Cell.X}\u0002{t.Cell.Y}\u0002{t.Layer}\u0002{t.Tag}"));
+
+    private static Termination PluginError(string code, Exception ex, PluginBinding plugin)
     {
         var root = ex.GetBaseException();
-        return Fail(RunStatus.PluginError, code, root.Message, plugin) with
-        {
-            ExceptionType = root.GetType().FullName,
-            DeductionIndex = index >= 0 ? index : null,
-        };
+        return Fail(RunStatus.PluginError, code, root.Message, plugin) with { ExceptionType = root.GetType().FullName };
     }
 
     private Termination? CheckBindings()
@@ -325,8 +305,6 @@ public sealed class ReasoningSession
     {
         if (Options.MaxSteps is < 0)
             return new(RunStatus.InvalidInput, "options.max-steps", "手数の上限は 0 以上にしてください。");
-        if (Options.MaxDeductionsPerCall < 1)
-            return new(RunStatus.InvalidInput, "options.max-deductions", "1 回の呼出しで調べる推論の上限は 1 以上にしてください。");
         if (Options.PerCallTimeLimit is { } call && call <= TimeSpan.Zero || Options.RunTimeLimit is { } run && run <= TimeSpan.Zero)
             return new(RunStatus.InvalidInput, "options.time-limit", "時間制限は正の値にしてください。");
         return null;
@@ -367,7 +345,7 @@ public sealed class ReasoningSession
         }
         var started = time.GetTimestamp();
         try { value = call(); }
-        catch (Exception ex) { Finish(PluginError("plugin.exception", ex, binding, -1)); }
+        catch (Exception ex) { Finish(PluginError("plugin.exception", ex, binding)); }
         finally { computeTicks += time.GetTimestamp() - started; }
         if (Status != RunStatus.Running) return false;
         if (user.IsCancellationRequested) Finish(Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", binding));
@@ -398,31 +376,28 @@ public sealed class ReasoningSession
         Termination = termination;
     }
 
-    private static string Describe(LineRef line) => line.Axis == Axis.Row ? $"{line.Index + 1} 行目" : $"{line.Index + 1} 列目";
+    private static string Describe(LineRef line) => WorkingBoard.Describe(line);
 
-    private sealed record Attempt(DeductionCheck? Check, Termination? Failure);
+    private sealed record Attempt(CallResult? Result, Termination? Failure);
 
-    private sealed class Call(
-        PluginBinding plugin, PluginStatistics statistics, Board board,
-        CancellationToken userToken, long started, bool countForRun)
+    /// <summary>A call that changed the board: what it wrote and the board after it.</summary>
+    private sealed record CallResult(IReadOnlyList<Operation> Operations, IReadOnlyList<CellAssignment> AlreadyKnown, LineRef? Line, Board Board)
+    {
+        public Step ToStep(int number, PluginRef plugin) => new(number, plugin, Operations, AlreadyKnown) { Line = Line };
+    }
+
+    private sealed class Call(PluginBinding plugin, Board board, CancellationToken userToken, long started, bool countForRun)
     {
         public PluginBinding Plugin { get; } = plugin;
-        public PluginStatistics Statistics { get; } = statistics;
         public Board Board { get; } = board;
         public CancellationToken UserToken { get; } = userToken;
         public long Started { get; } = started;
         public bool CountForRun { get; } = countForRun;
-        public IEnumerator<Deduction>? Enumerator { get; set; }
-        public int Index { get; set; } = -1;
-        /// <summary>For a line-unit plugin: the line whose InferLine produced the current deduction.</summary>
-        public LineRef? Line { get; set; }
-        /// <summary>For a line-unit plugin: the line whose InferLine returned null.</summary>
-        public LineRef? NullLine { get; set; }
     }
 }
 
 /// <summary><see cref="ReasoningSession.Try"/> の結果。盤面には反映されていない。</summary>
 /// <param name="Plugin">試したプラグイン。</param>
-/// <param name="Deduction">受理されるはずだった一手（なければ null）。</param>
+/// <param name="Step">受理されるはずだった一手（なければ null）。</param>
 /// <param name="Failure">異常（なければ null）。</param>
-public sealed record TrialResult(PluginRef Plugin, DeductionCheck? Deduction, Termination? Failure);
+public sealed record TrialResult(PluginRef Plugin, Step? Step, Termination? Failure);

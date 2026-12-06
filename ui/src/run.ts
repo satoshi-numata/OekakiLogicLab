@@ -6,7 +6,7 @@ import { ExecutionError, WatchdogError, WorkerStoppedError, type ExecutionClient
 import { initialRows, newId, now, puzzleBody } from './model';
 import { boardAt, hostTermination, isTerminal as terminal } from './trace';
 import { refOf } from './builds';
-import type { PluginRef, PluginRole, PluginStatistics, PuzzleRecord, RunRecord, Settings, Trace } from './types';
+import type { PluginRef, PluginRole, PluginStatistics, PuzzleRecord, RunRecord, Settings, TagEntry, Trace } from './types';
 
 export type Phase = 'idle' | 'starting' | 'ready' | 'running' | 'paused' | 'done';
 
@@ -14,6 +14,8 @@ export interface RunState {
   puzzle: PuzzleRecord | null;
   /** Custom start board (manual edit or branch). null: the puzzle's initial cells. */
   startRows: string[] | null;
+  /** Tags on the start board (a branch from a tagged board). null: none. */
+  startTags: TagEntry[] | null;
   phase: Phase;
   busy: boolean;
   trace: Trace | null;
@@ -30,7 +32,7 @@ const STOP_GRACE_MS = 600;
 
 export class RunController {
   state: RunState = {
-    puzzle: null, startRows: null, phase: 'idle', busy: false, trace: null, statistics: [], computeMs: null,
+    puzzle: null, startRows: null, startTags: null, phase: 'idle', busy: false, trace: null, statistics: [], computeMs: null,
     error: null, savedRunId: null, preview: null,
   };
   private listeners = new Set<() => void>();
@@ -68,13 +70,13 @@ export class RunController {
   }
 
   setPuzzle(puzzle: PuzzleRecord | null) {
-    this.set({ puzzle, startRows: null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
+    this.set({ puzzle, startRows: null, startTags: null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
   }
 
-  /** Discards the session (the Worker session is replaced on the next start). */
-  reset(startRows: string[] | null = this.state.startRows) {
+  /** Discards the session (the Worker session is replaced on the next start). Editing the start cells keeps its tags. */
+  reset(startRows: string[] | null = this.state.startRows, startTags: TagEntry[] | null = startRows === null ? null : this.state.startTags) {
     if (this.state.busy) return;
-    this.set({ startRows, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
+    this.set({ startRows, startTags: startTags?.length ? startTags : null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
   }
 
   private watchdog() {
@@ -115,6 +117,7 @@ export class RunController {
       const trace = await this.exec.start({
         puzzle: { schemaVersion: 1, ...puzzleBody(puzzle) },
         startBoard: this.state.startRows,
+        startTags: this.state.startRows ? this.state.startTags : null,
         plugins: refs,
         limits: this.settings().limits,
       }, this.watchdog());

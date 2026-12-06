@@ -15,6 +15,12 @@ export interface Highlights {
   problemLines?: LineRef[];
   /** Visualization layer: a color (and optional short text) per cell, drawn inside the cell. */
   overlay?: Map<string, { color: string; text?: string; title?: string }>;
+  /** Inference tags to show, by cell key (the text drawn in the cell; the title lists every layer). */
+  tags?: Map<string, { text: string; title: string }>;
+  /** Cells whose tags the selected step (or operation) changed. */
+  tagChanged?: Set<string>;
+  /** The cell of the selected operation. */
+  current?: string;
 }
 
 interface Props {
@@ -70,6 +76,9 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
       if (lineHit(highlights.lines, 'row', y) || lineHit(highlights.lines, 'column', x)) classes.push('in-line');
       if (highlights.problemCells?.has(key) || lineHit(highlights.problemLines, 'row', y) || lineHit(highlights.problemLines, 'column', x)) classes.push('problem');
       if (preview) classes.push('preview', `preview-${preview}`);
+      if (highlights.tagChanged?.has(key)) classes.push('tag-changed');
+      if (highlights.current === key) classes.push('current');
+      const tag = highlights.tags?.get(key);
       const stateText = state === 'filled' ? '黒' : state === 'empty' ? '白' : '未確定';
       const mark = highlights.overlay?.get(key);
       cells.push(
@@ -79,11 +88,12 @@ export function BoardView({ width, height, rowClues, columnClues, rows, cellSize
           data-x={x}
           data-y={y}
           role="gridcell"
-          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'filled' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}`}
-          title={mark?.title}
+          aria-label={`${cellLabel({ x, y })} ${stateText}${preview ? `（試行: ${preview === 'filled' ? '黒' : '白'}）` : ''}${mark?.title ? ` ${mark.title}` : ''}${tag ? ` タグ ${tag.title}` : ''}`}
+          title={[mark?.title, tag && `タグ ${tag.title}`].filter(Boolean).join('\n') || undefined}
           style={{ gridColumn: x + 2, gridRow: y + 2 }}
         >
           {mark && <span className="overlay" style={{ background: mark.color }}>{cellSize >= 20 && mark.text}</span>}
+          {tag && <span className="tag" data-tag={tag.text}>{tag.text}</span>}
         </div>,
       );
     }

@@ -50,48 +50,48 @@ public sealed class ${className} : StrategyPlugin
 }
 `;
   if (kind === 'line') return `using System;
-using System.Collections.Generic;
 using OekakiLogic.Api;
 
-// ライン単位の推論プラグインのひな形。行・列を 1 本ずつ受け取り、その行・列のマスだけを確定できる。
-// このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
+// ライン単位の推論プラグインのひな形。行・列を 1 本ずつ受け取り、その行・列のマスを確定し、推論タグを書き込める。
+// 書いた内容は呼出しが終わると盤面に反映され、一手になる。このままでは何も書かないので、実行すると STALLED（手詰まり）になる。
 public sealed class ${className} : LineDeductionPlugin
 {
     public override string Describe() => "このプラグインの特徴";
 
-    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line)
+    public override void InferLine(ILine line)
     {
-        for (var i = 0; i < line.Count; i++)
+        for (var i = 0; i < line.Length; i++)
         {
-            // 自分の推論を書く。成立したときだけ yield return する。例:
-            // yield return new Deduction([line.Assign(i, CellState.Empty)], Evidence.FromLine(line.Id, "理由"));
+            // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
+            // line[i] = CellState.Empty;          // 白に確定（黒なら CellState.Filled）
+            // line.SetTag(i, 0, "1");             // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
+            // line.Explain("理由");                // 履歴に出る説明
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }
-        yield break;
     }
 }
 `;
   return `using System;
-using System.Collections.Generic;
 using OekakiLogic.Api;
 
 // ボード単位の推論プラグインのひな形。盤面全体を読み、複数の行・列にまたがる推論も書ける。
-// このままでは何も推論しないので、実行すると STALLED（手詰まり）になる。
+// 書いた内容は呼出しが終わると盤面に反映され、一手になる。このままでは何も書かないので、実行すると STALLED（手詰まり）になる。
 public sealed class ${className} : BoardDeductionPlugin
 {
     public override string Describe() => "このプラグインの特徴";
 
-    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
+    public override void Infer(IBoard board)
     {
         foreach (var line in board.Lines)
         {
-            // 自分の推論を書く。成立したときだけ yield return する。例:
-            // yield return new Deduction([line.Assign(0, CellState.Empty)], Evidence.FromLine(line.Id, "理由"));
+            // 自分の推論を書く。成立したときだけ盤面に書き込む。例:
+            // line[0] = CellState.Empty;          // 白に確定（黒なら CellState.Filled）
+            // line.SetTag(0, 0, "1");             // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
+            // board.Explain("理由");               // 履歴に出る説明
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }
-        yield break;
     }
 }
 `;

@@ -37,13 +37,38 @@ public sealed class CoordinateTests
     }
 
     [Fact]
-    public void Lines_support_linq_and_build_assignments()
+    public void Lines_support_linq_and_map_positions_to_cells()
     {
         var board = Board.Parse(Puzzles.Cross5(), "#x#..\n.....\n.....\n.....\n.....");
         var row = board.GetRow(0);
         Assert.Equal(2, row.Count(s => s == CellState.Filled));
-        Assert.Equal(new CellAssignment(3, 0, CellState.Empty), row.Assign(3, CellState.Empty));
-        Assert.Equal(new CellAssignment(0, 3, CellState.Filled), board.GetColumn(0).Assign(3, CellState.Filled));
+        Assert.Equal(new Cell(3, 0), row.ToCell(3));
+        Assert.Equal(new Cell(0, 3), board.GetColumn(0).ToCell(3));
+    }
+
+    [Fact]
+    public void Tags_are_immutable_per_board_and_validated()
+    {
+        var board = Board.Create(Puzzles.Cross5());
+        var tagged = board.WithTags([new(new Cell(1, 2), 0, "1"), new(new Cell(1, 2), 7, "end"), new(new Cell(3, 3), 0, "")]);
+        Assert.False(board.HasTags);
+        Assert.Null(board.GetTag(1, 2, 0));
+        Assert.Equal("1", tagged.GetTag(1, 2, 0));
+        Assert.Equal("1", tagged.GetRow(2).GetTag(1, 0));
+        Assert.Equal("end", tagged.GetColumn(1).GetTag(2, 7));
+        Assert.Equal(2, tagged.Tags.Count());
+        Assert.True(tagged.HasSameCells(board));
+        Assert.False(tagged.HasSameTags(board));
+        var cleared = tagged.WithTags([new(new Cell(1, 2), 0, null), new(new Cell(1, 2), 7, null)]);
+        Assert.False(cleared.HasTags);
+        Assert.True(cleared.HasSameTags(board));
+        // Setting cells keeps the tags.
+        Assert.Equal("1", tagged.With(new CellAssignment(0, 0, CellState.Empty)).GetTag(1, 2, 0));
+        Assert.Throws<ArgumentOutOfRangeException>(() => board.GetTag(0, 0, Board.LayerCount));
+        Assert.Throws<ArgumentOutOfRangeException>(() => board.WithTags([new(new Cell(0, 0), -1, "a")]));
+        Assert.Throws<ArgumentOutOfRangeException>(() => board.WithTags([new(new Cell(5, 0), 0, "a")]));
+        Assert.Throws<ArgumentException>(() => board.WithTags([new(new Cell(0, 0), 0, new string('a', Board.MaxTagLength + 1))]));
+        Assert.Throws<ArgumentException>(() => board.WithTags([new(new Cell(0, 0), 0, "a\tb")]));
     }
 
     [Fact]

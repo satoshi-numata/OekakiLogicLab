@@ -6,7 +6,7 @@ namespace OekakiLogic.Engine;
 public static class EngineInfo
 {
     /// <summary>エンジンの版。意味が変わる変更で上げる。</summary>
-    public const string Version = "0.2.0";
+    public const string Version = "0.3.0";
 
     /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
     public const string Strategy = "priority-restart-v1";
@@ -30,7 +30,7 @@ public enum RunStatus
     Stalled,
     /// <summary>ヒント形式・サイズ・初期マス・プラグイン設定などの入力異常。</summary>
     InvalidInput,
-    /// <summary>範囲外、既知値との衝突、返値の形式違反など。</summary>
+    /// <summary>範囲外への書込み、既知値との衝突、不正なタグなど、盤面への書込みの形式違反。</summary>
     InvalidDeduction,
     /// <summary>確定した行・列や完成盤面がヒントと一致しないなど、構造上検出できる矛盾。</summary>
     Contradiction,
@@ -38,7 +38,7 @@ public enum RunStatus
     PluginError,
     /// <summary>実行時間の制限に到達。</summary>
     Timeout,
-    /// <summary>手数・列挙件数などの制限に到達。</summary>
+    /// <summary>手数などの制限に到達。</summary>
     LimitReached,
     /// <summary>人間の停止操作による中断。</summary>
     Cancelled,
@@ -70,11 +70,11 @@ public sealed record EngineOptions
     /// <summary>既定の設定。</summary>
     public static EngineOptions Default { get; } = new();
 
-    /// <summary>受理する手数の上限。null なら無制限（単調な更新なので最大でもマス数で止まる）。</summary>
+    /// <summary>
+    /// 受理する手数の上限。null なら無制限。マスの確定は単調なので最大でもマス数で止まるが、タグだけを書き換える手は
+    /// 同じタグの状態に戻らない限り続くので、タグを使うプラグインでは上限を設けるとよい。
+    /// </summary>
     public int? MaxSteps { get; init; }
-
-    /// <summary>1 回の呼出しで調べる推論の上限。進捗のない推論を無限に列挙するプラグインを止める。</summary>
-    public int MaxDeductionsPerCall { get; init; } = 100_000;
 
     /// <summary>1 回の呼出しの時間制限。null なら無制限。協調的な停止のみで、無限ループの強制停止はホスト（Worker 終了）の役割。</summary>
     public TimeSpan? PerCallTimeLimit { get; init; }
@@ -83,24 +83,51 @@ public sealed record EngineOptions
     public TimeSpan? RunTimeLimit { get; init; }
 }
 
-/// <summary>受理された推論一手。盤面への反映は原子的に行われる。</summary>
+/// <summary>一手の中の 1 つの操作。プラグインが盤面に書き込んだ順に記録する（効果のない書込みは含めない）。</summary>
+public abstract record Operation;
+
+/// <summary>未確定のマスを黒か白に確定した。</summary>
+public sealed record CellOperation(Cell Cell, CellState State) : Operation;
+
+/// <summary>マスのレイヤーにタグを書いた（Tag が null なら消した）。</summary>
+public sealed record TagOperation(Cell Cell, int Layer, string? Tag) : Operation;
+
+/// <summary>一手の説明を書き足した。</summary>
+public sealed record ExplainOperation(string Text) : Operation;
+
+/// <summary>
+/// 受理された一手。プラグインの 1 回の呼出し（ライン単位なら 1 本の InferLine）が盤面に書いたもので、
+/// 盤面への反映は呼出しが終わってから原子的に行う。
+/// </summary>
 /// <param name="Number">手番（1 始まり）。適用後のリビジョンと等しい。</param>
-/// <param name="Plugin">推論を返したプラグイン。</param>
-/// <param name="Changes">この一手で新たに確定したマス（プラグインが返した順）。</param>
-/// <param name="AlreadyKnown">一手に含まれていたが、既に同じ値だったマス。</param>
-/// <param name="Evidence">根拠（複製済みで不変）。</param>
+/// <param name="Plugin">盤面に書いたプラグイン。</param>
+/// <param name="Operations">マスごとの操作（書き込んだ順）。マスの確定かタグの変化を 1 つ以上含む。</param>
+/// <param name="AlreadyKnown">呼出し前から同じ値だったマスへの書込み（進捗には数えない）。</param>
 public sealed record Step(
     int Number,
     PluginRef Plugin,
-    IReadOnlyList<CellAssignment> Changes,
-    IReadOnlyList<CellAssignment> AlreadyKnown,
-    Evidence Evidence)
+    IReadOnlyList<Operation> Operations,
+    IReadOnlyList<CellAssignment> AlreadyKnown)
 {
+    /// <summary>ライン単位のプラグインなら、呼ばれた行・列。ボード単位なら null。</summary>
+    public LineRef? Line { get; init; }
+
     /// <summary>適用前のリビジョン。</summary>
     public int BeforeRevision => Number - 1;
 
     /// <summary>適用後のリビジョン。</summary>
     public int AfterRevision => Number;
+
+    /// <summary>新たに確定したマス（書き込んだ順）。</summary>
+    public IReadOnlyList<CellAssignment> Changes =>
+        Operations.OfType<CellOperation>().Select(o => new CellAssignment(o.Cell, o.State)).ToArray();
+
+    /// <summary>タグの書込み（書き込んだ順。同じマス・レイヤーへの後の書込みが優先）。</summary>
+    public IReadOnlyList<TagAssignment> TagChanges =>
+        Operations.OfType<TagOperation>().Select(o => new TagAssignment(o.Cell, o.Layer, o.Tag)).ToArray();
+
+    /// <summary>説明（Explain で書いたものを改行でつないだもの）。</summary>
+    public string Explanation => string.Join("\n", Operations.OfType<ExplainOperation>().Select(o => o.Text));
 }
 
 /// <summary>実行が終了した理由。</summary>
@@ -112,19 +139,16 @@ public sealed record Termination(RunStatus Status, string Code, string Message)
     /// <summary>原因となったプラグイン（あれば）。</summary>
     public string? PluginId { get; init; }
 
-    /// <summary>その呼出しで何番目（0 始まり）に列挙された推論か（推論の形式違反のとき）。</summary>
-    public int? DeductionIndex { get; init; }
-
     /// <summary>プラグイン例外の型名。</summary>
     public string? ExceptionType { get; init; }
 
     /// <summary>問題の不備（入力異常のとき）。</summary>
     public IReadOnlyList<PuzzleIssue> PuzzleIssues { get; init; } = [];
 
-    /// <summary>ヒントと一致しなかった行・列（矛盾のとき）。</summary>
+    /// <summary>ヒントと一致しなかった行・列（矛盾のとき）、またはライン単位のプラグインが呼ばれていた行・列（異常のとき）。</summary>
     public IReadOnlyList<LineRef> Lines { get; init; } = [];
 
-    /// <summary>関係するマス（推論の形式違反のとき）。</summary>
+    /// <summary>関係するマス（書込みの形式違反のとき）。</summary>
     public Cell? Cell { get; init; }
 }
 
@@ -140,20 +164,20 @@ public sealed class PluginStatistics(string pluginId)
     /// <summary>プラグイン ID。</summary>
     public string PluginId { get; } = pluginId;
 
-    /// <summary>Infer を呼んだ回数。</summary>
+    /// <summary>手番を回した回数（ライン単位なら、行・列を順に呼ぶひと巡りが 1 回）。</summary>
     public int Calls { get; internal set; }
 
     /// <summary>受理された手数。</summary>
     public int AcceptedSteps { get; internal set; }
-
-    /// <summary>調べた推論の数（進捗なしを含む）。</summary>
-    public int ExaminedDeductions { get; internal set; }
 
     /// <summary>新たに確定したマスの数。</summary>
     public int NewCells { get; internal set; }
 
     /// <summary>そのうち黒の数。</summary>
     public int NewFilled { get; internal set; }
+
+    /// <summary>タグの書込み（消去を含む）の数。</summary>
+    public int TagWrites { get; internal set; }
 
     /// <summary>プラグインの計算に使った時間。</summary>
     public TimeSpan Elapsed { get; internal set; }
