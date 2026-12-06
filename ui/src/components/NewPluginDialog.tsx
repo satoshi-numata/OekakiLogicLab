@@ -84,7 +84,7 @@ export function NewPluginDialog({ folder: initialFolder, folders, existing, onCr
             <span>クラス名</span>
             <input ref={nameInput} value={name} onChange={e => setName(e.target.value)} onBlur={() => setTouched(true)}
               aria-label="新しいプラグインのクラス名" aria-invalid={touched && error ? true : undefined} aria-describedby="new-plugin-name-help"
-              placeholder="EdgeFill" spellCheck={false} autoComplete="off" />
+              spellCheck={false} autoComplete="off" />
             <small id="new-plugin-name-help" className={touched && error ? 'error' : undefined}>
               {touched && error ? error : !error
                 ? <>ファイル <code>{joinPath(folder, fileName(id))}</code></>

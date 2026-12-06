@@ -280,8 +280,9 @@ async page => {
     check('the dialog asks for the parent class, shown by class name with its kind in parentheses',
       kinds.join('|') === 'BoardDeductionPlugin（ボード単位の推論）|LineDeductionPlugin（ライン単位の推論）|CompletionPlugin（完成判定）|StrategyPlugin（選択戦略）'
         && await dialog.getByLabel('新しいプラグインの種類').count() === 0, kinds);
-    check('the dialog has no name, author, method category or description fields, and starts in the chosen folder',
-      folderChoice === 'rules/deep' && await dialog.locator('input, select, textarea').count() === 3, { folderChoice });
+    check('the dialog has no name, author, method category or description fields, no placeholder in the class name, and starts in the chosen folder',
+      folderChoice === 'rules/deep' && await dialog.locator('input, select, textarea').count() === 3
+        && await dialog.getByLabel('新しいプラグインのクラス名').getAttribute('placeholder') === null, { folderChoice });
     check('the class name is checked: duplicates (also by case), C# keywords, non-identifiers and API type names are refused',
       errorsFor.same.includes('既にあります') && errorsFor.cased.includes('大文字と小文字') && errorsFor.keyword.includes('キーワード')
         && errorsFor.dotted.includes('英数字') && errorsFor.api.includes('API') && await dialog.getByRole('button', { name: '作成', exact: true }).isDisabled(), errorsFor);
