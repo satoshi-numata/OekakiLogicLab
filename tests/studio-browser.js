@@ -91,7 +91,12 @@ async page => {
     await token('Lines').click();
     await tab.keyboard.press('F1');
     await tab.waitForFunction(() => document.querySelector('#api-IBoard-Lines.flash'), null, { timeout: 20000 });
-    await tab.waitForTimeout(700);
+    // The reference scrolls smoothly; how long that takes depends on the browser's frame rate, so wait for it to arrive.
+    await tab.waitForFunction(() => {
+      const target = document.querySelector('#api-IBoard-Lines')?.getBoundingClientRect();
+      const panel = document.querySelector('[data-testid=api-reference]')?.getBoundingClientRect();
+      return target && panel && target.y >= panel.y - 1 && target.y < panel.y + panel.height;
+    }, null, { timeout: 5000 }).catch(() => undefined);
     const target = await box('#api-IBoard-Lines');
     const panel = await box('[data-testid=api-reference]');
     check('F1 scrolls the reference to the member', target.y >= panel.y - 1 && target.y < panel.y + panel.height, { target, panel });
@@ -184,8 +189,8 @@ async page => {
     const bottomAfter = await box('#studio-bottom');
     check('dragging the bottom divider up makes the bottom panel taller', Math.abs(bottomAfter.height - bottomBefore.height - 80) <= 4, { before: bottomBefore.height, after: bottomAfter.height });
     await drag(bottomDivider, 0, bottomAfter.height + 40);
-    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^コンパイル結果/ }).isVisible(), null);
-    await tab.getByRole('tab', { name: /^コンパイル結果/ }).click();
+    check('dragging the bottom divider down collapses the panel to its tabs', await tab.locator('#studio-bottom-panel').count() === 0 && await tab.getByRole('tab', { name: /^ビルド結果/ }).isVisible(), null);
+    await tab.getByRole('tab', { name: /^ビルド結果/ }).click();
     check('choosing a tab reopens the panel on that tab', await tab.locator('#studio-bottom-panel [data-testid=diagnostics]').count() === 1, null);
     const bottomTabs = await tab.getByRole('tab').allInnerTexts();
     const actions = await tab.locator('.code .actions button').allInnerTexts();
@@ -339,7 +344,7 @@ async page => {
     check('there is no file bar above the editor; the editor itself names the open file',
       fileBars === 0 && (await tab.locator('.studio-center h2').count()) === 0 && editorLabel.includes('DeepOne.cs'), { fileBars, editorLabel });
     const idleState = await tab.locator('[data-testid=compile-state]');
-    check('before compiling, the compile result line in the コンパイル結果 tab is empty and takes no room',
+    check('before compiling, the compile result line in the ビルド結果 tab is empty and takes no room',
       (await idleState.innerText()) === '' && (await idleState.boundingBox()).height === 0
         && await tab.locator('[data-testid=diagnostics] [data-testid=compile-state]').count() === 1, await idleState.innerText());
     const draftOf = id => tab.evaluate(id => new Promise((ok, fail) => {
@@ -389,7 +394,7 @@ async page => {
     await cursorTitle('LineDeductionPlugin.DeduceLine');
     check('caret on DeduceLine resolves to LineDeductionPlugin.DeduceLine', (await cursorCard.innerText()).includes('ILine line'), await cursorCard.innerText());
 
-    const diagnosticsTab = tab.getByRole('tab', { name: /^コンパイル結果/ });
+    const diagnosticsTab = tab.getByRole('tab', { name: /^ビルド結果/ });
     if ((await diagnosticsTab.getAttribute('aria-selected')) !== 'true') await diagnosticsTab.click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
     await button('ビルド').click();

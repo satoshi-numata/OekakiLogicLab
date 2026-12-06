@@ -122,7 +122,7 @@ public sealed class ${id} : LineDeductionPlugin
     const result = () => tab.getByTestId('line-run-result');
 
     await create('BoardOnly', 'board', null);
-    check('a board-unit Deduction has no line run', await runGroup.count() === 0 && await tab.getByRole('tab', { name: /ラインの実行/ }).count() === 0, null);
+    check('a board-unit Deduction has no line run', await runGroup.count() === 0 && await tab.getByRole('tab', { name: /^実行結果/ }).count() === 0, null);
 
     // Test fixture: copies the answer written here, one unknown cell per call, left to right.
     await create('LineCopy', 'line', `const string Answer = "x###x";
@@ -144,7 +144,7 @@ public sealed class ${id} : LineDeductionPlugin
     await runGroup.getByLabel('ラインの問題').selectOption({ label: 'L5（長さ 5 · ヒント 3）' });
     await runLine();
     const solved = {
-      tab: await tab.getByRole('tab', { name: /ラインの実行/ }).getAttribute('aria-selected'),
+      tab: await tab.getByRole('tab', { name: /^実行結果/ }).getAttribute('aria-selected'),
       head: await result().locator('.line-run-head').innerText(),
       steps: await result().getByRole('list', { name: 'ラインの実行の手' }).getByRole('listitem').allInnerTexts(),
       black: await result().locator('.cell.black').count(), columns: await result().locator('.clue.column').count(),

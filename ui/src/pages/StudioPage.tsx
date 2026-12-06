@@ -297,7 +297,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
    * Compiles the draft, even when it has not changed since the last compile. The previous compile (the plugin's build
    * and its compiled code) is deleted first, so a failed compile leaves the plugin uncompiled: it cannot run until a
    * compile succeeds. A run already in progress keeps the code it started with (the execution Worker holds it). The
-   * result is shown at the top of the コンパイル結果 tab, which opens.
+   * result is shown at the top of the ビルド結果 tab, which opens.
    */
   const compile = async () => {
     const model = currentModel();
@@ -469,7 +469,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     navigator.clipboard.writeText(code).then(() => notify('コピーしました。'), () => notify('クリップボードに書き込めませんでした。', 'error'));
   };
 
-  // ---- The コンパイル結果 tab: its text can be selected and copied ------------------------------------
+  // ---- The ビルド結果 tab: its text can be selected and copied ------------------------------------
   /**
    * Shows a result's place in the source: the range is selected and scrolled into view. A click leaves the focus in the
    * results (so a triple click or Cmd/Ctrl+A that follows selects text there); Enter or Space moves it to the editor.
@@ -516,9 +516,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const shownLineRun = lineRun && lineRun.pluginId === selected?.id ? lineRun : null;
   const lineStatus = shownLineRun?.kind === 'done' ? shownLineRun.run.result.status : undefined;
   const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
-    { id: 'diagnostics', label: 'コンパイル結果', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
+    { id: 'diagnostics', label: 'ビルド結果', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
     ...(kind === 'line' ? [{
-      id: 'line' as const, label: 'ラインの実行',
+      id: 'line' as const, label: '実行結果',
       badge: shownLineRun?.kind === 'busy' ? '…' : shownLineRun?.kind === 'error' ? '失敗' : lineStatus,
       tone: shownLineRun?.kind === 'error' ? 'error' : lineStatus === 'SOLVED' ? 'ok' : lineStatus === 'STALLED' ? 'warn' : lineStatus ? 'error' : undefined,
     }] : []),
@@ -590,7 +590,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                           : <option value="">ラインの問題がありません</option>}
                       </select>
                       <button onClick={runLine} disabled={!!lineBlocked || shownLineRun?.kind === 'busy'}
-                        title={lineBlocked || '前回コンパイルしたコードで、選んだラインの問題を解きます。結果は下の「ラインの実行」タブに出ます'}>実行</button>
+                        title={lineBlocked || '前回コンパイルしたコードで、選んだラインの問題を解きます。結果は下の「実行結果」タブに出ます'}>実行</button>
                     </span>
                   )}
                   <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
@@ -620,7 +620,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                 {!layout.bottomCollapsed && (
                   <div className="bottom-body" role="tabpanel" id="studio-bottom-panel" aria-labelledby={`tab-${tab}`}>
                     {tab === 'diagnostics' && (
-                      <div className="diagnostics" data-testid="diagnostics" aria-label="コンパイル結果" tabIndex={-1}
+                      <div className="diagnostics" data-testid="diagnostics" aria-label="ビルド結果" tabIndex={-1}
                         onMouseDown={selectResultLine} onKeyDown={selectAllResults}>
                         <p className={`compile-state ${compileState.kind}`} role="status" data-testid="compile-state">
                           {compileState.kind === 'idle' ? null : compileState.message}

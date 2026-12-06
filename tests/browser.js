@@ -90,7 +90,7 @@ async page => {
     /** The plugin's compiled code (its last successful compile), or undefined. */
     const buildOf = id => tab.evaluate(async id => (await window.__lab.db.get('plugins', id)).build, id);
     const waitClean = async () => {
-      await showTab(tab, 'コンパイル結果');
+      await showTab(tab, 'ビルド結果');
       await tab.waitForFunction(() =>
         document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
     };
@@ -170,11 +170,11 @@ async page => {
     timings.compileMs = await compile(null, 'コンパイルしました');
     const firstBuild = await buildOf('Scratch');
     check('formatted source compiles; the plugin keeps that compile as its code', firstBuild?.source === formatted && firstBuild.artifactHash.startsWith('sha256:'), await compileState());
-    check('the compile result is shown in the コンパイル結果 tab, not under the editor',
+    check('the compile result is shown in the ビルド結果 tab, not under the editor',
       await tab.locator('#studio-bottom-panel [data-testid=diagnostics] [data-testid=compile-state]').count() === 1
         && await tab.locator('.code [data-testid=compile-state]').count() === 0, await compileState());
     // The button is ビルド, with Cmd/Ctrl+B. Building unchanged source compiles again, and opens the folded panel on
-    // the コンパイル結果 tab to show the result.
+    // the ビルド結果 tab to show the result.
     const buildButton = button('ビルド');
     check('the build button is labelled ビルド and shows its shortcut', (await buildButton.innerText()).replace(/\s+/g, ' ').trim() === `ビルド ${mod === 'Meta' ? '⌘B' : 'Ctrl+B'}`
       && await button('コンパイル').count() === 0, await buildButton.innerText());
@@ -185,9 +185,9 @@ async page => {
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     timings.compileAgainMs = Date.now() - againStart;
     const again = await buildOf('Scratch');
-    check('Cmd/Ctrl+B in the editor builds unchanged source again: a new compile of the same artifact, shown in the reopened コンパイル結果 tab',
+    check('Cmd/Ctrl+B in the editor builds unchanged source again: a new compile of the same artifact, shown in the reopened ビルド結果 tab',
       again.compiledAt !== firstBuild.compiledAt && again.artifactHash === firstBuild.artifactHash
-        && await tab.getByRole('tab', { name: /^コンパイル結果/ }).getAttribute('aria-selected') === 'true' && !(await compileState()).includes('変わっていません'),
+        && await tab.getByRole('tab', { name: /^ビルド結果/ }).getAttribute('aria-selected') === 'true' && !(await compileState()).includes('変わっていません'),
       { again: again.compiledAt, first: firstBuild.compiledAt, state: await compileState() });
     // A compile first deletes the previous one: when it fails, the plugin has no compiled code and cannot run.
     await setSource(plugin('Scratch', 'int count = "text";'));
@@ -199,7 +199,7 @@ async page => {
       && !(await compileState()).includes('実行'), { dropped, state: await compileState() });
     await compile(formatted, 'コンパイルしました');
     check('there are no versions: no version tab under the editor', await tab.getByRole('tab', { name: /^版/ }).count() === 0
-      && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('コンパイル結果'), null);
+      && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('ビルド結果'), null);
 
     // Plugins used in the runs below.
     for (const [id, source] of [['FixedCross', fixedCross], ['Throws', throws], ['Loops', loops], ['Endless', endless]]) {
