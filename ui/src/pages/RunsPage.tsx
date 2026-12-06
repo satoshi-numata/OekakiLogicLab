@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData } from '../app';
 import { BoardView } from '../components/BoardView';
-import { HistoryList, StatisticsTable, StepDetail, TerminationView, stepHighlights } from '../components/TraceView';
+import { HistoryList, LogList, StatisticsTable, StepDetail, TerminationView, stepHighlights } from '../components/TraceView';
 import { boardAt, countKnown, download, fileSafe, formatTime, statusLabels } from '../model';
 import { ValidationPanel } from '../components/ValidationPanel';
 import { ReasoningInsight } from '../components/ReasoningInsight';
@@ -100,6 +100,7 @@ export function RunsPage({ params }: { params: URLSearchParams }) {
                     <dt>開始盤面</dt><dd>{trace.initialBoard ? `${countKnown(trace.initialBoard)} マス確定済み` : '（入力異常のためなし）'}</dd>
                   </dl>
                   {trace.termination && revision === trace.steps.length && <TerminationView termination={trace.termination} />}
+                  {revision === trace.steps.length && <LogList logs={trace.logs} title={trace.steps.length > 0 ? '最後の手のあとのログ' : 'ログ'} />}
                   <div className="toolbar">
                     <button onClick={() => download(`run-${fileSafe(selected.puzzleTitle)}-${selected.id}.json`, JSON.stringify(trace, null, 2))}>実行記録 JSON を書き出す</button>
                     <button className="danger" onClick={remove}>削除</button>

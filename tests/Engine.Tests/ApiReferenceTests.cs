@@ -29,12 +29,16 @@ public sealed class ApiReferenceTests
             t => (t.GetProperty("assembly").GetString()!,
                 t.GetProperty("members").EnumerateArray().Select(m => m.GetProperty("name").GetString()!).ToHashSet()));
 
-    /// <summary>Public members declared by the type, named as the reference names them (.ctor, Item for indexers).</summary>
+    /// <summary>
+    /// Public and protected members declared by the type (a plugin's class can call protected ones, such as Plugin.Log),
+    /// named as the reference names them (.ctor, Item for indexers).
+    /// </summary>
     private static HashSet<string> Required(Type type)
     {
-        const BindingFlags flags = BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly;
         if (type.IsEnum) return type.GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => f.Name).ToHashSet();
         var names = type.GetMembers(flags)
+            .Where(Visible)
             .Where(m => m is not MethodInfo { IsSpecialName: true } and not ConstructorInfo and not Type)
             .Select(m => m.Name)
             .Where(n => !n.StartsWith('<') && !Optional.Contains(n))
@@ -42,6 +46,17 @@ public sealed class ApiReferenceTests
         if (type.GetConstructors().Length > 0) names.Add(".ctor");
         return names;
     }
+
+    /// <summary>Whether a plugin's code can see the member: public, or protected (not internal or private protected).</summary>
+    private static bool Visible(MemberInfo member) => member switch
+    {
+        MethodBase m => m.IsPublic || m.IsFamily || m.IsFamilyOrAssembly,
+        FieldInfo f => f.IsPublic || f.IsFamily || f.IsFamilyOrAssembly,
+        PropertyInfo p => (p.GetMethod ?? p.SetMethod) is { } accessor && Visible(accessor),
+        EventInfo e => e.AddMethod is { } add && Visible(add),
+        Type t => t.IsNestedPublic || t.IsNestedFamily || t.IsNestedFamORAssem,
+        _ => false,
+    };
 
     /// <summary>Everything a documented member name may refer to, including members of inherited interfaces.</summary>
     private static HashSet<string> Allowed(Type type)

@@ -181,6 +181,36 @@ public sealed class ${id} : LineDeductionPlugin
     check('a line plugin that writes nothing stalls with no step', quiet.includes('STALLED') && quiet.includes('0 手')
       && await result().locator('.cell.unknown').count() === 4, quiet);
 
+    // Test fixture: logs what it was shown, writes the fixed answer one cell per call, and logs once more when nothing is left.
+    await create('LineLog', 'line', `const string Answer = "x###x";
+        Log("clues " + string.Join(",", line.Clues));
+        for (var i = 0; i < line.Length; i++)
+        {
+            if (line.GetAnswer(i) != CellState.Unknown) continue;
+            line.SetAnswer(i, Answer[i] == '#' ? CellState.Black : CellState.White);
+            return;
+        }`);
+    await compile();
+    await runLine();
+    const logSteps = await result().getByRole('list', { name: 'ラインの実行の手' }).getByRole('listitem').allInnerTexts();
+    const lastLogs = await result().getByTestId('logs').allInnerTexts();
+    check('Log output goes with each step of the line run: a count in the step list, the messages for the chosen step',
+      logSteps.length === 5 && logSteps.slice(1).every(t => t.includes('ログ 1')) && logSteps[0].indexOf('ログ') < 0
+        && lastLogs.length === 1 && lastLogs[0].includes('LineLog · 1 行目') && lastLogs[0].includes('clues 3')
+        && (await result().getByRole('region', { name: '4 手目までのログ' }).count()) === 1, { logSteps, lastLogs });
+    // Without the last write the run stalls: what the final call logged stays after the last step.
+    await create('LineLogQuiet', 'line', 'Log("nothing to do");');
+    await compile();
+    await runLine();
+    const trailing = await result().getByRole('region', { name: 'ログ', exact: true }).innerText();
+    check('what a call that changed nothing logged is shown after the last step', trailing.includes('nothing to do'), trailing);
+
+    // Console is not available to plugins: the build result points to Log.
+    await create('LineConsole', 'line', 'System.Console.WriteLine("hi");');
+    await button('ビルド').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('Log('), null, { timeout: 60000 });
+    check('using Console shows a hint to use Log instead', (await tab.getByTestId('diagnostics').innerText()).includes('Console はプラグインからは使えません'), null);
+
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks };
   } finally {

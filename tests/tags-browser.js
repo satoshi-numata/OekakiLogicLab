@@ -73,7 +73,7 @@ async page => {
     await waitStatus('STALLED');
     const trace = await lastTrace();
     check('each row that changed is one step: five tag steps, one of them also sets a cell; then it stalls',
-      trace.steps.length === 5 && trace.apiVersion === 9 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
+      trace.steps.length === 5 && trace.apiVersion === 10 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
         && trace.steps[2].operations.map(o => o.op).join() === 'tag,tag,cell' && trace.steps[0].assignments.length === 0
         && JSON.stringify(trace.steps[2].operations[2].clue) === '{"line":{"axis":"row","index":2},"index":0}'
         && trace.steps[0].operations.every(o => o.clue === undefined), trace.steps.map(s => s.operations));

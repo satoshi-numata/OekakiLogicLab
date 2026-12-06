@@ -1,6 +1,6 @@
 // Clients for the two .NET Workers (same script, different role). Requests time out on a watchdog: the Worker is
 // terminated and a fresh one is booted, because a plugin stuck in a loop cannot be interrupted from inside.
-import type { DeductionUnit, PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
+import type { DeductionUnit, LogEntry, PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
 
 export type WorkerState = 'booting' | 'ready' | 'failed';
 
@@ -159,6 +159,8 @@ export interface Snapshot {
   status: RunStatus;
   revision: number;
   steps: StepEvent[];
+  /** What plugins logged after the last step so far. */
+  logs: LogEntry[];
   termination: Termination | null;
   computeMs: number;
   statistics: PluginStatistics[];
@@ -169,13 +171,15 @@ export interface LineRunResult {
   status: RunStatus;
   termination: Termination | null;
   steps: StepEvent[];
+  /** What the plugin logged after the last step (the call that changed nothing or ended the run). */
+  logs: LogEntry[];
   /** The line at the start: "#" black, "x" white, "." unknown. */
   initialLine: string;
   computeMs: number;
 }
 
 /** A Try: the step the plugin would make on the current board (null if it changes nothing), or its failure. */
-export interface TryResult { failure: Termination | null; step: StepEvent | null }
+export interface TryResult { failure: Termination | null; step: StepEvent | null; logs: LogEntry[] }
 
 type Reply<T> = ({ ok: true } & T) | { ok: false; code: string; message: string };
 

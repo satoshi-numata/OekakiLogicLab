@@ -165,6 +165,7 @@ public static class Interchange
             writer.WriteStartArray("steps");
             foreach (var step in trace.Steps) WriteStep(writer, step);
             writer.WriteEndArray();
+            if (trace.Logs.Count > 0) WriteLogs(writer, "logs", trace.Logs);
             writer.WriteEndObject();
         });
     }
@@ -204,6 +205,7 @@ public static class Interchange
             Strategy = RequiredString(root, "strategy"),
             EngineVersion = RequiredString(root, "engineVersion"),
             ApiVersion = RequiredInt(root, "apiVersion"),
+            Logs = ReadLogs(root),
         };
         if (initial is not null) Replay.Apply(initial, steps); // reject traces that cannot be replayed
         return trace;
@@ -214,6 +216,14 @@ public static class Interchange
     {
         ArgumentNullException.ThrowIfNull(step);
         return Write(writer => WriteStep(writer, step));
+    }
+
+    /// <summary>ログの JSON 配列（実行記録の logs と同じ形）。</summary>
+    public static string SerializeLogs(IEnumerable<LogEntry> logs)
+    {
+        ArgumentNullException.ThrowIfNull(logs);
+        var array = logs.ToArray();
+        return Write(writer => WriteLogArray(writer, array));
     }
 
     /// <summary>終了理由の JSON（実行記録の termination と同じ形）。</summary>
@@ -463,8 +473,41 @@ public static class Interchange
         WriteAssignments(writer, "assignments", step.Changes);
         WriteAssignments(writer, "alreadyKnown", step.AlreadyKnown);
         writer.WriteString("explanation", step.Explanation);
+        if (step.Logs.Count > 0) WriteLogs(writer, "logs", step.Logs);
         writer.WriteEndObject();
     }
+
+    /// <summary>What plugins logged (written only when there is something): pluginId, message and, for a line-unit call, line.</summary>
+    private static void WriteLogs(Utf8JsonWriter writer, string name, IReadOnlyList<LogEntry> logs)
+    {
+        writer.WritePropertyName(name);
+        WriteLogArray(writer, logs);
+    }
+
+    private static void WriteLogArray(Utf8JsonWriter writer, IReadOnlyList<LogEntry> logs)
+    {
+        writer.WriteStartArray();
+        foreach (var log in logs)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("pluginId", log.PluginId);
+            if (log.Line is { } line)
+            {
+                writer.WritePropertyName("line");
+                WriteLine(writer, line);
+            }
+            writer.WriteString("message", log.Message);
+            writer.WriteEndObject();
+        }
+        writer.WriteEndArray();
+    }
+
+    /// <summary>The logs of a step or a trace; absent before engine 0.6 and when nothing was logged.</summary>
+    private static LogEntry[] ReadLogs(JsonElement element) =>
+        element.TryGetProperty("logs", out var logs) && logs.ValueKind != JsonValueKind.Null
+            ? Array(logs, "logs").Select(l => new LogEntry(RequiredString(l, "pluginId"), RequiredString(l, "message"))
+                { Line = l.TryGetProperty("line", out var line) && line.ValueKind != JsonValueKind.Null ? ReadLine(line) : null }).ToArray()
+            : [];
 
     private static void WriteTermination(Utf8JsonWriter writer, Termination termination, string? name)
     {
@@ -579,7 +622,7 @@ public static class Interchange
             throw Error($"手番 {number} のリビジョンが手番と一致しません。");
         var known = element.TryGetProperty("alreadyKnown", out var k) ? ReadAssignments(k, "alreadyKnown") : [];
         var line = element.TryGetProperty("line", out var l) && l.ValueKind != JsonValueKind.Null ? ReadLine(l) : (LineRef?)null;
-        return new Step(number, plugin, Array(Property(element, "operations"), "operations").Select(ReadOperation).OfType<Operation>().ToArray(), known) { Line = line };
+        return new Step(number, plugin, Array(Property(element, "operations"), "operations").Select(ReadOperation).OfType<Operation>().ToArray(), known) { Line = line, Logs = ReadLogs(element) };
     }
 
     /// <summary>

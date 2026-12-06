@@ -267,14 +267,21 @@
       "members": [
         {
           "name": "ApiVersion",
-          "signature": "public const int ApiVersion = 5",
-          "summary": "プラグイン API の版。コンパイルと実行の記録に使われる。使えるのはこの版だけで、以前の版でコンパイルしたプラグインは書き直してコンパイルし直す。v5 で Deduction は推論を返さず、渡された盤面（IBoard・ILine）にマスの確定と推論タグを書き込むようになった。"
+          "signature": "public const int ApiVersion = 10",
+          "summary": "プラグイン API の版。コンパイルと実行の記録に使われる。v10 で Log（実行中のメッセージの記録）が加わった。v9 で Infer・InferLine は Deduce・DeduceLine に名前が変わった。v5 で Deduction は推論を返さず、渡された盤面（IBoard・ILine）にマスの確定と推論タグを書き込むようになった。"
         },
         {
           "name": "Describe",
           "signature": "public virtual string Describe()",
           "summary": "このプラグインの特徴を説明する文字列を返す。コンパイルに成功するたびに 1 回呼ばれ、スタジオの一覧のツールチップや推論の並びに表示される。既定は \"このプラグインの特徴\"。",
           "example": "public override string Describe()\n{\n    return \"行の両端から、ヒントの長さだけ確実に塗れるマスを確定する\";\n}"
+        },
+        {
+          "name": "Log",
+          "signature": "protected void Log(string message)",
+          "summary": "実行中のメッセージを記録する（デバッグ用のログ）。Deduce・DeduceLine・Check・SelectNext の呼出し中に書いたものが、その手のログとして推論の履歴とスタジオの「実行結果」に表示される。盤面を変えなかった呼出しや、例外で終わった呼出しのログも残る（どの手にもつながらなかったものは、実行の最後のログになる）。マスやタグには影響せず、エンジンはログを読まない。ライン単位なら、どの行・列の呼出しかも記録される。",
+          "notes": ["呼出しの外（コンストラクター・Describe など）で書いたものは捨てる。", "1 件は 2000 文字まで、一手あたり 1000 件まで。超えた分は省く。", "Console はプラグインから使えない。メッセージは Log で書く。"],
+          "example": "Log($\"{line.Id}: ヒント {string.Join(\",\", line.Clues)}、長さ {line.Length}\");"
         }
       ]
     },

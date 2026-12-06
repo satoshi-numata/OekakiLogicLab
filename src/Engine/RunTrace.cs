@@ -31,6 +31,9 @@ public sealed record RunTrace(
     /// <summary>プラグイン API の版。</summary>
     public int ApiVersion { get; init; } = Plugin.ApiVersion;
 
+    /// <summary>最後の手のあとに書かれたログ（実行を終えた呼出しのものなど）。各手のログは <see cref="Step.Logs"/>。</summary>
+    public IReadOnlyList<LogEntry> Logs { get; init; } = [];
+
     /// <summary>リビジョン revision（0 = 開始時）の盤面を再生する。</summary>
     public Board BoardAt(int revision)
     {

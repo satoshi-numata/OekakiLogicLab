@@ -149,6 +149,7 @@ public static partial class ExecutionService
             {
                 ["failure"] = trial.Failure is null ? null : JsonNode.Parse(Interchange.SerializeTermination(trial.Failure)),
                 ["step"] = trial.Step is null ? null : JsonNode.Parse(Interchange.SerializeStep(trial.Step)),
+                ["logs"] = JsonNode.Parse(Interchange.SerializeLogs(trial.Logs)),
             };
             return Ok(result);
         }
@@ -164,7 +165,7 @@ public static partial class ExecutionService
 
     /// <summary>
     /// Runs a line-unit Deduction on a line puzzle to the end (studio). Config: { puzzle: &lt;line puzzle JSON&gt;,
-    /// plugin: { pluginId, version, artifactHash }, limits }. Returns the status, the termination, the steps and the
+    /// plugin: { pluginId, version, artifactHash }, limits }. Returns the status, the termination, the steps, the logs after the last step and the
     /// start of the line ("#", "x", "."). Independent of the run started by <see cref="Start"/>, which it leaves as it is.
     /// </summary>
     [JSExport]
@@ -198,6 +199,7 @@ public static partial class ExecutionService
                 ["status"] = Interchange.StatusName(line.Status),
                 ["termination"] = line.Termination is null ? null : JsonNode.Parse(Interchange.SerializeTermination(line.Termination)),
                 ["steps"] = new JsonArray(line.Steps.Select(s => JsonNode.Parse(Interchange.SerializeStep(s))).ToArray()),
+                ["logs"] = JsonNode.Parse(Interchange.SerializeLogs(line.PendingLogs)),
                 ["initialLine"] = string.Concat(start.Select(s => s switch { CellState.Black => '#', CellState.White => 'x', _ => '.' })),
                 ["computeMs"] = line.ComputeTime.TotalMilliseconds,
             });
@@ -245,6 +247,8 @@ public static partial class ExecutionService
         ["status"] = Interchange.StatusName(session!.Status),
         ["revision"] = session.Revision,
         ["steps"] = steps,
+        // Logged since the last step: by calls that changed nothing, or that ended the run.
+        ["logs"] = JsonNode.Parse(Interchange.SerializeLogs(session.PendingLogs)),
         ["termination"] = session.Termination is null ? null : JsonNode.Parse(Interchange.SerializeTermination(session.Termination)),
         ["computeMs"] = session.ComputeTime.TotalMilliseconds,
         ["statistics"] = new JsonArray(session.Statistics.Select(s => (JsonNode)new JsonObject

@@ -35,6 +35,8 @@ public sealed class ReasoningSession
     private PluginBinding strategy = new("BasicStrategy", "1", new BasicStrategy());
     // A line puzzle (LineRun): only this line is shown to the line-unit plugin, and only it is checked against its clues.
     private readonly LineRef? only;
+    // What plugins logged since the last step: it goes with the next step, or stays in the trace if none follows.
+    private LogBuffer logs = new();
 
     /// <summary>問題の初期盤面から実行を始める。問題に不備があれば <see cref="RunStatus.InvalidInput"/> で始まる。</summary>
     public ReasoningSession(Puzzle puzzle, IEnumerable<PluginBinding> plugins, EngineOptions? options = null, TimeProvider? timeProvider = null)
@@ -122,6 +124,9 @@ public sealed class ReasoningSession
     /// <summary>プラグインの計算に使った合計時間。</summary>
     public TimeSpan ComputeTime => time.GetElapsedTime(0, computeTicks);
 
+    /// <summary>最後の手のあとに書かれたログ（次の手を受理すると、その手の <see cref="OekakiLogic.Engine.Step.Logs"/> に移る）。</summary>
+    public IReadOnlyList<LogEntry> PendingLogs => logs.Entries;
+
     /// <summary>一手だけ進める。終了済みなら何もせず現在の状態を返す。</summary>
     public StepOutcome Step(CancellationToken cancellationToken = default)
     {
@@ -153,11 +158,12 @@ public sealed class ReasoningSession
             int i = deductionIndices[selected];
             var plugin = Plugins[i];
             var stats = statistics[i];
-            var attempt = Evaluate(plugin, stats, board, cancellationToken, countForRun: true);
+            var attempt = Evaluate(plugin, stats, board, logs, cancellationToken, countForRun: true);
             if (attempt.Failure is { } failure) return Stop(failure);
             if (attempt.Result is not { } result) continue;
 
-            var step = result.ToStep(steps.Count + 1, plugin.ToRef());
+            var step = result.ToStep(steps.Count + 1, plugin.ToRef()) with { Logs = logs.Entries };
+            logs = new();
             Board = result.Board;
             steps.Add(step);
             var changes = step.Changes;
@@ -190,8 +196,9 @@ public sealed class ReasoningSession
         ArgumentNullException.ThrowIfNull(plugin);
         if (Board is null) throw new InvalidOperationException("入力異常の実行ではプラグインを試せません。");
         if (plugin.Algorithm is not IDeductionPlugin) throw new ArgumentException("試行の対象は Deduction です。", nameof(plugin));
-        var attempt = Evaluate(plugin, new PluginStatistics(plugin.PluginId), Board, cancellationToken, countForRun: false);
-        return new TrialResult(plugin.ToRef(), attempt.Result?.ToStep(steps.Count + 1, plugin.ToRef()), attempt.Failure);
+        var trial = new LogBuffer();
+        var attempt = Evaluate(plugin, new PluginStatistics(plugin.PluginId), Board, trial, cancellationToken, countForRun: false);
+        return new TrialResult(plugin.ToRef(), attempt.Result?.ToStep(steps.Count + 1, plugin.ToRef()), attempt.Failure) { Logs = trial.Entries };
     }
 
     /// <summary>実行の記録（再生用）。終了前でも作れる。</summary>
@@ -202,14 +209,14 @@ public sealed class ReasoningSession
         Options,
         Status,
         Termination,
-        steps.ToArray()) { Strategy = strategy.Algorithm is BasicStrategy ? EngineInfo.Strategy : EngineInfo.PluginSelectedStrategy };
+        steps.ToArray()) { Strategy = strategy.Algorithm is BasicStrategy ? EngineInfo.Strategy : EngineInfo.PluginSelectedStrategy, Logs = logs.Entries };
 
-    private Attempt Evaluate(PluginBinding plugin, PluginStatistics stats, Board board, CancellationToken cancellationToken, bool countForRun)
+    private Attempt Evaluate(PluginBinding plugin, PluginStatistics stats, Board board, LogBuffer logBuffer, CancellationToken cancellationToken, bool countForRun)
     {
         var started = time.GetTimestamp();
         // A Deduction gets no token: the stop request and the time limits are checked whenever it writes to the board,
         // between lines and after the call; a call that never returns is ended by the page terminating the Worker.
-        var call = new Call(plugin, board, cancellationToken, started, countForRun);
+        var call = new Call(plugin, board, cancellationToken, started, countForRun, logBuffer);
         stats.Calls++;
         var result = plugin.Algorithm is LineDeductionPlugin lines ? ByLine(lines, call) : Invoke(call, null, work => ((IDeductionPlugin)plugin.Algorithm).Deduce(work));
         var elapsed = time.GetTimestamp() - started;
@@ -240,6 +247,7 @@ public sealed class ReasoningSession
         var plugin = call.Plugin;
         var work = new WorkingBoard(call.Board, () => Interruption(call));
         Exception? thrown = null;
+        var logging = Capture(plugin, line, call.Logs);
         try
         {
             body(work);
@@ -247,6 +255,10 @@ public sealed class ReasoningSession
         catch (Exception ex)
         {
             thrown = ex;
+        }
+        finally
+        {
+            Release(logging);
         }
         work.Close();
         IReadOnlyList<LineRef> lines = line is { } l ? [l] : [];
@@ -369,9 +381,14 @@ public sealed class ReasoningSession
             return false;
         }
         var started = time.GetTimestamp();
+        var logging = Capture(binding, null, logs);
         try { value = call(); }
         catch (Exception ex) { Finish(PluginError("plugin.exception", ex, binding)); }
-        finally { computeTicks += time.GetTimestamp() - started; }
+        finally
+        {
+            Release(logging);
+            computeTicks += time.GetTimestamp() - started;
+        }
         if (Status != RunStatus.Running) return false;
         if (user.IsCancellationRequested) Finish(Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", binding));
         else if (Options.PerCallTimeLimit is {} budget && time.GetElapsedTime(started) > budget)
@@ -403,6 +420,44 @@ public sealed class ReasoningSession
 
     private static string Describe(LineRef line) => WorkingBoard.Describe(line);
 
+    /// <summary>Points the plugin's <see cref="Plugin.Log"/> at <paramref name="buffer"/> for one call (built-in plugins have none).</summary>
+    private static Plugin? Capture(PluginBinding binding, LineRef? line, LogBuffer buffer)
+    {
+        if (binding.Algorithm is not Plugin plugin) return null;
+        var id = binding.PluginId;
+        plugin.LogSink = message => buffer.Add(id, line, message);
+        return plugin;
+    }
+
+    private static void Release(Plugin? plugin)
+    {
+        if (plugin is not null) plugin.LogSink = null;
+    }
+
+    /// <summary>Logs of one stretch (since the last step, or one trial), with limits on their number and length.</summary>
+    private sealed class LogBuffer
+    {
+        public const int MaxEntries = 1000;
+        public const int MaxLength = 2000;
+        private readonly List<LogEntry> entries = [];
+        private bool full;
+
+        public IReadOnlyList<LogEntry> Entries => entries.ToArray();
+
+        public void Add(string pluginId, LineRef? line, string message)
+        {
+            if (full) return;
+            if (entries.Count >= MaxEntries)
+            {
+                full = true;
+                entries.Add(new LogEntry(pluginId, $"（ログが {MaxEntries} 件に達したため、この手の以降のログは省きました）") { Line = line });
+                return;
+            }
+            if (message.Length > MaxLength) message = message[..MaxLength] + "…（省略）";
+            entries.Add(new LogEntry(pluginId, message) { Line = line });
+        }
+    }
+
     private sealed record Attempt(CallResult? Result, Termination? Failure);
 
     /// <summary>A call that changed the board: what it wrote and the board after it.</summary>
@@ -411,8 +466,9 @@ public sealed class ReasoningSession
         public Step ToStep(int number, PluginRef plugin) => new(number, plugin, Operations, AlreadyKnown) { Line = Line };
     }
 
-    private sealed class Call(PluginBinding plugin, Board board, CancellationToken userToken, long started, bool countForRun)
+    private sealed class Call(PluginBinding plugin, Board board, CancellationToken userToken, long started, bool countForRun, LogBuffer logs)
     {
+        public LogBuffer Logs { get; } = logs;
         public PluginBinding Plugin { get; } = plugin;
         public Board Board { get; } = board;
         public CancellationToken UserToken { get; } = userToken;
@@ -425,4 +481,8 @@ public sealed class ReasoningSession
 /// <param name="Plugin">試したプラグイン。</param>
 /// <param name="Step">受理されるはずだった一手（なければ null）。</param>
 /// <param name="Failure">異常（なければ null）。</param>
-public sealed record TrialResult(PluginRef Plugin, Step? Step, Termination? Failure);
+public sealed record TrialResult(PluginRef Plugin, Step? Step, Termination? Failure)
+{
+    /// <summary>試した呼出しが Log で書いたもの（盤面を変えなくても、異常で終わっても残る）。</summary>
+    public IReadOnlyList<LogEntry> Logs { get; init; } = [];
+}

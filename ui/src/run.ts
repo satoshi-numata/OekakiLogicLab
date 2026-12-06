@@ -6,7 +6,7 @@ import { ExecutionError, WatchdogError, WorkerStoppedError, type ExecutionClient
 import { initialRows, newId, now, puzzleBody } from './model';
 import { boardAt, hostTermination, isTerminal as terminal } from './trace';
 import { refOf } from './builds';
-import type { PluginRef, PluginRole, PluginStatistics, PuzzleRecord, RunRecord, Settings, TagEntry, Trace } from './types';
+import type { PluginRef, PluginRole, LogEntry, PluginStatistics, PuzzleRecord, RunRecord, Settings, TagEntry, Trace } from './types';
 
 export type Phase = 'idle' | 'starting' | 'ready' | 'running' | 'paused' | 'done';
 
@@ -133,9 +133,9 @@ export class RunController {
   private async chunk(maxSteps: number): Promise<void> {
     const trace = this.state.trace!;
     const snapshot = await this.exec.step(maxSteps, CHUNK_BUDGET_MS, this.watchdog());
-    const next: Trace = {
+    const next = withLogs({
       ...trace, status: snapshot.status, termination: snapshot.termination, steps: [...trace.steps, ...snapshot.steps],
-    };
+    }, snapshot.logs);
     this.set({ trace: next, statistics: snapshot.statistics, computeMs: snapshot.computeMs, preview: null });
   }
 
@@ -220,7 +220,7 @@ export class RunController {
   private async cancel() {
     const snapshot = await this.exec.cancel(this.watchdog());
     const trace = this.state.trace!;
-    this.set({ trace: { ...trace, status: snapshot.status, termination: snapshot.termination }, statistics: snapshot.statistics, computeMs: snapshot.computeMs });
+    this.set({ trace: withLogs({ ...trace, status: snapshot.status, termination: snapshot.termination }, snapshot.logs), statistics: snapshot.statistics, computeMs: snapshot.computeMs });
   }
 
   /** Previews one plugin on the current board without changing the run. */
@@ -264,4 +264,10 @@ export class RunController {
       this.set({ error: '実行記録を保存できませんでした: ' + (error instanceof Error ? error.message : String(error)) });
     }
   }
+}
+
+/** The logs after the last step, written like the engine's JSON: no `logs` key when there are none. */
+function withLogs(trace: Trace, logs: LogEntry[] | undefined): Trace {
+  const { logs: _previous, ...rest } = trace;
+  return logs?.length ? { ...rest, logs } : rest;
 }

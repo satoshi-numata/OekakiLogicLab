@@ -40,6 +40,8 @@ public sealed class ${id} : LineDeductionPlugin
     // row 1 (a line of two cells has no position 2).
     await create('LineFixed', 'if (line.Id == LineRef.Column(1)) { line.SetAnswer(0, CellState.Black, reason: "fixed"); }');
     await create('LineOutside', 'if (line.Id == LineRef.Row(0)) line.SetAnswer(2, CellState.Black);');
+    // The same fixed answer, logging the line it was shown each call.
+    await create('LineLogged', 'Log("seen " + line.Id); if (line.Id == LineRef.Column(1) && line.GetAnswer(0) == CellState.Unknown) line.SetAnswer(0, CellState.Black);');
 
     await tab.evaluate(() => { location.hash = '#/solve'; });
     await tab.getByLabel('問題を選択').selectOption('sample-ambiguous');
@@ -60,7 +62,7 @@ public sealed class ${id} : LineDeductionPlugin
     check('a line-unit Deduction runs in the Worker: its answer from column 2 is accepted, then it stalls',
       fixed.steps.length === 1 && step.pluginId === 'LineFixed' && step.assignments.length === 1
         && step.assignments[0].x === 1 && step.assignments[0].y === 0 && step.line.axis === 'column' && step.line.index === 1
-        && step.operations.length === 1 && step.operations[0].reason === 'fixed' && step.explanation === 'fixed' && fixed.apiVersion === 9
+        && step.operations.length === 1 && step.operations[0].reason === 'fixed' && step.explanation === 'fixed' && fixed.apiVersion === 10
         && (fixed.plugins.find(p => p.pluginId === 'LineFixed')?.role ?? 'deduction') === 'deduction',
       { steps: fixed.steps, plugins: fixed.plugins, apiVersion: fixed.apiVersion });
 
@@ -73,6 +75,18 @@ public sealed class ${id} : LineDeductionPlugin
     check('a write outside the line it was shown ends the run as INVALID_DEDUCTION (write.bounds) and names the line',
       outside.termination.code === 'write.bounds' && outside.steps.length === 0 && shown.includes('write.bounds') && shown.includes('1 行目'),
       { termination: outside.termination, shown });
+    if (await button('リセット').isEnabled()) await button('リセット').click();
+    await only('LineLogged');
+    await button('実行').click();
+    await waitStatus('STALLED');
+    const logged = await lastTrace();
+    const history = await tab.getByRole('list', { name: '推論の履歴' }).getByRole('listitem').allInnerTexts();
+    const trailing = await tab.getByRole('region', { name: '最後の手のあとのログ' }).innerText();
+    check('Log output is kept with the step it led to and after the last step, saved with the run and shown in the history',
+      logged.steps.length === 1 && logged.steps[0].logs.map(l => l.message).join('|') === 'seen row 0|seen row 1|seen column 0|seen column 1'
+        && logged.steps[0].logs.every(l => l.pluginId === 'LineLogged') && logged.steps[0].logs[3].line.axis === 'column'
+        && logged.logs.length === 4 && history[1].includes('ログ 4') && trailing.includes('LineLogged · 2 列目') && trailing.includes('seen column 1'),
+      { steps: logged.steps, logs: logged.logs, history, trailing });
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks };
   } finally {

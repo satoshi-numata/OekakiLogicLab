@@ -40,7 +40,12 @@ export interface StepEvent {
   alreadyKnown: Assignment[];
   /** The writes' distinct reasons joined by newlines (derived from the operations). */
   explanation: string;
+  /** What plugins logged since the previous step, this step's call included (API v10; absent when nothing was logged). */
+  logs?: LogEntry[];
 }
+
+/** One message a plugin wrote with Log (API v10); `line` is the line a line-unit call was on. */
+export interface LogEntry { pluginId: string; line?: LineRef | null; message: string }
 
 export type RunStatus =
   | 'RUNNING' | 'SOLVED' | 'STALLED' | 'INVALID_INPUT' | 'INVALID_DEDUCTION'
@@ -106,6 +111,8 @@ export interface Trace {
   status: RunStatus;
   termination: Termination | null;
   steps: StepEvent[];
+  /** What plugins logged after the last step (calls that changed nothing or ended the run). */
+  logs?: LogEntry[];
 }
 
 export interface PluginStatistics {
@@ -215,7 +222,7 @@ export const defaultSettings: Settings = {
   folders: [],
 };
 
-export const PLUGIN_API_VERSION = 9;
+export const PLUGIN_API_VERSION = 10;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';

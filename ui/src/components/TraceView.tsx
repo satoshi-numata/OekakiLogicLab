@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { cellKey, cellLabel, describeOperation, describeStep, explanationOf, lineLabel, linesOf, operationsOf, statusLabels } from '../model';
 import type { TagMap } from '../trace';
-import { LAYER_COUNT, type Operation, type PluginStatistics, type StepEvent, type Termination, type Trace } from '../types';
+import { LAYER_COUNT, type LogEntry, type Operation, type PluginStatistics, type StepEvent, type Termination, type Trace } from '../types';
 import type { Highlights } from './BoardView';
 
 /** Which tags the board shows: one layer, every layer, or none. */
@@ -133,6 +133,7 @@ export function HistoryList({ trace, revision, operation, onSelect }: HistoryPro
               <span className="plugin">{step.pluginId}{step.line ? ` · ${lineLabel(step.line)}` : ''}</span>
               <span className="what">{describeStep(step)}</span>
               <span className="why">{explanationOf(step)}</span>
+              {step.logs?.length ? <span className="log-count" title="この手までにプラグインが Log で書いた件数">ログ {step.logs.length}</span> : null}
             </button>
           </li>
         ))}
@@ -177,6 +178,28 @@ export function StepDetail({ step, title = '選択中の一手', operation, onSe
             </li>
           );
         })}
+      </ol>
+      <LogList logs={step.logs} title="この手までのログ" />
+    </section>
+  );
+}
+
+/**
+ * What plugins wrote with Log, in order: who wrote it (and on which line), then the message. The text can be selected
+ * and copied. Nothing is shown when there are no logs.
+ */
+export function LogList({ logs, title = 'ログ' }: { logs: LogEntry[] | undefined; title?: string }) {
+  if (!logs?.length) return null;
+  return (
+    <section className="logs" aria-label={title}>
+      <h4>{title}（{logs.length}）</h4>
+      <ol data-testid="logs">
+        {logs.map((log, i) => (
+          <li key={i}>
+            <span className="log-source">{log.pluginId}{log.line ? ` · ${lineLabel(log.line)}` : ''}</span>
+            <span className="log-message">{log.message}</span>
+          </li>
+        ))}
       </ol>
     </section>
   );

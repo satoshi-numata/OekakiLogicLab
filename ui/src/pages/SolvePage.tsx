@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData, useRun, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
-import { HistoryList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
+import { HistoryList, LogList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
 import { cellKey, countKnown, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
 import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
 import { puzzleKindOf, type CellState, type LineupEntry, type PluginRecord } from '../types';
@@ -155,6 +155,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
             {state.savedRunId && <p className="saved">記録を保存しました。<a href={`#/runs?id=${state.savedRunId}`}>記録を開く</a></p>}
             {state.error && <p className="error" role="alert">{state.error}</p>}
             {finished && trace?.termination && revision === last && <TerminationView termination={trace.termination} />}
+            {trace && revision === last && <LogList logs={trace.logs} title={last > 0 ? '最後の手のあとのログ' : 'ログ'} />}
           </section>
 
           <section className="panel" aria-label="完成判定と戦略">
@@ -189,6 +190,7 @@ export function SolvePage({ params }: { params: URLSearchParams }) {
               {state.preview.step ? <StepDetail step={state.preview.step} title="この盤面で最初に採用される一手" />
                 : state.preview.failure ? <TerminationView termination={state.preview.failure} />
                 : <p>盤面を変える書込みはありませんでした（新しく確定するマスも、新しいタグもありません）。</p>}
+              <LogList logs={state.preview.logs} title="試行のログ" />
             </section>
           )}
 

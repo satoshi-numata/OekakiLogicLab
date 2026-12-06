@@ -76,6 +76,7 @@ public sealed class ${className} : LineDeductionPlugin
             // line.SetAnswer(i, CellState.White);             // 白に確定（黒なら CellState.Black）
             // line.SetAnswer(i, CellState.Black, 0, "理由"); // 1 つ目のヒント（line.Clues[0]）から黒に確定。理由は履歴に出る
             // line.SetTag(i, 0, "1");                         // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
+            // Log($"{i} 番目のマスを調べた");                 // 実行結果と履歴に出るログ（盤面は変えない）
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }
@@ -103,6 +104,7 @@ public sealed class ${className} : BoardDeductionPlugin
             // line.SetAnswer(0, CellState.White);             // 白に確定（黒なら CellState.Black）
             // line.SetAnswer(0, CellState.Black, 0, "理由"); // この行・列の 1 つ目のヒントから黒に確定。理由は履歴に出る
             // line.SetTag(0, 0, "1");                         // レイヤー 0 に推論タグ（呼出しの後も残る。消すなら null）
+            // Log($"{line.Id} を調べた");                     // 実行結果と履歴に出るログ（盤面は変えない）
             // 前提が崩れて続けられないときは例外を投げる。例:
             // throw new InvalidOperationException("理由");
         }

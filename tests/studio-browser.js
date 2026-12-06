@@ -407,7 +407,7 @@ async page => {
       };
     }));
     check('a compiled line Deduction is recorded as role deduction, unit line, API v8, with what Describe() returned',
-      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 9 && lineBuild.description === 'このプラグインの特徴', lineBuild);
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 10 && lineBuild.description === 'このプラグインの特徴', lineBuild);
 
     // Describe(): the compile asks the plugin for its description and shows it in the list's tooltip.
     const lineSource = await draftOf('LineSample');

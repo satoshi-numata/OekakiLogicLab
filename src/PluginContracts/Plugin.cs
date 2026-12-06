@@ -1,9 +1,10 @@
 namespace OekakiLogic.Api;
 
-/// <summary>Common base for authored plugins. The original API assembly stays binary-identical for rebuilding v1 records.</summary>
+/// <summary>Common base for authored plugins.</summary>
 public abstract class Plugin
 {
     /// <summary>
+    /// 10: <see cref="Log"/> records a message for the person (shown with the step, never read by the engine).
     /// 9: the Deduction methods are named <see cref="DeductionPlugin.Deduce"/> and <see cref="LineDeductionPlugin.DeduceLine"/>
     /// (Infer and InferLine before). 8: the reason of a write is the last argument of SetAnswer and SetTag.
     /// 5: a Deduction writes into the board it is given instead of returning deductions:
@@ -13,13 +14,24 @@ public abstract class Plugin
     /// board is one step. No plugin method takes a CancellationToken; a plugin that cannot go on throws an exception.
     /// Only this version is supported: builds of earlier versions do not load and must be rewritten and compiled again.
     /// </summary>
-    public const int ApiVersion = 9;
+    public const int ApiVersion = 10;
 
     /// <summary>
     /// A short text on what this plugin does, shown in the studio and on the Solve page. The app calls it once after each
     /// successful compile (in the execution Worker). Override it to describe the plugin.
     /// </summary>
     public virtual string Describe() => "このプラグインの特徴";
+
+    /// <summary>
+    /// 実行中のメッセージを記録する（デバッグ用のログ）。Deduce・DeduceLine・Check・SelectNext の呼出し中に書いたものが、
+    /// その手のログとして履歴とスタジオの実行結果に表示される。盤面を変えた呼出しでなくても、例外で終わった呼出しでも残る。
+    /// マスやタグには何も影響せず、エンジンはログを読まない。呼出しの外（コンストラクター・Describe など）で書いたものは捨てる。
+    /// 1 件は 2000 文字まで（超えた分は省く）、一手あたり 1000 件まで。
+    /// </summary>
+    protected void Log(string message) => LogSink?.Invoke(message ?? "");
+
+    /// <summary>Where <see cref="Log"/> writes during a call (set by the engine; null outside calls).</summary>
+    internal Action<string>? LogSink { get; set; }
 }
 
 /// <summary>The Deduction role. Plugins inherit <see cref="BoardDeductionPlugin"/> or <see cref="LineDeductionPlugin"/>.</summary>

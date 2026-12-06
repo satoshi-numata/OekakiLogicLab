@@ -6,6 +6,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The engine sets where Plugin.Log writes during each call. -->
+    <InternalsVisibleTo Include="OekakiLogic.Engine" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../Contracts/Contracts.csproj" />
   </ItemGroup>
 </Project>

@@ -6,7 +6,7 @@ namespace OekakiLogic.Engine;
 public static class EngineInfo
 {
     /// <summary>エンジンの版。意味が変わる変更で上げる。</summary>
-    public const string Version = "0.5.0";
+    public const string Version = "0.6.0";
 
     /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
     public const string Strategy = "priority-restart-v1";
@@ -131,6 +131,21 @@ public sealed record Step(
 
     /// <summary>この手の理由: 書込みに添えた理由を、重複を除いて書き込んだ順に改行でつないだもの。</summary>
     public string Explanation => string.Join("\n", Operations.Select(o => o.Reason).OfType<string>().Distinct());
+
+    /// <summary>
+    /// 前の手のあとからこの手までに、プラグインが <see cref="Plugin"/> の Log で書いたもの（書いた順）。盤面を変えなかった
+    /// 呼出し・完成判定・戦略のものも含む。盤面の再生には使わない。
+    /// </summary>
+    public IReadOnlyList<LogEntry> Logs { get; init; } = [];
+}
+
+/// <summary>プラグインが Log で書いた 1 件。</summary>
+/// <param name="PluginId">書いたプラグイン。</param>
+/// <param name="Message">メッセージ。</param>
+public sealed record LogEntry(string PluginId, string Message)
+{
+    /// <summary>ライン単位のプラグインなら、呼ばれていた行・列。それ以外は null。</summary>
+    public LineRef? Line { get; init; }
 }
 
 /// <summary>実行が終了した理由。</summary>
