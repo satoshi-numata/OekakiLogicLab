@@ -412,7 +412,7 @@ async page => {
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('エラー・警告なし'), null, { timeout: 30000 });
     await button('コンパイル').click();
     // Wait for the stored compile to change.
-    for (let i = 0; i < 300 && (await pluginOf('LineSample')).build.description !== 'テスト用の説明'; i++) await tab.waitForTimeout(200);
+    for (let i = 0; i < 300 && (await pluginOf('LineSample')).build?.description !== 'テスト用の説明'; i++) await tab.waitForTimeout(200);
     const tooltip = await explorer.locator('[data-plugin-id="LineSample"]').getAttribute('title');
     check('the row tooltip shows what Describe() returns', tooltip.includes('テスト用の説明'), tooltip);
 
@@ -424,9 +424,9 @@ async page => {
     await button('コンパイル').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('クラス名'), null, { timeout: 60000 });
     const mismatch = await tab.locator('[data-testid=compile-state]').innerText();
-    const keptBuild = (await pluginOf('LineSample')).build;
-    check('a class not named after its file is refused, and the last compile is kept',
-      mismatch.includes('Renamed') && mismatch.includes('LineSample.cs') && keptBuild.description === 'テスト用の説明' && keptBuild.source.includes('class LineSample'), { mismatch });
+    const droppedBuild = (await pluginOf('LineSample')).build;
+    check('a class not named after its file is refused, and the plugin is left uncompiled (the last compile was deleted)',
+      mismatch.includes('Renamed') && mismatch.includes('LineSample.cs') && droppedBuild === undefined, { mismatch, droppedBuild });
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+z`);
 
@@ -487,6 +487,18 @@ async page => {
     check('overriding InferLine is explained: Infer and InferLine are now Deduce and DeduceLine',
       renamed.includes('Deduce と DeduceLine') && renamed.includes('public override void DeduceLine(ILine line)'), renamed);
     await tab.keyboard.press(`${mod}+z`);
+
+    // Reading the clues as IReadOnlyList<int> needs System.Collections.Generic, which the templates now bring in.
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void DeduceLine(ILine line) { IReadOnlyList<int> clues = line.Clues; }\n}\n');
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('System.Collections.Generic の型'), null, { timeout: 30000 });
+    const collection = await tab.locator('[data-testid=diagnostics]').innerText();
+    check('IReadOnlyList without its using is explained: add using System.Collections.Generic',
+      collection.includes('IReadOnlyList<>') && collection.includes('using System.Collections.Generic;'), collection);
+    await tab.keyboard.press(`${mod}+z`);
+    check('the board and line templates bring in System.Collections.Generic (for IReadOnlyList<int> clues)',
+      referenceRecord.draft.includes('using System.Collections.Generic;') && lineSource.includes('using System.Collections.Generic;'), null);
 
     // ---- Explorer rows and deleting from the list ----------------------------------------------------
     const rowText = (await referenceRow.innerText()).trim();

@@ -118,8 +118,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const side = useMeasured<HTMLDivElement>();
   const center = useMeasured<HTMLDivElement>();
 
-  // The API symbol at the caret, named by Roslyn. `explicit` (F1) opens the reference at that entry.
+  // The API symbol at the caret, named by Roslyn. `explicit` (F1) opens the reference at that entry. Only the latest
+  // lookup is applied: an earlier one answering late would change the cursor card while the reference scrolls.
   const lookup = useRef<(explicit: boolean) => Promise<void>>(async () => undefined);
+  const lookupSeq = useRef(0);
   lookup.current = async (explicit: boolean) => {
     const instance = editor.current;
     const model = instance?.getModel();
@@ -131,9 +133,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       return;
     }
     const version = model.getVersionId();
+    const seq = ++lookupSeq.current;
     try {
       const symbol = await compiler.symbolAt(model.getValue(), model.getOffsetAt(position));
-      if (model.isDisposed() || (!explicit && model.getVersionId() !== version)) return;
+      if (seq !== lookupSeq.current || model.isDisposed() || (!explicit && model.getVersionId() !== version)) return;
       const resolved = resolve(symbol);
       if (resolved) setCursorSymbol({ resolved, variable: symbol?.variable });
       if (!explicit) return;
@@ -170,11 +173,11 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const instance = monaco.editor.create(host.current, { ...editorOptions, ariaLabel: 'C# プラグインエディタ', model: null });
     editor.current = instance;
     const owned = models.current;
+    let cursorTimer: number | undefined;
     instance.addAction({
       id: 'oekaki.api-reference', label: 'API リファレンスで調べる', keybindings: [monaco.KeyCode.F1],
-      run: () => lookup.current(true),
+      run: () => { clearTimeout(cursorTimer); return lookup.current(true); },
     });
-    let cursorTimer: number | undefined;
     instance.onDidChangeCursorPosition(() => {
       clearTimeout(cursorTimer);
       cursorTimer = window.setTimeout(() => lookup.current(false), 250);
@@ -278,8 +281,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   };
 
   /**
-   * Compiles the draft, even when it has not changed since the last compile. On success it becomes the plugin's code
-   * for runs, replacing the previous compile. The result is shown at the top of the コンパイル結果 tab, which opens.
+   * Compiles the draft, even when it has not changed since the last compile. The previous compile (the plugin's build
+   * and its compiled code) is deleted first, so a failed compile leaves the plugin uncompiled: it cannot run until a
+   * compile succeeds. A run already in progress keeps the code it started with (the execution Worker holds it). The
+   * result is shown at the top of the コンパイル結果 tab, which opens.
    */
   const compile = async () => {
     const model = currentModel();
@@ -288,14 +293,13 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     setCompileState({ kind: 'busy', message: 'コンパイル中…' });
     const source = model.getValue();
     try {
+      await dropBuild(selected.id);
       const sourceHash = await sha256(source);
-      const built = (await db.get('plugins', selected.id))?.build;
       const result = await compiler.build(source, assemblyName(selected.id, sourceHash));
       if (!model.isDisposed() && model.getValue() === source) setMarkers(model, result.markers);
       setMarkerList(result.markers);
       if (result.status === 'compile') {
-        const kept = built ? '実行には前回コンパイルしたコードが使われます。' : 'まだ実行には使えません。';
-        setCompileState({ kind: 'error', message: `コンパイルエラーがあります。${kept}`, markers: result.markers });
+        setCompileState({ kind: 'error', message: 'コンパイルエラーがあります。', markers: result.markers });
         return;
       }
       if (result.status === 'contract') {
@@ -341,6 +345,20 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     } catch (error) {
       setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
     }
+  };
+
+  /** Deletes a plugin's build and its compiled code (unless another plugin's build uses the same code). */
+  const dropBuild = async (id: string) => {
+    const plugin = await db.get('plugins', id);
+    if (!plugin?.build) return;
+    const { build, ...uncompiled } = plugin;
+    const shared = (await db.all('plugins')).some(p => p.id !== id && p.build?.artifactHash === build.artifactHash);
+    await db.batch((put, remove) => {
+      put('plugins', uncompiled);
+      if (!shared) remove('artifacts', build.artifactHash);
+    });
+    reloadPlugins();
+    dataChanged();
   };
 
   /** Runs the last compiled code of a line-unit Deduction on the chosen line puzzle; the result goes to its own tab. */

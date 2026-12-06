@@ -151,7 +151,7 @@ async page => {
       { shown, tripled, all });
     await button('コンパイル').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
-    check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('Scratch')) === undefined && (await compileState()).includes('まだ実行には使えません'), await compileState());
+    check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('Scratch')) === undefined && (await compileState()).includes('コンパイルエラーがあります') && !(await compileState()).includes('実行'), await compileState());
     const messy = plugin('Scratch', 'for(var i=0;i<board.Width;i++){var c=board[i,0];}');
     await setSource(messy);
     await waitClean();
@@ -181,6 +181,15 @@ async page => {
       again.compiledAt !== firstBuild.compiledAt && again.artifactHash === firstBuild.artifactHash
         && await tab.getByRole('tab', { name: /^コンパイル結果/ }).getAttribute('aria-selected') === 'true' && !(await compileState()).includes('変わっていません'),
       { again: again.compiledAt, first: firstBuild.compiledAt, state: await compileState() });
+    // A compile first deletes the previous one: when it fails, the plugin has no compiled code and cannot run.
+    await setSource(plugin('Scratch', 'int count = "text";'));
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CS0029'), null, { timeout: 30000 });
+    await button('コンパイル').click();
+    await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
+    const dropped = { build: await buildOf('Scratch'), artifact: await tab.evaluate(h => window.__lab.db.get('artifacts', h).then(a => !!a), again.artifactHash) };
+    check('a failed compile deletes the previous compile and its code, and says nothing about running', dropped.build === undefined && dropped.artifact === false
+      && !(await compileState()).includes('実行'), { dropped, state: await compileState() });
+    await compile(formatted, 'コンパイルしました');
     check('there are no versions: no version tab under the editor', await tab.getByRole('tab', { name: /^版/ }).count() === 0
       && (await tab.getByRole('tablist', { name: 'エディタの下の欄' }).innerText()).replace(/\s+/g, ' ').includes('コンパイル結果'), null);
 
