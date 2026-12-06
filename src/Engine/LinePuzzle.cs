@@ -85,7 +85,7 @@ public sealed class LinePuzzle
 public static class LineRun
 {
     /// <summary>
-    /// A session that calls the plugin's <c>InferLine</c> on the line alone (given as row 0, <c>LineRef.Row(0)</c>)
+    /// A session that calls the plugin's <c>DeduceLine</c> on the line alone (given as row 0, <c>LineRef.Row(0)</c>)
     /// under the standard rules: each call that changes the line is a step; the run is SOLVED when every cell is known
     /// and matches the clues, CONTRADICTION when it does not, STALLED when a call changes nothing.
     /// </summary>

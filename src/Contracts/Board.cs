@@ -34,7 +34,7 @@ public interface IReadOnlyLine : IReadOnlyList<CellState>
 }
 
 /// <summary>
-/// 書き込める 1 本の行または列（LineDeductionPlugin.InferLine に渡される）。<see cref="SetAnswer"/> でマスを黒・白に確定し、
+/// 書き込める 1 本の行または列（LineDeductionPlugin.DeduceLine に渡される）。<see cref="SetAnswer"/> でマスを黒・白に確定し、
 /// マスごとの推論タグを書き込める。書いた内容は呼出しが終わると盤面に反映され、一手として記録される。
 /// </summary>
 public interface ILine : IReadOnlyLine
@@ -109,7 +109,7 @@ public interface IReadOnlyBoard
 }
 
 /// <summary>
-/// 書き込める盤面（BoardDeductionPlugin.Infer に渡される）。<see cref="SetAnswer(int, int, CellState, string)"/> でマスを黒・白に確定し、
+/// 書き込める盤面（BoardDeductionPlugin.Deduce に渡される）。<see cref="SetAnswer(int, int, CellState, string)"/> でマスを黒・白に確定し、
 /// マスごとの推論タグを書き込める。書いた内容は呼出しが終わると盤面に反映され、一手として記録される。
 /// 行・列（<see cref="ILine"/>）を通して書いてもよい。
 /// </summary>

@@ -14,7 +14,7 @@ async page => {
     const lengths = await Promise.all(responses.map(async r => Number(await r.headerValue('content-length') || 0)));
     const timings = await tab.evaluate(async () => {
       const { compiler, exec } = window.__lab;
-      const plugin = 'using OekakiLogic.Api; public class P : BoardDeductionPlugin { public override void Infer(IBoard board) { foreach (var line in board.Lines) { } } }';
+      const plugin = 'using OekakiLogic.Api; public class P : BoardDeductionPlugin { public override void Deduce(IBoard board) { foreach (var line in board.Lines) { } } }';
       const scope = 'using OekakiLogic.Api; class Scope { public int N(IReadOnlyBoard board) => board.Width; }';
       const puzzle = { schemaVersion: 1, width: 20, height: 20, rowClues: Array(20).fill([10]), columnClues: Array(20).fill([10]), initialCells: [] };
       const limits = { maxSteps: null, perCallMs: 2000, runMs: 30000 };

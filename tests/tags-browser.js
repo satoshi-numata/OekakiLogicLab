@@ -34,7 +34,7 @@ async page => {
     // sets its first cell black, naming the row's first clue (a fixed write for the 5 × 5 cross, whose middle row is all black).
     await create('TagLine', 'line', `public sealed class TagLine : LineDeductionPlugin
 {
-    public override void InferLine(ILine line)
+    public override void DeduceLine(ILine line)
     {
         if (line.Axis != Axis.Row || line.GetTag(0, 0) != null) return;
         line.SetTag(0, 0, "L", "left end");
@@ -45,11 +45,11 @@ async page => {
     // Turns a tag on and off: the second call returns to the tags seen before, which is no progress.
     await create('Toggle', 'board', `public sealed class Toggle : BoardDeductionPlugin
 {
-    public override void Infer(IBoard board) => board.SetTag(0, 0, 2, board.GetTag(0, 0, 2) == null ? "on" : null);
+    public override void Deduce(IBoard board) => board.SetTag(0, 0, 2, board.GetTag(0, 0, 2) == null ? "on" : null);
 }`);
     await create('LongTag', 'board', `public sealed class LongTag : BoardDeductionPlugin
 {
-    public override void Infer(IBoard board) => board.SetTag(0, 0, 0, new string('a', Board.MaxTagLength + 1));
+    public override void Deduce(IBoard board) => board.SetTag(0, 0, 0, new string('a', Board.MaxTagLength + 1));
 }`);
 
     await tab.evaluate(() => { location.hash = '#/solve'; });
@@ -67,13 +67,13 @@ async page => {
     const layers = tab.getByRole('group', { name: '表示するタグのレイヤー' });
     const meta = () => tab.locator('[data-testid=run-meta]').innerText();
 
-    // ---- Tags stay on the board; each changing InferLine is one step ----------------------------
+    // ---- Tags stay on the board; each changing DeduceLine is one step ----------------------------
     await only('TagLine');
     await button('実行').click();
     await waitStatus('STALLED');
     const trace = await lastTrace();
     check('each row that changed is one step: five tag steps, one of them also sets a cell; then it stalls',
-      trace.steps.length === 5 && trace.apiVersion === 8 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
+      trace.steps.length === 5 && trace.apiVersion === 9 && trace.steps.every((s, i) => s.line.axis === 'row' && s.line.index === i)
         && trace.steps[2].operations.map(o => o.op).join() === 'tag,tag,cell' && trace.steps[0].assignments.length === 0
         && JSON.stringify(trace.steps[2].operations[2].clue) === '{"line":{"axis":"row","index":2},"index":0}'
         && trace.steps[0].operations.every(o => o.clue === undefined), trace.steps.map(s => s.operations));

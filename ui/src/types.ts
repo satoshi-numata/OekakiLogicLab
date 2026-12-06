@@ -222,7 +222,7 @@ export const defaultSettings: Settings = {
   folders: [],
 };
 
-export const PLUGIN_API_VERSION = 8;
+export const PLUGIN_API_VERSION = 9;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';

@@ -62,7 +62,7 @@ async page => {
 
     // ---- Reference content ----------------------------------------------------------------------
     const guide = await tab.locator('.ref-guide').innerText();
-    check('role guide explains the base class of a Deduction plugin', guide.includes('DeductionPlugin') && guide.includes('Infer') && guide.includes('STALLED'), guide.slice(0, 200));
+    check('role guide explains the base class of a Deduction plugin', guide.includes('DeductionPlugin') && guide.includes('Deduce') && guide.includes('STALLED'), guide.slice(0, 200));
     check('the base class entry is open', await tab.locator('#api-BoardDeductionPlugin').evaluate(d => d.open), null);
 
     // ---- Caret following, hover and F1 (Roslyn names the symbol) -----------------------------------
@@ -78,8 +78,8 @@ async page => {
     const onMember = await cursorCard.innerText();
     check('caret on a member shows the member entry', onMember.includes('IBoard') && onMember.includes('全行のあとに全列'), onMember.slice(0, 200));
 
-    await token('Infer').click();
-    await cursorTitle('DeductionPlugin.Infer');
+    await token('Deduce').click();
+    await cursorTitle('DeductionPlugin.Deduce');
     check('caret on the override resolves to the base member', (await cursorCard.innerText()).includes('DeductionPlugin'), await cursorCard.innerText());
 
     await token('Lines').hover();
@@ -379,14 +379,14 @@ async page => {
     const lineDraft = await draftOf('LineSample');
     check('choosing LineDeductionPlugin starts from the line template',
       lineHint.includes('1 本ずつ') && linePreview.includes('public sealed class LineSample : LineDeductionPlugin')
-        && lineDraft.includes('public sealed class LineSample : LineDeductionPlugin') && lineDraft.includes('InferLine(ILine line')
+        && lineDraft.includes('public sealed class LineSample : LineDeductionPlugin') && lineDraft.includes('DeduceLine(ILine line')
         && (await lineRow.getAttribute('title')).includes('Deduction（ライン単位）'),
       { lineHint, linePreview });
     const lineGuide = await tab.locator('.ref-guide').innerText();
-    check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('InferLine') && lineGuide.includes('line.SetTag(i, layer') && lineGuide.includes('line.SetAnswer(i, CellState.White)'), lineGuide.slice(0, 300));
-    await token('InferLine').click();
-    await cursorTitle('LineDeductionPlugin.InferLine');
-    check('caret on InferLine resolves to LineDeductionPlugin.InferLine', (await cursorCard.innerText()).includes('ILine line'), await cursorCard.innerText());
+    check('the reference explains how to write a line-unit Deduction', lineGuide.includes('ライン単位') && lineGuide.includes('DeduceLine') && lineGuide.includes('line.SetTag(i, layer') && lineGuide.includes('line.SetAnswer(i, CellState.White)'), lineGuide.slice(0, 300));
+    await token('DeduceLine').click();
+    await cursorTitle('LineDeductionPlugin.DeduceLine');
+    check('caret on DeduceLine resolves to LineDeductionPlugin.DeduceLine', (await cursorCard.innerText()).includes('ILine line'), await cursorCard.innerText());
 
     const diagnosticsTab = tab.getByRole('tab', { name: /^コード診断/ });
     if ((await diagnosticsTab.getAttribute('aria-selected')) !== 'true') await diagnosticsTab.click();
@@ -401,7 +401,7 @@ async page => {
       };
     }));
     check('a compiled line Deduction is recorded as role deduction, unit line, API v8, with what Describe() returned',
-      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 8 && lineBuild.description === 'このプラグインの特徴', lineBuild);
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 9 && lineBuild.description === 'このプラグインの特徴', lineBuild);
 
     // Describe(): the compile asks the plugin for its description and shows it in the info tab and the list.
     const lineSource = await draftOf('LineSample');
@@ -434,7 +434,7 @@ async page => {
 
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
-    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : DeductionPlugin\n{\n    public override void Infer(IBoard board) { }\n}\n');
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : DeductionPlugin\n{\n    public override void Deduce(IBoard board) { }\n}\n');
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('直接継承できません'), null, { timeout: 30000 });
     const oldStyle = await tab.locator('[data-testid=diagnostics]').innerText();
     check('inheriting DeductionPlugin directly is explained as a compile error naming both bases',
@@ -457,13 +457,13 @@ async page => {
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('推論を返さず'), null, { timeout: 30000 });
     const returning = await tab.locator('[data-testid=diagnostics]').innerText();
     check('an InferLine that returns deductions is explained: write into ILine, and Deduction and Evidence are gone',
-      returning.includes('void InferLine(ILine line)') && returning.includes('SetAnswer') && returning.includes('SetTag') && returning.includes('Deduction と Evidence はなくなりました'), returning);
+      returning.includes('void DeduceLine(ILine line)') && returning.includes('SetAnswer') && returning.includes('SetTag') && returning.includes('Deduction と Evidence はなくなりました'), returning);
     await tab.keyboard.press(`${mod}+z`);
 
     // Writing a cell through the indexer (API v5) is explained: the indexer only reads, SetAnswer writes.
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
-    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void InferLine(ILine line) { line[0] = CellState.Black; }\n}\n');
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void DeduceLine(ILine line) { line[0] = CellState.Black; }\n}\n');
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('読むだけ'), null, { timeout: 30000 });
     const indexer = await tab.locator('[data-testid=diagnostics]').innerText();
     check('assigning through the indexer is explained: the indexer only reads, SetAnswer sets the cell (with the clue)',
@@ -473,11 +473,21 @@ async page => {
     // Explain (API v7) is gone: the reason goes with each write.
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
-    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void InferLine(ILine line) { line.Explain("x"); }\n}\n');
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void DeduceLine(ILine line) { line.Explain("x"); }\n}\n');
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('Explain はなくなりました'), null, { timeout: 30000 });
     const explain = await tab.locator('[data-testid=diagnostics]').innerText();
     check('calling Explain is explained: the reason is the last argument of SetAnswer and SetTag',
       explain.includes('reason') && explain.includes('line.SetAnswer(i, CellState.Black, 0, "両端からの重なり")'), explain);
+    await tab.keyboard.press(`${mod}+z`);
+
+    // Infer and InferLine (API v8) are named Deduce and DeduceLine.
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText('using OekakiLogic.Api;\npublic sealed class Old : LineDeductionPlugin\n{\n    public override void InferLine(ILine line) { }\n}\n');
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('名前が変わりました'), null, { timeout: 30000 });
+    const renamed = await tab.locator('[data-testid=diagnostics]').innerText();
+    check('overriding InferLine is explained: Infer and InferLine are now Deduce and DeduceLine',
+      renamed.includes('Deduce と DeduceLine') && renamed.includes('public override void DeduceLine(ILine line)'), renamed);
     await tab.keyboard.press(`${mod}+z`);
 
     // ---- Explorer rows and deleting from the list ----------------------------------------------------

@@ -4,14 +4,16 @@ namespace OekakiLogic.Api;
 public abstract class Plugin
 {
     /// <summary>
+    /// 9: the Deduction methods are named <see cref="DeductionPlugin.Deduce"/> and <see cref="LineDeductionPlugin.DeduceLine"/>
+    /// (Infer and InferLine before). 8: the reason of a write is the last argument of SetAnswer and SetTag.
     /// 5: a Deduction writes into the board it is given instead of returning deductions:
-    /// <see cref="DeductionPlugin.Infer"/> takes an <see cref="IBoard"/> and <see cref="LineDeductionPlugin.InferLine"/> an
+    /// <see cref="DeductionPlugin.Deduce"/> takes an <see cref="IBoard"/> and <see cref="LineDeductionPlugin.DeduceLine"/> an
     /// <see cref="ILine"/>, both return nothing. Cells are set through the indexers, and each cell has
     /// <see cref="Board.LayerCount"/> layers of string tags that stay on the board across calls. Each call that changes the
     /// board is one step. No plugin method takes a CancellationToken; a plugin that cannot go on throws an exception.
     /// Only this version is supported: builds of earlier versions do not load and must be rewritten and compiled again.
     /// </summary>
-    public const int ApiVersion = 8;
+    public const int ApiVersion = 9;
 
     /// <summary>
     /// A short text on what this plugin does, shown in the studio and on the Solve page. The app calls it once after each
@@ -23,7 +25,7 @@ public abstract class Plugin
 /// <summary>The Deduction role. Plugins inherit <see cref="BoardDeductionPlugin"/> or <see cref="LineDeductionPlugin"/>.</summary>
 public interface IDeductionPlugin
 {
-    void Infer(IBoard board);
+    void Deduce(IBoard board);
 }
 
 /// <summary>
@@ -40,7 +42,7 @@ public abstract class DeductionPlugin : Plugin, IDeductionPlugin
     /// throws, typically <see cref="InvalidOperationException"/>; the engine ends the run as PLUGIN_ERROR, records the
     /// exception and discards what the call wrote.
     /// </summary>
-    public abstract void Infer(IBoard board);
+    public abstract void Deduce(IBoard board);
 }
 
 /// <summary>A Deduction that reads the whole board and may relate several rows and columns.</summary>
@@ -49,19 +51,19 @@ public abstract class BoardDeductionPlugin : DeductionPlugin
 }
 
 /// <summary>
-/// A Deduction that reads one row or column at a time: <see cref="InferLine"/> sees only that line's clues, cells and
+/// A Deduction that reads one row or column at a time: <see cref="DeduceLine"/> sees only that line's clues, cells and
 /// tags, and may only write to that line. The engine calls it for every row (top to bottom), then every column
 /// (left to right); each call that changes the line is one step.
 /// </summary>
 public abstract class LineDeductionPlugin : DeductionPlugin
 {
-    /// <summary>Deduces on one line. Problems are reported by throwing, as for <see cref="DeductionPlugin.Infer"/>.</summary>
-    public abstract void InferLine(ILine line);
+    /// <summary>Deduces on one line. Problems are reported by throwing, as for <see cref="DeductionPlugin.Deduce"/>.</summary>
+    public abstract void DeduceLine(ILine line);
 
-    /// <summary>Calls <see cref="InferLine"/> for each line in <see cref="IBoard.Lines"/> order (rows, then columns).</summary>
-    public sealed override void Infer(IBoard board)
+    /// <summary>Calls <see cref="DeduceLine"/> for each line in <see cref="IBoard.Lines"/> order (rows, then columns).</summary>
+    public sealed override void Deduce(IBoard board)
     {
-        foreach (var line in board.Lines) InferLine(line);
+        foreach (var line in board.Lines) DeduceLine(line);
     }
 }
 
@@ -74,7 +76,7 @@ public interface ICompletionPlugin
 
 public abstract class CompletionPlugin : Plugin, ICompletionPlugin
 {
-    /// <summary>Judges the board. Problems are reported by throwing, as for <see cref="DeductionPlugin.Infer"/>.</summary>
+    /// <summary>Judges the board. Problems are reported by throwing, as for <see cref="DeductionPlugin.Deduce"/>.</summary>
     public abstract CompletionStatus Check(IReadOnlyBoard board);
 }
 
@@ -86,6 +88,6 @@ public interface IStrategyPlugin
 
 public abstract class StrategyPlugin : Plugin, IStrategyPlugin
 {
-    /// <summary>Selects the next Deduction. Problems are reported by throwing, as for <see cref="DeductionPlugin.Infer"/>.</summary>
+    /// <summary>Selects the next Deduction. Problems are reported by throwing, as for <see cref="DeductionPlugin.Deduce"/>.</summary>
     public abstract string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining);
 }

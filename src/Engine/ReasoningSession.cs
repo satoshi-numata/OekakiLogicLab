@@ -8,7 +8,7 @@ namespace OekakiLogic.Engine;
 /// <remarks>
 /// <para>
 /// 1 手ごとに、有効なプラグインを指定順に呼ぶ。プラグインは書込み用の盤面（ライン単位なら 1 本の行・列）に
-/// マスの確定やタグを書く。盤面を変えた最初の呼出し（ライン単位なら 1 本の InferLine）を一手として受理し、
+/// マスの確定やタグを書く。盤面を変えた最初の呼出し（ライン単位なら 1 本の DeduceLine）を一手として受理し、
 /// 書いた内容を盤面へ原子的に反映する。次の手は再び先頭のプラグイン（先頭の行）から調べる。
 /// 盤面を変えるのは、マスの確定か、最後にマスが確定してから一度も現れていないタグの状態への変化だけ。
 /// 全プラグインが盤面を変えなければ <see cref="RunStatus.Stalled"/>。
@@ -211,7 +211,7 @@ public sealed class ReasoningSession
         // between lines and after the call; a call that never returns is ended by the page terminating the Worker.
         var call = new Call(plugin, board, cancellationToken, started, countForRun);
         stats.Calls++;
-        var result = plugin.Algorithm is LineDeductionPlugin lines ? ByLine(lines, call) : Invoke(call, null, work => ((IDeductionPlugin)plugin.Algorithm).Infer(work));
+        var result = plugin.Algorithm is LineDeductionPlugin lines ? ByLine(lines, call) : Invoke(call, null, work => ((IDeductionPlugin)plugin.Algorithm).Deduce(work));
         var elapsed = time.GetTimestamp() - started;
         stats.Elapsed += time.GetElapsedTime(0, elapsed);
         if (countForRun) computeTicks += elapsed;
@@ -225,7 +225,7 @@ public sealed class ReasoningSession
         foreach (var line in lines)
         {
             if (Interruption(call) is { } stop) return new(null, stop);
-            var attempt = Invoke(call, line.Id, work => plugin.InferLine(work.GetLine(line.Id)));
+            var attempt = Invoke(call, line.Id, work => plugin.DeduceLine(work.GetLine(line.Id)));
             if (attempt.Failure is not null || attempt.Result is not null) return attempt;
         }
         return new(null, null);
@@ -252,7 +252,7 @@ public sealed class ReasoningSession
         IReadOnlyList<LineRef> lines = line is { } l ? [l] : [];
         if (work.Violation is { } violation)
             return new(null, Fail(RunStatus.InvalidDeduction, violation.Code,
-                Named((line is { } at ? $"{WorkingBoard.Describe(at)}の InferLine: " : "") + violation.Message), plugin) with { Cell = violation.Cell, Lines = lines });
+                Named((line is { } at ? $"{WorkingBoard.Describe(at)}の DeduceLine: " : "") + violation.Message), plugin) with { Cell = violation.Cell, Lines = lines });
         if (work.Interruption is { } interrupted) return new(null, interrupted);
         if (thrown is not null) return new(null, PluginError("plugin.exception", thrown, plugin) with { Lines = lines });
         if (Interruption(call) is { } stop) return new(null, stop);

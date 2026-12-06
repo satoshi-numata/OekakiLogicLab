@@ -27,7 +27,7 @@ async page => {
       await tab.keyboard.insertText(`using OekakiLogic.Api;
 public sealed class ${id} : LineDeductionPlugin
 {
-    public override void InferLine(ILine line)
+    public override void DeduceLine(ILine line)
     {
         ${body}
     }
@@ -60,7 +60,7 @@ public sealed class ${id} : LineDeductionPlugin
     check('a line-unit Deduction runs in the Worker: its answer from column 2 is accepted, then it stalls',
       fixed.steps.length === 1 && step.pluginId === 'LineFixed' && step.assignments.length === 1
         && step.assignments[0].x === 1 && step.assignments[0].y === 0 && step.line.axis === 'column' && step.line.index === 1
-        && step.operations.length === 1 && step.operations[0].reason === 'fixed' && step.explanation === 'fixed' && fixed.apiVersion === 8
+        && step.operations.length === 1 && step.operations[0].reason === 'fixed' && step.explanation === 'fixed' && fixed.apiVersion === 9
         && (fixed.plugins.find(p => p.pluginId === 'LineFixed')?.role ?? 'deduction') === 'deduction',
       { steps: fixed.steps, plugins: fixed.plugins, apiVersion: fixed.apiVersion });
 

@@ -6,7 +6,7 @@ public sealed class PluginRoleTests
 {
     private sealed class FixedCell(int x) : BoardDeductionPlugin
     {
-        public override void Infer(IBoard board) => board.SetAnswer(x, x, CellState.Black);
+        public override void Deduce(IBoard board) => board.SetAnswer(x, x, CellState.Black);
     }
 
     /// <summary>A line-unit fixture: records the lines it is shown and writes a fixed answer (no reasoning).</summary>
@@ -14,7 +14,7 @@ public sealed class PluginRoleTests
     {
         public List<LineRef> Seen { get; } = [];
 
-        public override void InferLine(ILine line)
+        public override void DeduceLine(ILine line)
         {
             Seen.Add(line.Id);
             answer(line);

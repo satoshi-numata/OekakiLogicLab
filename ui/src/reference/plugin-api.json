@@ -3,12 +3,12 @@
   "roles": {
     "board": {
       "base": "BoardDeductionPlugin",
-      "method": "Infer",
+      "method": "Deduce",
       "summary": "盤面全体（IBoard）を受け取り、論理的に導けるマスを黒・白に確定し、推論タグを書き込む。複数の行・列にまたがる推論を書ける。",
       "rules": [
         "結果は戻り値ではなく、渡された盤面に書き込む。board.SetAnswer(x, y, CellState.Black) で確定し（元にしたヒントの番号も渡せる）、board.SetTag(x, y, layer, \"1\") でタグを書く。",
         "書込みの理由は SetAnswer・SetTag の最後の引数 reason に書く（例: board.SetAnswer(x, y, CellState.Black, \"重なり\")）。理由は書込みごとに記録され、履歴の操作の一覧とマスのツールチップに表示される。",
-        "1 回の Infer で書いた内容が一手になる。盤面が変わらなければ（同じ値の書込みだけなら）一手にならず、次のプラグインに進む。",
+        "1 回の Deduce で書いた内容が一手になる。盤面が変わらなければ（同じ値の書込みだけなら）一手にならず、次のプラグインに進む。",
         "推論タグはマスごとに Board.LayerCount 枚のレイヤーを持ち、呼出しが終わっても盤面に残る。次の呼出しで読み返し、要らなくなったら ClearTags で消す。",
         "エンジンは一手を受理したら盤面を更新し、改めて先頭のプラグインから呼ぶ。一度の呼出しで連鎖的に進める必要はない。",
         "既知の値と衝突する書込み・Unknown の書込み・盤面外・存在しないレイヤー・不正なタグは INVALID_DEDUCTION で止まる（例外を握りつぶしても記録される）。",
@@ -20,12 +20,12 @@
     },
     "line": {
       "base": "LineDeductionPlugin",
-      "method": "InferLine",
+      "method": "DeduceLine",
       "summary": "行・列を 1 本ずつ（ILine）受け取り、そのヒントとマス・タグだけからマスを確定し、タグを書き込む。盤面全体は見えない。",
       "rules": [
         "渡されるのは 1 本の行・列（ILine）だけ。line.SetAnswer(i, CellState.White) で確定し（元にしたヒントの番号も渡せる）、line.SetTag(i, layer, \"1\") でタグを書く。書けるのはその行・列のマスだけ。",
         "書込みの理由は SetAnswer・SetTag の最後の引数 reason に書く（例: line.SetAnswer(i, CellState.Black, 0, \"両端からの重なり\")）。理由は書込みごとに記録され、履歴の操作の一覧とマスのツールチップに表示される。",
-        "エンジンは行を上から、次に列を左から順に InferLine を呼ぶ。盤面を変えた最初の呼出しが一手になり、盤面を更新してから改めて 1 行目から呼ぶ。",
+        "エンジンは行を上から、次に列を左から順に DeduceLine を呼ぶ。盤面を変えた最初の呼出しが一手になり、盤面を更新してから改めて 1 行目から呼ぶ。",
         "推論タグはマスごとに Board.LayerCount 枚のレイヤーを持ち、呼出しが終わっても盤面に残る。行で書いたタグを、列を調べるときに読める。",
         "既知の値と衝突する書込み・Unknown の書込み・範囲外の位置・存在しないレイヤー・不正なタグは INVALID_DEDUCTION で止まる（例外を握りつぶしても記録される）。",
         "時刻・乱数・ファイル・ネットワーク・他プラグインの状態に依存しない。同じ盤面（タグを含む）には同じ書込みをする。",
@@ -119,8 +119,8 @@
       "summary": "Deduction（推論）の 2 つの単位の共通の基底クラス。直接は継承できない。盤面全体を読むなら BoardDeductionPlugin、行・列を 1 本ずつ読むなら LineDeductionPlugin を継承する。",
       "members": [
         {
-          "name": "Infer",
-          "signature": "public abstract void Infer(IBoard board)",
+          "name": "Deduce",
+          "signature": "public abstract void Deduce(IBoard board)",
           "summary": "盤面から導けるマスを確定し、推論タグを書き込む。何も導けなければ何も書かずに戻る。",
           "params": {
             "board": "書込み用の現在の盤面。前の手までの確定とタグが入っている。"
@@ -130,7 +130,7 @@
             "NotSupportedException": "このプラグインが扱えない問題（対応していない大きさ・ヒントの形など）を渡されたときに投げる。"
           },
           "notes": [
-            "BoardDeductionPlugin では自分で override する。LineDeductionPlugin では sealed で、代わりに InferLine を書く。",
+            "BoardDeductionPlugin では自分で override する。LineDeductionPlugin では sealed で、代わりに DeduceLine を書く。",
             "書いた内容は呼出しが終わってから盤面に反映され、一手として記録される（マスごとの操作の順も残り、履歴で 1 操作ずつ再生できる）。",
             "例外を投げると、実行は PLUGIN_ERROR（plugin.exception）で終わり、例外の型とメッセージが記録される。それ以外の例外（IndexOutOfRangeException など）も同じ扱い。導けることがないだけなら何も書かずに戻る（STALLED）。",
             "停止と時間制限はエンジンが書込みのたびと呼出しの後に確かめ、戻らない呼出しは Worker の監視が止める。プラグインが OperationCanceledException を投げる必要はない。",
@@ -144,11 +144,11 @@
       "assembly": "OekakiLogic.PluginContracts",
       "kind": "abstract class",
       "signature": "public abstract class BoardDeductionPlugin : DeductionPlugin",
-      "summary": "ボード単位の Deduction の基底クラス。Infer で盤面全体（すべての行・列とマス）を読み、複数の行・列にまたがる推論を書ける。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、Infer を override する。",
+      "summary": "ボード単位の Deduction の基底クラス。Deduce で盤面全体（すべての行・列とマス）を読み、複数の行・列にまたがる推論を書ける。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、Deduce を override する。",
       "members": [
         {
-          "name": "Infer",
-          "signature": "public abstract void Infer(IBoard board)",
+          "name": "Deduce",
+          "signature": "public abstract void Deduce(IBoard board)",
           "summary": "盤面全体を読み、導けるマスを board[x, y] = … で確定し、board.SetTag(…) でタグを書く。",
           "params": {
             "board": "書込み用の現在の盤面。"
@@ -165,19 +165,19 @@
           ]
         }
       ],
-      "example": "public sealed class MyBoardDeduction : BoardDeductionPlugin\n{\n    public override void Infer(IBoard board)\n    {\n        foreach (var line in board.Lines)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.Black, 0, \"理由\"); line.SetTag(i, 0, \"1\");\n        }\n    }\n}"
+      "example": "public sealed class MyBoardDeduction : BoardDeductionPlugin\n{\n    public override void Deduce(IBoard board)\n    {\n        foreach (var line in board.Lines)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.Black, 0, \"理由\"); line.SetTag(i, 0, \"1\");\n        }\n    }\n}"
     },
     {
       "name": "LineDeductionPlugin",
       "assembly": "OekakiLogic.PluginContracts",
       "kind": "abstract class",
       "signature": "public abstract class LineDeductionPlugin : DeductionPlugin",
-      "summary": "ライン単位の Deduction の基底クラス。InferLine で行・列を 1 本だけ受け取り、そのヒントとマスだけから推論する（盤面全体は見えない）。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、InferLine を override する。",
-      "example": "public sealed class MyLineDeduction : LineDeductionPlugin\n{\n    public override void InferLine(ILine line)\n    {\n        for (var i = 0; i < line.Length; i++)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.White, 0, \"理由\"); または line.SetTag(i, 0, \"1\");\n        }\n    }\n}",
+      "summary": "ライン単位の Deduction の基底クラス。DeduceLine で行・列を 1 本だけ受け取り、そのヒントとマスだけから推論する（盤面全体は見えない）。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、DeduceLine を override する。",
+      "example": "public sealed class MyLineDeduction : LineDeductionPlugin\n{\n    public override void DeduceLine(ILine line)\n    {\n        for (var i = 0; i < line.Length; i++)\n        {\n            // 成立したときだけ: line.SetAnswer(i, CellState.White, 0, \"理由\"); または line.SetTag(i, 0, \"1\");\n        }\n    }\n}",
       "members": [
         {
-          "name": "InferLine",
-          "signature": "public abstract void InferLine(ILine line)",
+          "name": "DeduceLine",
+          "signature": "public abstract void DeduceLine(ILine line)",
           "summary": "1 本の行・列から導けるマスを確定し、推論タグを書き込む。何も導けなければ何も書かずに戻る。",
           "params": {
             "line": "書込み用の行・列。ヒント（Clues）とマスの状態・タグだけが見え、このマスだけに書ける。"
@@ -194,9 +194,9 @@
           ]
         },
         {
-          "name": "Infer",
-          "signature": "public sealed override void Infer(IBoard board)",
-          "summary": "すべての行（上から）と列（左から）について InferLine を呼ぶ。sealed なので override できない（エンジンは行・列ごとに InferLine を直接呼び、1 本ずつ一手にする）。",
+          "name": "Deduce",
+          "signature": "public sealed override void Deduce(IBoard board)",
+          "summary": "すべての行（上から）と列（左から）について DeduceLine を呼ぶ。sealed なので override できない（エンジンは行・列ごとに DeduceLine を直接呼び、1 本ずつ一手にする）。",
           "params": {
             "board": "書込み用の盤面。"
           }
@@ -307,7 +307,7 @@
       "assembly": "OekakiLogic.Api",
       "kind": "interface",
       "signature": "public interface IBoard : IReadOnlyBoard",
-      "summary": "書き込める盤面。BoardDeductionPlugin.Infer に渡される。SetAnswer でマスを黒・白に確定し、マスごとの推論タグ（文字列）をレイヤーに書く。書いた内容は呼出しが終わると盤面に反映され、一手になる。行・列（ILine）を通して書いてもよい。",
+      "summary": "書き込める盤面。BoardDeductionPlugin.Deduce に渡される。SetAnswer でマスを黒・白に確定し、マスごとの推論タグ（文字列）をレイヤーに書く。書いた内容は呼出しが終わると盤面に反映され、一手になる。行・列（ILine）を通して書いてもよい。",
       "notes": [
         "確定できるのは未確定のマスだけ。既に同じ値のマスに同じ値を書くのは構わない（進捗には数えない）。既知の値と違う値・CellState.Unknown を書くと InvalidOperationException になり、実行は INVALID_DEDUCTION で止まる。添字（board[x, y]）は読むだけで、代入はできない。",
         "推論タグはマスごとに Board.LayerCount 枚のレイヤーに 1 つずつ書ける文字列（Board.MaxTagLength 文字まで、改行などの制御文字は不可）。呼出しが終わっても盤面に残り、次の呼出しや他のプラグインが読める。",
@@ -384,7 +384,7 @@
       "assembly": "OekakiLogic.Api",
       "kind": "interface",
       "signature": "public interface ILine : IReadOnlyLine",
-      "summary": "書き込める 1 本の行または列。LineDeductionPlugin.InferLine に渡され、IBoard の Rows・Columns からも得られる。SetAnswer でその行・列のマスだけを確定し、タグを書ける。",
+      "summary": "書き込める 1 本の行または列。LineDeductionPlugin.DeduceLine に渡され、IBoard の Rows・Columns からも得られる。SetAnswer でその行・列のマスだけを確定し、タグを書ける。",
       "notes": [
         "規則は IBoard と同じ。位置（position）は行なら左から、列なら上から 0 始まり。範囲外の位置に書くと INVALID_DEDUCTION（write.bounds）で止まる。添字（line[i]）は読むだけで、代入はできない。"
       ],
@@ -714,8 +714,8 @@
       "summary": "推論プラグインの役割を表すインターフェイス。DeductionPlugin（BoardDeductionPlugin・LineDeductionPlugin）が実装している。プラグインはこれを直接実装せず、どちらかの基底クラスを継承する。",
       "members": [
         {
-          "name": "Infer",
-          "signature": "void Infer(IBoard board)",
+          "name": "Deduce",
+          "signature": "void Deduce(IBoard board)",
           "summary": "Deduction の役割。プラグインはこのインターフェイスを直接実装せず、BoardDeductionPlugin か LineDeductionPlugin を継承する。"
         }
       ]

@@ -40,7 +40,7 @@ internal static class Bind
 //// <summary>Writes the same hard-coded cells on every call.</summary>
 internal sealed class FixedWrites(params CellAssignment[] writes) : IDeductionPlugin
 {
-    public void Infer(IBoard board)
+    public void Deduce(IBoard board)
     {
         foreach (var (cell, state) in writes) board.SetAnswer(cell, state);
     }
@@ -51,7 +51,7 @@ internal sealed class Silent : IDeductionPlugin
 {
     public int Calls { get; private set; }
 
-    public void Infer(IBoard board) => Calls++;
+    public void Deduce(IBoard board) => Calls++;
 }
 
 /// <summary>Delegates to a lambda written in the test.</summary>
@@ -59,7 +59,7 @@ internal sealed class Scripted(Action<IBoard> infer) : IDeductionPlugin
 {
     public int Calls { get; private set; }
 
-    public void Infer(IBoard board)
+    public void Deduce(IBoard board)
     {
         Calls++;
         infer(board);
@@ -71,7 +71,7 @@ internal sealed class ScriptedLine(Action<ILine> infer) : LineDeductionPlugin
 {
     public int Calls { get; private set; }
 
-    public override void InferLine(ILine line)
+    public override void DeduceLine(ILine line)
     {
         Calls++;
         infer(line);
@@ -81,7 +81,7 @@ internal sealed class ScriptedLine(Action<ILine> infer) : LineDeductionPlugin
 /// <summary>Copies an answer key written in the test: the first unknown cell (row-major) per call.</summary>
 internal sealed class AnswerKey(string[] answer) : IDeductionPlugin
 {
-    public void Infer(IBoard board)
+    public void Deduce(IBoard board)
     {
         for (var y = 0; y < board.Height; y++)
         for (var x = 0; x < board.Width; x++)

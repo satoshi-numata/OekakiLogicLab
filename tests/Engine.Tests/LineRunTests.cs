@@ -78,7 +78,7 @@ public sealed class LineRunTests
         var run = LineRun.Start(Clue3In5(), Bind.Fixture("line", new ScriptedLine(line => line.SetAnswer(5, CellState.Black))));
         Assert.Equal(RunStatus.InvalidDeduction, run.Run());
         Assert.Equal("write.bounds", run.Termination!.Code);
-        Assert.StartsWith("ラインの InferLine: ラインの位置 5", run.Termination.Message);
+        Assert.StartsWith("ラインの DeduceLine: ラインの位置 5", run.Termination.Message);
     }
 
     [Fact]

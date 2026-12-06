@@ -99,7 +99,7 @@ public sealed record CellOperation(Cell Cell, CellState State, ClueRef? Clue = n
 public sealed record TagOperation(Cell Cell, int Layer, string? Tag, string? Reason = null) : Operation(Cell, Reason);
 
 /// <summary>
-/// 受理された一手。プラグインの 1 回の呼出し（ライン単位なら 1 本の InferLine）が盤面に書いたもので、
+/// 受理された一手。プラグインの 1 回の呼出し（ライン単位なら 1 本の DeduceLine）が盤面に書いたもので、
 /// 盤面への反映は呼出しが終わってから原子的に行う。
 /// </summary>
 /// <param name="Number">手番（1 始まり）。適用後のリビジョンと等しい。</param>

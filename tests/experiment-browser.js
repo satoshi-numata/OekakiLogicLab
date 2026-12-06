@@ -36,7 +36,7 @@ async page => {
     // Other sizes: nothing.
     const rows = (name, from, to) => `public sealed class ${name} : BoardDeductionPlugin {
       static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];
-      public override void Infer(IBoard board) {
+      public override void Deduce(IBoard board) {
         if (board.Width != 5 || board.Height != 5) return;
         for (var y = ${from}; y <= ${to}; y++) {
           var row = board.GetRow(y);
@@ -49,7 +49,7 @@ async page => {
     await create('Top', rows('Top', 0, 2));
     await create('Bottom', rows('Bottom', 2, 4));
     await create('Throws', `public sealed class Throws : BoardDeductionPlugin {
-      public override void Infer(IBoard board) => throw new System.InvalidOperationException("test failure");
+      public override void Deduce(IBoard board) => throw new System.InvalidOperationException("test failure");
     }`);
 
     const lab = () => tab.evaluate(async () => {

@@ -35,8 +35,9 @@ public static partial class ExecutionService
             var type = Assembly.Load(image).GetType(entryType, throwOnError: false);
             if (type is null || PluginRoles.Of(type) is null || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
                 return Error("artifact.contract", $"{entryType} は引数なしで生成できる 単一役割のプラグインではありません。");
-            // A build of an earlier API overrides members the current base classes no longer have (InferLine returning
-            // deductions), so the current abstract members stay unimplemented. Reflection only: no plugin code runs.
+            // A build of an earlier API overrides members the current base classes no longer have (InferLine instead of
+            // DeduceLine, or returning deductions), so the current abstract members stay unimplemented. Reflection only:
+            // no plugin code runs.
             if (type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Any(m => m.IsAbstract))
                 return Outdated(entryType);
             Artifacts[artifactHash] = type;

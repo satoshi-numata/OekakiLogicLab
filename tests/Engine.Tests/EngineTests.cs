@@ -462,7 +462,7 @@ public sealed class TagTests
             else
             {
                 board.SetTag(0, 0, 0, null);
-                answer.Infer(board);
+                answer.Deduce(board);
             }
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)], new EngineOptions { MaxSteps = 6 });
@@ -688,7 +688,7 @@ public sealed class TerminationTests
         var plugin = new Scripted(board =>
         {
             clock.Advance(TimeSpan.FromSeconds(1));
-            key.Infer(board);
+            key.Deduce(board);
         });
         var options = new EngineOptions { RunTimeLimit = TimeSpan.FromSeconds(2.5) };
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)], options, clock);
@@ -824,7 +824,7 @@ public sealed class HistoryTests
                     board.SetTag(i % 5, i / 5, 0, $"step-{i}");
                     break;
                 }
-            key.Infer(board);
+            key.Deduce(board);
         });
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
         var observed = new List<Board> { session.Board! };

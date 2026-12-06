@@ -14,12 +14,12 @@ async page => {
 
   const using = 'using System.Collections.Generic;\nusing OekakiLogic.Api;\n';
   const plugin = (name, body, members = '') =>
-    `${using}public sealed class ${name} : BoardDeductionPlugin\n{\n${members}    public override void Infer(IBoard board)\n    {\n        ${body}\n    }\n}\n`;
+    `${using}public sealed class ${name} : BoardDeductionPlugin\n{\n${members}    public override void Deduce(IBoard board)\n    {\n        ${body}\n    }\n}\n`;
   // Test-only rule: the known answer of the 5x5 cross sample, written one row per call (line unit, rows only).
   const fixedCross = `${using}public sealed class FixedCross : LineDeductionPlugin
 {
     private static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];
-    public override void InferLine(ILine line)
+    public override void DeduceLine(ILine line)
     {
         if (line.Axis != Axis.Row) return;
         for (var x = 0; x < line.Length; x++)

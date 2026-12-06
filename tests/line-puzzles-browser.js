@@ -107,7 +107,7 @@ async page => {
       await tab.keyboard.insertText(`using OekakiLogic.Api;
 public sealed class ${id} : LineDeductionPlugin
 {
-    public override void InferLine(ILine line)
+    public override void DeduceLine(ILine line)
     {
         ${body}
     }
@@ -176,7 +176,7 @@ public sealed class ${id} : LineDeductionPlugin
     await runLine();
     const past = await result().innerText();
     check('a write past the end of the line ends as INVALID_DEDUCTION and names the line',
-      past.includes('INVALID_DEDUCTION') && past.includes('ラインの InferLine: ラインの位置 5 はありません'), past);
+      past.includes('INVALID_DEDUCTION') && past.includes('ラインの DeduceLine: ラインの位置 5 はありません'), past);
 
     await create('LineQuiet', 'line', '');
     await compile();

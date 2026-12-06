@@ -67,7 +67,7 @@ public sealed class ${className} : LineDeductionPlugin
         return "このプラグインの特徴";
     }
 
-    public override void InferLine(ILine line)
+    public override void DeduceLine(ILine line)
     {
         for (var i = 0; i < line.Length; i++)
         {
@@ -93,7 +93,7 @@ public sealed class ${className} : BoardDeductionPlugin
         return "このプラグインの特徴";
     }
 
-    public override void Infer(IBoard board)
+    public override void Deduce(IBoard board)
     {
         foreach (var line in board.Lines)
         {

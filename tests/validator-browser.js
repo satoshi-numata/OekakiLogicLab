@@ -25,7 +25,7 @@ async page => {
     await tab.keyboard.insertText(`using OekakiLogic.Api;
 public class Fixture : BoardDeductionPlugin
 {
-    public override void Infer(IBoard board)
+    public override void Deduce(IBoard board)
     {
         board.SetAnswer(0, 0, CellState.Black, "fixed claim");
     }
