@@ -1,4 +1,4 @@
-// Phase 6 (API v3) checks in Chrome: a line-unit Deduction runs in the execution Worker, called line by line, and a
+// Phase 6 checks in Chrome: a line-unit Deduction runs in the execution Worker, called line by line, and a
 // deduction outside its line ends the run as INVALID_DEDUCTION. The fixtures return fixed assignments for the 2 × 2
 // sample only; they contain no reasoning. Run with `playwright-cli -s=<session> run-code --filename=tests/deduction-units-browser.js`.
 async page => {
@@ -29,7 +29,7 @@ using System.Threading;
 using OekakiLogic.Api;
 public sealed class ${id} : LineDeductionPlugin
 {
-    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken ct)
+    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line)
     {
         ${body}
     }
@@ -61,7 +61,7 @@ public sealed class ${id} : LineDeductionPlugin
     const step = fixed.steps[0];
     check('a line-unit Deduction runs in the Worker: its answer from column 2 is accepted, then it stalls',
       fixed.steps.length === 1 && step.pluginId === 'LineFixed' && step.assignments.length === 1
-        && step.assignments[0].x === 1 && step.assignments[0].y === 0 && step.evidence.lines[0].axis === 'column' && fixed.apiVersion === 3
+        && step.assignments[0].x === 1 && step.assignments[0].y === 0 && step.evidence.lines[0].axis === 'column' && fixed.apiVersion === 4
         && (fixed.plugins.find(p => p.pluginId === 'LineFixed')?.role ?? 'deduction') === 'deduction',
       { steps: fixed.steps, plugins: fixed.plugins, apiVersion: fixed.apiVersion });
 

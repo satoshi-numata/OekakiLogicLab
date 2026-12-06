@@ -19,7 +19,7 @@ namespace OekakiLogic.Runtime;
 public static partial class CompilerService
 {
     private static readonly (string Type, string Role)[] Contracts = [
-        ("OekakiLogic.Api.IAlgorithm", "deduction"), ("OekakiLogic.Api.ICompletionPlugin", "completion"),
+        ("OekakiLogic.Api.IDeductionPlugin", "deduction"), ("OekakiLogic.Api.ICompletionPlugin", "completion"),
         ("OekakiLogic.Api.IStrategyPlugin", "strategy")
     ];
     private static readonly List<MetadataReference> References = [];
@@ -61,14 +61,22 @@ public static partial class CompilerService
                 };
             }).ToArray();
 
-    /// <summary>API v3 made DeductionPlugin non-inheritable; say which base to use instead of only "inaccessible".</summary>
+    /// <summary>
+    /// Says what to write instead of only "inaccessible" (DeductionPlugin cannot be inherited directly) or "no suitable
+    /// method found to override" (no plugin method takes a CancellationToken).
+    /// </summary>
     private static string Explain(Diagnostic d) =>
         d.Id is "CS0122" or "CS1729" && DirectDeductionBase().IsMatch(d.GetMessage())
-            ? "DeductionPlugin は直接継承できません（API v3）。BoardDeductionPlugin（ボード単位: 盤面全体を読む）か LineDeductionPlugin（ライン単位: 行・列を 1 本ずつ読む）を継承してください。"
+            ? "DeductionPlugin は直接継承できません。BoardDeductionPlugin（ボード単位: 盤面全体を読む）か LineDeductionPlugin（ライン単位: 行・列を 1 本ずつ読む）を継承してください。"
+            : d.Id == "CS0115" && InferWithToken().IsMatch(d.GetMessage())
+            ? "プラグインのメソッド（Infer・InferLine・Check・SelectNext）は CancellationToken を受け取りません。引数から除いて、Infer(IReadOnlyBoard board) のように書き換えてください。続けられない問題が起きたときは例外（InvalidOperationException など）を投げます。"
             : d.GetMessage();
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(?<![A-Za-z_])DeductionPlugin(?![A-Za-z_])")]
     private static partial System.Text.RegularExpressions.Regex DirectDeductionBase();
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\.(Infer|InferLine|Check|SelectNext)\([^)]*CancellationToken\)")]
+    private static partial System.Text.RegularExpressions.Regex InferWithToken();
 
     [JSExport]
     public static async Task<string> Diagnose(string source) =>
@@ -196,17 +204,11 @@ public static partial class CompilerService
     /// exactly one public, concrete class with one supported role and a public parameterless constructor.
     /// </summary>
     [JSExport]
-    public static Task<string> Build(string source, string assemblyName) => Emit(source, assemblyName, false);
+    public static Task<string> Build(string source, string assemblyName) => Emit(source, assemblyName);
 
-    [JSExport]
-    public static Task<string> BuildLegacy(string source, string assemblyName) => Emit(source, assemblyName, true);
-
-    private static async Task<string> Emit(string source, string assemblyName, bool legacy)
+    private static async Task<string> Emit(string source, string assemblyName)
     {
         var compilation = (await Compile(source)).WithAssemblyName(assemblyName);
-        if (legacy)
-            compilation = compilation.RemoveReferences(compilation.References.Where(r =>
-                compilation.GetAssemblyOrModuleSymbol(r)?.Name == "OekakiLogic.PluginContracts"));
         var contracts = Contracts.Select(c => (Type: compilation.GetTypeByMetadataName(c.Type), c.Role)).ToArray();
         using var image = new MemoryStream();
         var emit = compilation.Emit(image);
@@ -226,8 +228,8 @@ public static partial class CompilerService
                     : "1 つの版に指定できる実装クラスと役割は各 1 つです。",
                 markers = Markers(emit.Diagnostics),
             });
-        // API v1 has one Deduction unit (the board). From API v3 a Deduction names its unit by its base class.
-        var unit = entries[0].Role != "deduction" ? null : legacy ? "board" : UnitOf(entries[0].Type);
+        // A Deduction names its unit by its base class.
+        var unit = entries[0].Role != "deduction" ? null : UnitOf(entries[0].Type);
         if (entries[0].Role == "deduction" && unit is null)
             return JsonSerializer.Serialize(new
             {

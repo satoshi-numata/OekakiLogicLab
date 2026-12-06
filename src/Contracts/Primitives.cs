@@ -2,13 +2,6 @@ using System;
 
 namespace OekakiLogic.Api;
 
-/// <summary>公開 API の版。破壊的変更のたびに増やし、プラグインの manifest に記録する。</summary>
-public static class PluginApi
-{
-    /// <summary>この Contracts が提供する API の版。</summary>
-    public const int Version = 1;
-}
-
 /// <summary>マスの状態。推論中の正常な遷移は <see cref="Unknown"/> から <see cref="Filled"/> または <see cref="Empty"/> への一方向だけ。</summary>
 public enum CellState : byte
 {

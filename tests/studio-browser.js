@@ -366,7 +366,7 @@ async page => {
     check('the notice disappears by itself', await notice.count() === 0, null);
     await tab.keyboard.press(`${mod}+z`);
 
-    // ---- Deduction units: board and line (API v3) ------------------------------------------------
+    // ---- Deduction units: board and line ------------------------------------------------
     await explorer.getByRole('button', { name: '新しいプラグイン', exact: true }).click();
     await dialog.getByLabel('新しいプラグインの親クラス').selectOption('line');
     const lineHint = await dialog.locator('.kind-hint').innerText();
@@ -399,8 +399,8 @@ async page => {
         get.onsuccess = () => { const b = get.result.build; ok({ unit: b.unit, role: b.role, apiVersion: b.apiVersion, description: b.description }); open.result.close(); };
       };
     }));
-    check('a compiled line Deduction is recorded as role deduction, unit line, API v3, with what Describe() returned',
-      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 3 && lineBuild.description === 'このプラグインの特徴', lineBuild);
+    check('a compiled line Deduction is recorded as role deduction, unit line, API v4, with what Describe() returned',
+      lineBuild.unit === 'line' && lineBuild.role === 'deduction' && lineBuild.apiVersion === 4 && lineBuild.description === 'このプラグインの特徴', lineBuild);
 
     // Describe(): the compile asks the plugin for its description and shows it in the info tab and the list.
     const lineSource = await draftOf('LineSample');
@@ -433,11 +433,20 @@ async page => {
 
     await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
     await tab.keyboard.press(`${mod}+a`);
-    await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Old : DeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) { yield break; }\n}\n');
+    await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Old : DeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) { yield break; }\n}\n');
     await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('直接継承できません'), null, { timeout: 30000 });
     const oldStyle = await tab.locator('[data-testid=diagnostics]').innerText();
-    check('inheriting DeductionPlugin directly (API v2) is explained as a compile error naming both bases',
+    check('inheriting DeductionPlugin directly is explained as a compile error naming both bases',
       oldStyle.includes('BoardDeductionPlugin') && oldStyle.includes('LineDeductionPlugin'), oldStyle);
+    await tab.keyboard.press(`${mod}+z`);
+
+    await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).focus();
+    await tab.keyboard.press(`${mod}+a`);
+    await tab.keyboard.insertText('using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\npublic sealed class Old : BoardDeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) { yield break; }\n}\n');
+    await tab.waitForFunction(() => document.querySelector('[data-testid=diagnostics]')?.textContent.includes('CancellationToken を受け取りません'), null, { timeout: 30000 });
+    const withToken = await tab.locator('[data-testid=diagnostics]').innerText();
+    check('an Infer that takes a CancellationToken is explained: rewrite it as Infer(IReadOnlyBoard board) and throw on problems',
+      withToken.includes('Infer(IReadOnlyBoard board)') && withToken.includes('例外'), withToken);
     await tab.keyboard.press(`${mod}+z`);
 
     // ---- Explorer rows and deleting from the list ----------------------------------------------------

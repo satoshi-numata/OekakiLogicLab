@@ -168,7 +168,7 @@ public sealed class AuditRegressionTests
 
     private sealed class BasicStrategyCopy : StrategyPlugin
     {
-        public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken token) =>
+        public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining) =>
             remaining.Count == 0 ? null : remaining[0];
     }
 
@@ -178,7 +178,7 @@ public sealed class AuditRegressionTests
     {
         public int Calls { get; private set; }
 
-        public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken token)
+        public override CompletionStatus Check(IReadOnlyBoard board)
         {
             Calls++;
             return CompletionStatus.Incomplete;

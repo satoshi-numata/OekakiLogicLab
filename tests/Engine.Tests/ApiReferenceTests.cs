@@ -12,7 +12,7 @@ public sealed class ApiReferenceTests
     // Members the compiler generates for records and every object; documenting them is optional.
     private static readonly HashSet<string> Optional = ["Equals", "GetHashCode", "ToString", "Deconstruct", "GetType"];
 
-    private static readonly Assembly[] Assemblies = [typeof(IAlgorithm).Assembly, typeof(Plugin).Assembly];
+    private static readonly Assembly[] Assemblies = [typeof(Board).Assembly, typeof(Plugin).Assembly];
 
     private static JsonElement Reference()
     {

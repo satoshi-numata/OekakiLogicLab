@@ -27,7 +27,7 @@ using System.Threading;
 using OekakiLogic.Api;
 public class Fixture : BoardDeductionPlugin
 {
-    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
+    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
     {
         yield return new Deduction([new CellAssignment(0, 0, CellState.Filled)], Evidence.FromLine(LineRef.Row(0), "fixed claim"));
     }

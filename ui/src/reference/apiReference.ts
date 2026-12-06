@@ -10,6 +10,8 @@ export interface ApiMember {
   summary: string;
   params?: Record<string, string>;
   returns?: string;
+  /** Exceptions the plugin should throw from this member, by type name, with when to throw them. */
+  throws?: Record<string, string>;
   notes?: string[];
   example?: string;
   /** For members a type gets from a BCL interface (e.g. IReadOnlyLine.Count). */
@@ -70,7 +72,7 @@ export function search(query: string): Resolved[] {
   for (const type of reference.types) {
     if (hit(type.name, type.summary, type.signature)) results.push({ type, member: null });
     for (const member of type.members)
-      if (hit(`${type.name}.${member.name}`, member.summary, member.signature, ...Object.keys(member.params ?? {}))) results.push({ type, member });
+      if (hit(`${type.name}.${member.name}`, member.summary, member.signature, ...Object.keys(member.params ?? {}), ...Object.keys(member.throws ?? {}))) results.push({ type, member });
   }
   // Names first, then descriptions.
   const named = (r: Resolved) => ((r.member ? `${r.type.name}.${r.member.name}` : r.type.name).toLowerCase().includes(q) ? 0 : 1);
@@ -83,6 +85,7 @@ export function markdownOf({ type, member }: Resolved): string {
   const lines = [`**${title}** — OekakiLogic.Api`, '', '```csharp', (member ?? type).signature, '```', '', (member ?? type).summary];
   if (member?.params) lines.push('', ...Object.entries(member.params).map(([name, text]) => `- \`${name}\`: ${text}`));
   if (member?.returns) lines.push('', `戻り値: ${member.returns}`);
+  if (member?.throws) lines.push('', '投げる例外:', ...Object.entries(member.throws).map(([name, text]) => `- \`${name}\`: ${text}`));
   for (const note of (member ?? type).notes ?? []) lines.push('', `※ ${note}`);
   lines.push('', '_F1 でリファレンスを開く_');
   return lines.join('\n');

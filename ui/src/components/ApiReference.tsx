@@ -70,6 +70,14 @@ function MemberBody({ member, onInsert, onCopy }: { member: ApiMember; onInsert?
         </dl>
       )}
       {member.returns && <p className="ref-returns"><strong>戻り値</strong> {member.returns}</p>}
+      {member.throws && (
+        <>
+          <p className="ref-returns"><strong>投げる例外</strong></p>
+          <dl className="ref-params ref-throws">
+            {Object.entries(member.throws).map(([type, text]) => <Fragment key={type}><dt><Code code={type} /></dt><dd>{text}</dd></Fragment>)}
+          </dl>
+        </>
+      )}
       {member.notes?.map((note, i) => <p key={i} className="ref-note">{note}</p>)}
       {member.example && <Example code={member.example} onInsert={onInsert} onCopy={onCopy} />}
     </>

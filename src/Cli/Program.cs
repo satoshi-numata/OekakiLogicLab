@@ -47,9 +47,7 @@ try
             break;
         case "rerun" when args.Length == 2 || args is [_, _, "--trusted-backup", _]:
             var saved = Interchange.ParseTrace(json);
-            bool legacy = saved.EngineVersion == "0.1.0" && saved.ApiVersion == PluginApi.Version
-                && saved.Plugins.All(p => p.Role == "deduction");
-            if (saved.Strategy != EngineInfo.StrategyFor(saved.Plugins) || !legacy && (saved.EngineVersion != EngineInfo.Version || saved.ApiVersion != Plugin.ApiVersion))
+            if (saved.Strategy != EngineInfo.StrategyFor(saved.Plugins) || saved.EngineVersion != EngineInfo.Version || saved.ApiVersion != Plugin.ApiVersion)
                 throw new InvalidDataException("実行方式、Engine または API の版が一致しません。");
             var bindings = saved.Plugins.Count == 0 ? [] : args.Length == 4
                 ? await TrustedBuilds.Build(saved.Plugins, args[3])

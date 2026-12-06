@@ -48,7 +48,7 @@ public sealed class ReasoningSession
         Options = options ?? EngineOptions.Default;
         time = timeProvider ?? TimeProvider.System;
         bindings = Array.AsReadOnly(plugins.ToArray());
-        Plugins = Array.AsReadOnly(bindings.Where(p => p?.Algorithm is IAlgorithm).ToArray());
+        Plugins = Array.AsReadOnly(bindings.Where(p => p?.Algorithm is IDeductionPlugin).ToArray());
         statistics = Plugins.Select(p => new PluginStatistics(p?.PluginId ?? "")).ToArray();
         Statistics = Array.AsReadOnly(statistics);
         Steps = steps.AsReadOnly();
@@ -131,8 +131,8 @@ public sealed class ReasoningSession
             if (RunTimeExceeded(0))
                 return Stop(RunTimeout());
 
-            if (!InvokePolicy(strategy, token => ((IStrategyPlugin)strategy.Algorithm).SelectNext(
-                board, remaining.AsReadOnly(), token), cancellationToken, out var selected))
+            if (!InvokePolicy(strategy, () => ((IStrategyPlugin)strategy.Algorithm).SelectNext(
+                board, remaining.AsReadOnly()), cancellationToken, out var selected))
                 return new(Status, null, Termination);
             if (selected is null) return Stop(new(RunStatus.Stalled, "stalled.strategy", "戦略がこの盤面での推論を終了しました。") { PluginId = strategy.PluginId });
             if (!remaining.Remove(selected)) return Stop(new(RunStatus.PluginError, "strategy.selection",
@@ -172,7 +172,7 @@ public sealed class ReasoningSession
     {
         ArgumentNullException.ThrowIfNull(plugin);
         if (Board is null) throw new InvalidOperationException("入力異常の実行ではプラグインを試せません。");
-        if (plugin.Algorithm is not IAlgorithm) throw new ArgumentException("試行の対象は Deduction です。", nameof(plugin));
+        if (plugin.Algorithm is not IDeductionPlugin) throw new ArgumentException("試行の対象は Deduction です。", nameof(plugin));
         var attempt = Evaluate(plugin, new PluginStatistics(plugin.PluginId), Board, cancellationToken, countForRun: false);
         return new TrialResult(plugin.ToRef(), attempt.Check is { IsProgress: true } ? attempt.Check : null, attempt.Failure);
     }
@@ -190,22 +190,14 @@ public sealed class ReasoningSession
     private Attempt Evaluate(PluginBinding plugin, PluginStatistics stats, Board board, CancellationToken cancellationToken, bool countForRun)
     {
         var started = time.GetTimestamp();
-        using var callTimeout = Options.PerCallTimeLimit is { } limit ? new CancellationTokenSource(limit, time) : null;
-        using var linked = callTimeout is null ? null : CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, callTimeout.Token);
-        var call = new Call(plugin, stats, board, linked?.Token ?? cancellationToken, cancellationToken, started, countForRun);
+        // A Deduction gets no token: the stop request and the time limits are checked here between its deductions,
+        // and a call that never yields is ended by the page terminating the Worker. Whatever it throws is PLUGIN_ERROR.
+        var call = new Call(plugin, stats, board, cancellationToken, started, countForRun);
         Attempt result;
         stats.Calls++;
         try
         {
             result = Enumerate(call);
-        }
-        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
-        {
-            result = new(null, Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", plugin));
-        }
-        catch (OperationCanceledException) when (callTimeout?.IsCancellationRequested == true)
-        {
-            result = new(null, Fail(RunStatus.Timeout, "timeout.call", "1 回の呼出しの時間制限を超えたため、プラグインが停止しました。", plugin));
         }
         catch (Exception ex)
         {
@@ -238,7 +230,7 @@ public sealed class ReasoningSession
         // A line-unit plugin is called line by line here (not through its Infer), so each deduction is known to
         // come from one row or column and can be held to it.
         var sequence = plugin.Algorithm is LineDeductionPlugin lines ? ByLine(lines, call)
-            : ((IAlgorithm)plugin.Algorithm).Infer(call.Board, call.Token);
+            : ((IDeductionPlugin)plugin.Algorithm).Infer(call.Board);
         if (sequence is null)
             return new(null, Fail(RunStatus.InvalidDeduction, "plugin.null-sequence", "Infer が null を返しました。何もなければ空の列挙を返してください。", plugin));
         call.Enumerator = sequence.GetEnumerator();
@@ -281,7 +273,7 @@ public sealed class ReasoningSession
         foreach (var line in call.Board.Lines)
         {
             call.Line = line.Id;
-            var deductions = plugin.InferLine(line, call.Token);
+            var deductions = plugin.InferLine(line);
             if (deductions is null)
             {
                 call.NullLine = line.Id;
@@ -343,7 +335,7 @@ public sealed class ReasoningSession
     private void CheckBoard(CancellationToken cancellationToken)
     {
         var board = Board!;
-        if (!InvokePolicy(completion, token => ((ICompletionPlugin)completion.Algorithm).Check(board, token),
+        if (!InvokePolicy(completion, () => ((ICompletionPlugin)completion.Algorithm).Check(board),
             cancellationToken, out var verdict)) return;
         if (verdict == CompletionStatus.Incomplete) return;
         if (verdict == CompletionStatus.Contradiction)
@@ -360,7 +352,11 @@ public sealed class ReasoningSession
             Finish(new(RunStatus.PluginError, "completion.invalid", "完成判定の結果が無効、または完成宣言が盤面と一致しません。") { PluginId = completion.PluginId });
     }
 
-    private bool InvokePolicy<T>(PluginBinding binding, Func<CancellationToken, T> call, CancellationToken user, out T value)
+    /// <summary>
+    /// Calls a completion or strategy plugin. It gets no token: the stop request and the time limits are checked when it
+    /// returns, and a call that never returns is ended by the page terminating the Worker. Whatever it throws is PLUGIN_ERROR.
+    /// </summary>
+    private bool InvokePolicy<T>(PluginBinding binding, Func<T> call, CancellationToken user, out T value)
     {
         value = default!;
         if (user.IsCancellationRequested)
@@ -370,15 +366,12 @@ public sealed class ReasoningSession
             return false;
         }
         var started = time.GetTimestamp();
-        using var timeout = Options.PerCallTimeLimit is {} limit ? new CancellationTokenSource(limit, time) : null;
-        using var linked = timeout == null ? null : CancellationTokenSource.CreateLinkedTokenSource(user, timeout.Token);
-        try { value = call(linked?.Token ?? user); }
-        catch (OperationCanceledException) when (user.IsCancellationRequested || timeout?.IsCancellationRequested == true) { }
+        try { value = call(); }
         catch (Exception ex) { Finish(PluginError("plugin.exception", ex, binding, -1)); }
         finally { computeTicks += time.GetTimestamp() - started; }
         if (Status != RunStatus.Running) return false;
         if (user.IsCancellationRequested) Finish(Fail(RunStatus.Cancelled, "cancelled", "停止操作により中断しました。", binding));
-        else if (timeout?.IsCancellationRequested == true || Options.PerCallTimeLimit is {} budget && time.GetElapsedTime(started) > budget)
+        else if (Options.PerCallTimeLimit is {} budget && time.GetElapsedTime(started) > budget)
             Finish(Fail(RunStatus.Timeout, "timeout.call", "プラグイン呼出しの時間制限を超えました。", binding));
         else if (RunTimeExceeded(0)) Finish(RunTimeout());
         return Status == RunStatus.Running;
@@ -411,12 +404,11 @@ public sealed class ReasoningSession
 
     private sealed class Call(
         PluginBinding plugin, PluginStatistics statistics, Board board,
-        CancellationToken token, CancellationToken userToken, long started, bool countForRun)
+        CancellationToken userToken, long started, bool countForRun)
     {
         public PluginBinding Plugin { get; } = plugin;
         public PluginStatistics Statistics { get; } = statistics;
         public Board Board { get; } = board;
-        public CancellationToken Token { get; } = token;
         public CancellationToken UserToken { get; } = userToken;
         public long Started { get; } = started;
         public bool CountForRun { get; } = countForRun;

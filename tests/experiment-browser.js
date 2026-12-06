@@ -35,7 +35,7 @@ async page => {
     // Test fixtures: rows of the known answer of the 5x5 cross, one row per deduction. Other sizes: nothing.
     const rows = (name, from, to) => `public sealed class ${name} : BoardDeductionPlugin {
       static readonly string[] Answer = ["..#..", ".###.", "#####", ".###.", "..#.."];
-      public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) {
+      public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) {
         if (board.Width != 5 || board.Height != 5) yield break;
         for (var y = ${from}; y <= ${to}; y++) {
           var cells = new List<CellAssignment>();
@@ -47,7 +47,7 @@ async page => {
     await create('Top', rows('Top', 0, 2));
     await create('Bottom', rows('Bottom', 2, 4));
     await create('Throws', `public sealed class Throws : BoardDeductionPlugin {
-      public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) => throw new System.InvalidOperationException("test failure");
+      public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) => throw new System.InvalidOperationException("test failure");
     }`);
 
     const lab = () => tab.evaluate(async () => {

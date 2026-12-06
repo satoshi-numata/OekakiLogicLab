@@ -35,20 +35,22 @@ npm start
 
 | 種類 | 実装するメソッド | 実行時の選び方 |
 | --- | --- | --- |
-| Deduction（ボード単位） | `BoardDeductionPlugin.Infer(board, ct)` で盤面全体を読み、未確定マスへの割当と根拠を返す | 「推論の並び」で複数のプラグインを有効にできる |
-| Deduction（ライン単位） | `LineDeductionPlugin.InferLine(line, ct)` で行・列を 1 本ずつ読み、その行・列のマスへの割当と根拠を返す | 同上（ボード単位と同じ並びに入る） |
-| Completion | `CompletionPlugin.Check(board, ct)` で `Incomplete`、`Complete`、`Contradiction` のいずれかを返す | 「完成判定」で1つ選ぶ。既定は `BasicCompletion` |
-| Strategy | `StrategyPlugin.SelectNext(board, remaining, ct)` で次に試す Deduction の ID、または終了を表す `null` を返す | 「選択戦略」で1つ選ぶ。既定は `BasicStrategy` |
+| Deduction（ボード単位） | `BoardDeductionPlugin.Infer(board)` で盤面全体を読み、未確定マスへの割当と根拠を返す | 「推論の並び」で複数のプラグインを有効にできる |
+| Deduction（ライン単位） | `LineDeductionPlugin.InferLine(line)` で行・列を 1 本ずつ読み、その行・列のマスへの割当と根拠を返す | 同上（ボード単位と同じ並びに入る） |
+| Completion | `CompletionPlugin.Check(board)` で `Incomplete`、`Complete`、`Contradiction` のいずれかを返す | 「完成判定」で1つ選ぶ。既定は `BasicCompletion` |
+| Strategy | `StrategyPlugin.SelectNext(board, remaining)` で次に試す Deduction の ID、または終了を表す `null` を返す | 「選択戦略」で1つ選ぶ。既定は `BasicStrategy` |
 
 基底クラスは共通の `Plugin` を継承します。対応するインタフェースは `IDeductionPlugin`、`ICompletionPlugin`、`IStrategyPlugin` です。各プラグインは1種類の役割を持ちます。
 
-Deduction は 2 つの単位に分かれます（API v3）。ライン単位の `InferLine` は 1 本の行・列（ヒントとマス）だけを受け取り、盤面全体は見えません。エンジンは行を上から、次に列を左から順に呼び、渡した行・列の外のマスを含む推論は `INVALID_DEDUCTION`（`deduction.outside-line`）にします。両者の共通の基底 `DeductionPlugin` は直接継承できません。
+Deduction は 2 つの単位に分かれます。ライン単位の `InferLine` は 1 本の行・列（ヒントとマス）だけを受け取り、盤面全体は見えません。エンジンは行を上から、次に列を左から順に呼び、渡した行・列の外のマスを含む推論は `INVALID_DEDUCTION`（`deduction.outside-line`）にします。両者の共通の基底 `DeductionPlugin` は直接継承できません。
+
+プラグインのメソッド（`Infer`・`InferLine`・`Check`・`SelectNext`）は `CancellationToken` を受け取りません（API v4）。停止と時間制限はエンジンが推論（`yield return`）の合間と呼出しのあとに確かめ、戻らない呼出しは Worker の監視が止めます。プラグインは、前提が崩れて続けられないときに `InvalidOperationException`（扱えない問題なら `NotSupportedException`）を投げます。実行は `PLUGIN_ERROR`（`plugin.exception`）で終わり、例外の型とメッセージが記録されます。何も導けないだけなら空の列挙を返します（`STALLED`）。
 
 `BasicCompletion` は確定済みの各行・各列をヒントと照合し、すべてのマスが確定してヒントと一致すれば完成とします。自作の Completion も開始盤面と各手の適用後に呼ばれます。誤って未完成・ヒント不一致の盤面を完成と宣言すると、実行は `PLUGIN_ERROR` になります。
 
 `BasicStrategy` は設定順に Deduction を試します。一手を受理すると、どの戦略でも新しい盤面に対して有効な全件が再び候補になります。同じ盤面で進捗がなかった ID は候補から外れます。候補を使い切るか、戦略が `null` を返すと `STALLED` です。
 
-既存設定では両方の標準実装が選ばれます。API v1（旧 `IAlgorithm`）の保存版は当時と同じ参照 DLL 群で再コンパイルしてハッシュ照合し、ボード単位の Deduction として動きます。API v2（`DeductionPlugin` を直接継承）のソースは API v3 ではコンパイルできず、版の再コンパイル・実行もできません。どちらかの基底クラスで作り直してください。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
+既存設定では両方の標準実装が選ばれます。使えるプラグイン API は最新の版（`Plugin.ApiVersion` = 4）だけです。以前の版（旧 `IAlgorithm`、`DeductionPlugin` の直接継承、`CancellationToken` を受け取るメソッド）でコンパイルしたプラグインは実行 Worker に読み込めない（`artifact.api`）ので、書き直してスタジオでコンパイルし直してください。自作の完成判定・戦略も実行開始時の版に固定され、「記録」と CLI の再実行で参照できます。
 
 ## 正当性を検証する
 
@@ -117,7 +119,7 @@ node --test tests/experiment-analysis.test.mjs tests/audit-regression.test.mjs
 
 | 場所 | 役割 |
 | --- | --- |
-| src/Contracts | 公開 API `OekakiLogic.Api`（盤面・推論一手・`IAlgorithm`・問題）。BCL 以外に依存しない |
+| src/Contracts | 公開 API `OekakiLogic.Api`（盤面・推論一手・問題）。BCL 以外に依存しない |
 | src/PluginContracts | 3種類の役割の公開契約。既存の OekakiLogic.Api を参照する |
 | src/Engine | 推論エンジン `OekakiLogic.Engine`（実行方式・構造検査・履歴と再生・JSON 入出力） |
 | src/Runtime | .NET WebAssembly。`CompilerService`（Roslyn の補完・診断・整形・コンパイル）と `ExecutionService`（成果物のロードと実行セッション） |

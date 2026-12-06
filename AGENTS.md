@@ -39,7 +39,7 @@ AI エージェント（Codex・Claude Code など）向けの日常の遵守事
 | `tests/Engine.Tests` | xUnit v3（ネイティブ） | Contracts、Engine |
 | `tests/*.js` | Chrome 上の操作試験と計測 | — |
 
-API v3（v2 も同じ）のプラグインのコンパイル参照は `OekakiLogic.PluginContracts`・`OekakiLogic.Api`・`System.Runtime`・`System.Collections`・`System.Linq` だけ（`src/Runtime/Runtime.csproj` の `PublishPluginReferences`）。API v1 の再コンパイルでは OekakiLogic.PluginContracts を除いた元の4参照を使う。Engine はプラグインから参照できない。
+プラグイン API は最新の版（`Plugin.ApiVersion`）だけを扱い、以前の版の契約や互換の経路は残さない。プラグインのコンパイル参照は `OekakiLogic.PluginContracts`・`OekakiLogic.Api`・`System.Runtime`・`System.Collections`・`System.Linq` だけ（`src/Runtime/Runtime.csproj` の `PublishPluginReferences`）。Engine はプラグインから参照できない。
 
 ## コマンド
 

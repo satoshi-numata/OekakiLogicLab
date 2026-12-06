@@ -35,14 +35,26 @@ public static partial class ExecutionService
             var type = Assembly.Load(image).GetType(entryType, throwOnError: false);
             if (type is null || PluginRoles.Of(type) is null || type.IsAbstract || type.GetConstructor(Type.EmptyTypes) is null)
                 return Error("artifact.contract", $"{entryType} は引数なしで生成できる 単一役割のプラグインではありません。");
+            // A build of an earlier API overrides members the current base classes no longer have (Infer with a
+            // CancellationToken), so the current abstract members stay unimplemented. Reflection only: no plugin code runs.
+            if (type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic).Any(m => m.IsAbstract))
+                return Outdated(entryType);
             Artifacts[artifactHash] = type;
             return Ok(new JsonObject());
+        }
+        catch (TypeLoadException)
+        {
+            // A build of an earlier API names types the current contracts no longer have (IAlgorithm).
+            return Outdated(entryType);
         }
         catch (Exception ex) when (ex is BadImageFormatException or FileLoadException)
         {
             return Error("artifact.load", ex.Message);
         }
     }
+
+    private static string Outdated(string entryType) =>
+        Error("artifact.api", $"{entryType} は以前のプラグイン API でコンパイルされています。現在の API（v{Plugin.ApiVersion}）に合わせて書き直し、スタジオでコンパイルし直してください。");
 
     [JSExport]
     public static bool IsLoaded(string artifactHash) => Artifacts.ContainsKey(artifactHash);
@@ -52,12 +64,6 @@ public static partial class ExecutionService
     /// plugins: [{ pluginId, version, artifactHash }], limits: { maxSteps, maxDeductionsPerCall, perCallMs, runMs } }.
     /// Returns the trace header (the trace with no steps yet).
     /// </summary>
-    /// <summary>An API v2 Deduction (built on DeductionPlugin itself) cannot be created under API v3.</summary>
-    private static string? OutdatedDeduction(string id, Type type) =>
-        PluginRoles.Of(type) == "deduction" && PluginRoles.UnitOf(type) is null
-            ? Error("artifact.api", $"{id} は API v2 の Deduction（DeductionPlugin を直接継承）です。BoardDeductionPlugin か LineDeductionPlugin を継承して作り直してください。")
-            : null;
-
     [JSExport]
     public static string Start(string configJson)
     {
@@ -75,13 +81,12 @@ public static partial class ExecutionService
                     return Error("artifact.missing", $"{id} の成果物が読み込まれていません。");
                 if (PluginRoles.Of(type) != ((string?)node["role"] ?? "deduction"))
                     return Error("artifact.role", $"{id} の役割が実行設定と一致しません。");
-                if (OutdatedDeduction(id, type) is { } outdated) return outdated;
                 object algorithm;
                 try
                 {
                     algorithm = Activator.CreateInstance(type)!;
                 }
-                catch (Exception ex) when (ex is TargetInvocationException or MemberAccessException)
+                catch (Exception ex) when (ex is TargetInvocationException or MemberAccessException or TypeLoadException)
                 {
                     return Error("plugin.create", $"{id} を生成できません: {ex.GetBaseException().Message}");
                 }
@@ -135,7 +140,6 @@ public static partial class ExecutionService
         if (session is null) return Error("session.none", "実行が開始されていません。");
         if (!Artifacts.TryGetValue(artifactHash, out var type)) return Error("artifact.missing", $"{pluginId} の成果物が読み込まれていません。");
         if (PluginRoles.Of(type) != "deduction") return Error("artifact.role", "試行の対象は Deduction です。");
-        if (OutdatedDeduction(pluginId, type) is { } outdated) return outdated;
         try
         {
             var algorithm = Activator.CreateInstance(type)!;
@@ -152,7 +156,7 @@ public static partial class ExecutionService
             }
             return Ok(result);
         }
-        catch (TargetInvocationException ex)
+        catch (Exception ex) when (ex is TargetInvocationException or TypeLoadException)
         {
             return Error("plugin.create", $"{pluginId} を生成できません: {ex.GetBaseException().Message}");
         }
@@ -163,8 +167,8 @@ public static partial class ExecutionService
     }
 
     /// <summary>
-    /// Calls <see cref="Plugin.Describe"/> on a new instance of a loaded artifact: the plugin's own description. A plugin
-    /// written on the v1 interface (not on <see cref="Plugin"/>) has none.
+    /// Calls <see cref="Plugin.Describe"/> on a new instance of a loaded artifact: the plugin's own description. A class
+    /// that implements a role interface without inheriting <see cref="Plugin"/> has none.
     /// </summary>
     [JSExport]
     public static string Describe(string artifactHash)
@@ -176,7 +180,7 @@ public static partial class ExecutionService
         {
             plugin = (Plugin)Activator.CreateInstance(type)!;
         }
-        catch (Exception ex) when (ex is TargetInvocationException or MemberAccessException)
+        catch (Exception ex) when (ex is TargetInvocationException or MemberAccessException or TypeLoadException)
         {
             return Error("plugin.create", $"{type.Name} を生成できません: {ex.GetBaseException().Message}");
         }

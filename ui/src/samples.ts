@@ -22,14 +22,13 @@ export const samplePuzzles = (): PuzzleRecord[] => [
 
 /** A new plugin's source. The class name must be the plugin's file name. */
 export function pluginTemplate(className = 'MyDeduction', kind: PluginKind = 'board') {
-  if (kind === 'completion') return `using System.Threading;
-using OekakiLogic.Api;
+  if (kind === 'completion') return `using OekakiLogic.Api;
 
 public sealed class ${className} : CompletionPlugin
 {
     public override string Describe() => "このプラグインの特徴";
 
-    public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken ct)
+    public override CompletionStatus Check(IReadOnlyBoard board)
     {
         // ヒントと盤面を調べて Complete、Incomplete、Contradiction を返します。
         return CompletionStatus.Incomplete;
@@ -37,22 +36,21 @@ public sealed class ${className} : CompletionPlugin
 }
 `;
   if (kind === 'strategy') return `using System.Collections.Generic;
-using System.Threading;
 using OekakiLogic.Api;
 
 public sealed class ${className} : StrategyPlugin
 {
     public override string Describe() => "このプラグインの特徴";
 
-    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken ct)
+    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)
     {
         // remaining はこの盤面でまだ試していない推論の ID です。
         return remaining.Count > 0 ? remaining[0] : null;
     }
 }
 `;
-  if (kind === 'line') return `using System.Collections.Generic;
-using System.Threading;
+  if (kind === 'line') return `using System;
+using System.Collections.Generic;
 using OekakiLogic.Api;
 
 // ライン単位の推論プラグインのひな形。行・列を 1 本ずつ受け取り、その行・列のマスだけを確定できる。
@@ -61,20 +59,21 @@ public sealed class ${className} : LineDeductionPlugin
 {
     public override string Describe() => "このプラグインの特徴";
 
-    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken ct)
+    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line)
     {
         for (var i = 0; i < line.Count; i++)
         {
-            ct.ThrowIfCancellationRequested();
             // 自分の推論を書く。成立したときだけ yield return する。例:
             // yield return new Deduction([line.Assign(i, CellState.Empty)], Evidence.FromLine(line.Id, "理由"));
+            // 前提が崩れて続けられないときは例外を投げる。例:
+            // throw new InvalidOperationException("理由");
         }
         yield break;
     }
 }
 `;
-  return `using System.Collections.Generic;
-using System.Threading;
+  return `using System;
+using System.Collections.Generic;
 using OekakiLogic.Api;
 
 // ボード単位の推論プラグインのひな形。盤面全体を読み、複数の行・列にまたがる推論も書ける。
@@ -83,13 +82,14 @@ public sealed class ${className} : BoardDeductionPlugin
 {
     public override string Describe() => "このプラグインの特徴";
 
-    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)
+    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
     {
         foreach (var line in board.Lines)
         {
-            ct.ThrowIfCancellationRequested();
             // 自分の推論を書く。成立したときだけ yield return する。例:
             // yield return new Deduction([line.Assign(0, CellState.Empty)], Evidence.FromLine(line.Id, "理由"));
+            // 前提が崩れて続けられないときは例外を投げる。例:
+            // throw new InvalidOperationException("理由");
         }
         yield break;
     }

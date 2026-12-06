@@ -63,9 +63,9 @@ public class OracleTests
         Assert.Equal(json, Interchange.SerializeTrace(repeated.ToTrace()));
     }
 
-    private sealed class FixedDiagonal : IAlgorithm
+    private sealed class FixedDiagonal : BoardDeductionPlugin
     {
-        public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)
+        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
         {
             yield return new Deduction([Black(1, 1)], Evidence.FromLine(LineRef.Row(1), "fixed fixture"));
         }

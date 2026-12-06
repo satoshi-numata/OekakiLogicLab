@@ -74,10 +74,10 @@ internal static class TrustedBuilds
             var v = matches[0];
             if ((v.Role ?? "deduction") != plugin.Role)
                 throw new InvalidDataException($"{v.PluginId} の役割が記録と一致しません。");
-            if (v.ApiVersion is not (PluginApi.Version or Plugin.ApiVersion) || Hash(Encoding.UTF8.GetBytes(v.Source)) != v.SourceHash)
+            if (v.ApiVersion != Plugin.ApiVersion || Hash(Encoding.UTF8.GetBytes(v.Source)) != v.SourceHash)
                 throw new InvalidDataException($"{v.PluginId} のソース・API の記録が一致しません。");
             using var workspace = new AdhocWorkspace();
-            var references = manifest.Where(file => v.ApiVersion != PluginApi.Version || file != "OekakiLogic.PluginContracts.dll").Select(file => images[file]);
+            var references = manifest.Select(file => images[file]);
             var doc = PluginProject.Create(workspace, references).WithText(SourceText.From(v.Source));
             var name = v.AssemblyName;
             var compilation = await doc.Project.GetCompilationAsync() ?? throw new InvalidDataException("コンパイルできません。");

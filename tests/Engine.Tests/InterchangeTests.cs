@@ -156,7 +156,7 @@ public sealed class ArchitectureTests
     [Fact]
     public void Contracts_depend_only_on_the_base_class_library()
     {
-        var references = typeof(IAlgorithm).Assembly.GetReferencedAssemblies().Select(a => a.Name!);
+        var references = typeof(Board).Assembly.GetReferencedAssemblies().Select(a => a.Name!);
         Assert.All(references, name => Assert.True(name.StartsWith("System.", StringComparison.Ordinal) || name == "netstandard", name));
     }
 
@@ -173,10 +173,10 @@ public sealed class ArchitectureTests
         // Adding a public type to Contracts changes what every plugin can use; update this list only after review.
         string[] expected =
         [
-            "Axis", "Board", "Cell", "CellAssignment", "CellState", "Deduction", "Evidence", "IAlgorithm",
-            "IReadOnlyBoard", "IReadOnlyLine", "LineRef", "PluginApi", "Puzzle", "PuzzleException", "PuzzleIssue",
+            "Axis", "Board", "Cell", "CellAssignment", "CellState", "Deduction", "Evidence",
+            "IReadOnlyBoard", "IReadOnlyLine", "LineRef", "Puzzle", "PuzzleException", "PuzzleIssue",
         ];
-        var actual = typeof(IAlgorithm).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal);
+        var actual = typeof(Board).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal);
         Assert.Equal(expected, actual);
         string[] roles = ["BoardDeductionPlugin", "CompletionPlugin", "CompletionStatus", "DeductionPlugin", "ICompletionPlugin", "IDeductionPlugin", "IStrategyPlugin", "LineDeductionPlugin", "Plugin", "StrategyPlugin"];
         Assert.Equal(roles, typeof(Plugin).Assembly.GetExportedTypes().Select(t => t.Name).Order(StringComparer.Ordinal));

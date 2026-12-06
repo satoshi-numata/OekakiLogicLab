@@ -49,7 +49,7 @@ export interface PuzzleBody {
 
 export type PluginRole = 'deduction' | 'completion' | 'strategy';
 export const roleLabels = { deduction: 'Deduction（推論）', completion: 'Completion（完成判定）', strategy: 'Strategy（選択戦略）' };
-/** The unit a Deduction reads (API v3): the whole board, or one row or column at a time. */
+/** The unit a Deduction reads: the whole board, or one row or column at a time. */
 export type DeductionUnit = 'board' | 'line';
 /** What a person picks when creating a plugin: a role, with the Deduction role split by unit. */
 export type PluginKind = DeductionUnit | 'completion' | 'strategy';
@@ -135,7 +135,7 @@ export interface PluginRecord {
 /** A plugin's compiled code: the source it was built from and the artifact (kept in the artifacts store by hash). */
 export interface PluginBuild {
   role: PluginRole;
-  /** For a Deduction compiled under API v3: board or line (the base class it inherits). */
+  /** For a Deduction: board or line (the base class it inherits). */
   unit?: DeductionUnit;
   source: string;
   sourceHash: string;
@@ -188,7 +188,7 @@ export const defaultSettings: Settings = {
   folders: [],
 };
 
-export const PLUGIN_API_VERSION = 3;
+export const PLUGIN_API_VERSION = 4;
 export const COMPILER = 'Roslyn 5.0.0 / .NET 10.0.8 browser-wasm';
 
 export type Verdict = 'PROVEN' | 'REFUTED' | 'UNSAT_PRESTATE' | 'UNKNOWN' | 'NOT_CHECKED';

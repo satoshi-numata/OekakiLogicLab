@@ -14,7 +14,7 @@ async page => {
 
   const using = 'using System.Collections.Generic;\nusing System.Threading;\nusing OekakiLogic.Api;\n';
   const plugin = (name, body, members = '') =>
-    `${using}public sealed class ${name} : BoardDeductionPlugin\n{\n${members}    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)\n    {\n        ${body}\n    }\n}\n`;
+    `${using}public sealed class ${name} : BoardDeductionPlugin\n{\n${members}    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)\n    {\n        ${body}\n    }\n}\n`;
   // Test-only rule: the known answer of the 5x5 cross sample, one row per deduction.
   const fixedCross = plugin('FixedCross', `for (var y = 0; y < board.Height; y++)
         {
@@ -131,7 +131,7 @@ async page => {
     await button('コンパイル').click();
     await tab.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルエラー'), null, { timeout: 60000 });
     check('A07 a failed compile leaves the plugin uncompiled', (await buildOf('Scratch')) === undefined && (await compileState()).includes('まだ実行には使えません'), await compileState());
-    const messy = plugin('Scratch', 'for(var i=0;i<board.Width;i++){ct.ThrowIfCancellationRequested();}\n  yield break;');
+    const messy = plugin('Scratch', 'for(var i=0;i<board.Width;i++){var c=board[i,0];}\n  yield break;');
     await setSource(messy);
     await waitClean();
     check('there is no format button (Monaco formats with Shift+Alt+F)', await button('整形').count() === 0, null);

@@ -103,16 +103,32 @@
 <li><b>「整形」ボタン</b>をなくした。整形はエディタのキー操作（<kbd>Shift+Alt+F</kbd>）や右クリックのメニューでできる。</li>
 </ul>
 
+<h2>8. CancellationToken をなくし、最新の API だけを残す（API v4）</h2>
+<p>プラグインのメソッド（Deduction の <code>Infer</code>・<code>InferLine</code>、完成判定の <code>Check</code>、選択戦略の <code>SelectNext</code>）は <code>CancellationToken</code> を受け取らなくなった。プラグインは、問題が起きたら単に例外を投げる。あわせて、以前の版のプラグイン契約と互換の経路をすべて削除した。</p>
+<table><thead><tr><th>基底クラス</th><th>書くメソッド</th></tr></thead><tbody>
+<tr><td><code>BoardDeductionPlugin</code></td><td><code>IEnumerable&lt;Deduction&gt; Infer(IReadOnlyBoard board)</code></td></tr>
+<tr><td><code>LineDeductionPlugin</code></td><td><code>IEnumerable&lt;Deduction&gt; InferLine(IReadOnlyLine line)</code></td></tr>
+<tr><td><code>CompletionPlugin</code></td><td><code>CompletionStatus Check(IReadOnlyBoard board)</code></td></tr>
+<tr><td><code>StrategyPlugin</code></td><td><code>string? SelectNext(IReadOnlyBoard board, IReadOnlyList&lt;string&gt; remaining)</code></td></tr>
+</tbody></table>
+<ul>
+<li><b>投げる例外</b>: 前提が崩れて続けられないときは <code>InvalidOperationException</code>、扱えない問題（対応していない大きさ・ヒントの形など）を渡されたときは <code>NotSupportedException</code>。実行は <code>PLUGIN_ERROR</code>（<code>plugin.exception</code>）で終わり、例外の型とメッセージが記録される。それ以外の例外も同じ扱い。何も導けないだけなら例外ではなく空の列挙（<code>STALLED</code>）。API リファレンスのメンバーに「投げる例外」（<code>throws</code>）の欄を加え、<code>Infer</code>・<code>InferLine</code>・<code>Check</code>・<code>SelectNext</code> に書いた。ホバーと検索にも出る。</li>
+<li><b>停止と時間制限</b>: エンジンが推論（<code>yield return</code>）の合間と、完成判定・選択戦略の呼出しのあとに確かめる。戻らない呼出しは、これまでどおり Worker の監視が止める。プラグインの呼出しのための取り消しトークンと、プラグインが投げた <code>OperationCanceledException</code> を停止・時間切れとみなす扱いをなくした。</li>
+<li><b>削除したもの</b>: <code>OekakiLogic.Api</code> の <code>IAlgorithm</code>（API v1 の Deduction）と <code>PluginApi</code>（v1 の版番号）、v1 の再コンパイル（<code>BuildLegacy</code>、ネイティブ CLI の v1 の記録の再実行・参照 DLL の切り替え）、保存済みの v2 の Deduction を見分ける処理。<code>IDeductionPlugin</code> は <code>Infer(IReadOnlyBoard)</code> を持つ役割のインターフェイスになった。</li>
+<li><b>以前の版のコンパイル結果</b>: 実行 Worker の <code>Load</code> が、実装されていない抽象メンバーが残る型（v3 の <code>Infer(board, ct)</code>・<code>Check(board, ct)</code> など）や、なくなった型を参照する成果物（v1 の <code>IAlgorithm</code>）を <code>artifact.api</code>「以前のプラグイン API でコンパイルされています」で断る（リフレクションだけで調べ、プラグインのコードは実行しない）。ブラウザの .NET は型を遅れて読み込むので、読み込み時の例外だけでは見分けられなかった。</li>
+<li><b>コンパイラ</b>: <code>CancellationToken</code> を受け取る <code>Infer</code>・<code>InferLine</code>・<code>Check</code>・<code>SelectNext</code> を override しようとしたときは、CS0115 の代わりに「引数から CancellationToken を除いて書き換え、問題が起きたら例外を投げる」と日本語で示す。新規作成のひな形も新しい形にした。</li>
+</ul>
+
 <h2>テスト結果</h2>
 <table><thead><tr><th>対象</th><th>結果</th></tr></thead><tbody>
-<tr><td><code>dotnet test --project tests/Engine.Tests</code></td><td>133 件合格（ApiReferenceTests 3 件を追加。リファレンスの項目名を 1 つ変えると両方向で失敗することも確認。ライン単位について、行・列の順に呼ばれること・その行・列の推論が受理されること・外のマスと null が INVALID_DEDUCTION になること・単位の判定と <code>DeductionPlugin</code> を直接継承できないことの 4 件を追加）</td></tr>
+<tr><td><code>dotnet test --project tests/Engine.Tests</code></td><td>135 件合格（API v4: 停止要求が推論の合間に守られること・プラグインの例外が型とメッセージ付きの PLUGIN_ERROR になることの 2 件を、トークンを使う試験と入れ替えて追加。ApiReferenceTests 3 件を追加。リファレンスの項目名を 1 つ変えると両方向で失敗することも確認。ライン単位について、行・列の順に呼ばれること・その行・列の推論が受理されること・外のマスと null が INVALID_DEDUCTION になること・単位の判定と <code>DeductionPlugin</code> を直接継承できないことの 4 件を追加）</td></tr>
 <tr><td><code>dotnet test --project tests/Validator.Tests</code></td><td>11 件合格</td></tr>
-<tr><td><code>node --test</code>（実験・回帰の単体テスト）</td><td>18 件合格（版の番号付けと版の不変の試験を、コンパイル結果の識別子・アセンブリ名・版からの移行・取り込みの上書き・schemaVersion 1 の読み込み・形式の検査に置き換えた）</td></tr>
+<tr><td><code>node --test</code>（実験・回帰の単体テスト）</td><td>21 件合格（版の番号付けと版の不変の試験を、コンパイル結果の識別子・アセンブリ名・版からの移行・取り込みの上書き・schemaVersion 1 の読み込み・形式の検査に置き換えた）</td></tr>
 <tr><td><code>npm run check</code></td><td>型エラーなし</td></tr>
-<tr><td>Chrome <code>tests/studio-browser.js</code>（新規）</td><td>52 項目合格（行がアイコンとファイル名だけで、種類のバッジ・版番号・C# の印がないこと・ごみ箱がマウスを重ねたときだけ右端に出ること・確認でキャンセルにフォーカスがありキャンセルでは消えないこと・削除で記録が消え開いているプラグインが変わらないこと・開いているプラグインの削除で記録と並びから消え別のプラグインが開くことを追加。Deduction の 2 つの単位: ダイアログの種類・ライン単位のひな形と印・リファレンスの書き方・<code>InferLine</code> のカーソル追従・コンパイル結果の記録（unit・API v3）・<code>DeductionPlugin</code> を直接継承したときの説明を追加。エディタ上部のファイル欄・Worker の表示・「.cs を書き出す」がないこと、エディタの名前が開いているファイルを示すことを追加。保存済みの表示と待機中の説明文がないこと・⌘S でエディタ右下に知らせが出て下書きがすぐ書き込まれること・知らせが自然に消えることを追加。見出しと旧フォームがないこと・ツリーの表示・ダイアログの既定フォルダー・重複 ID の拒否・Esc で閉じること・入れた設定での作成・入れ子のフォルダー・フォルダーの開閉と記憶を追加。カーソル追従・ホバー・F1・リンク・検索・挿入と取り消し・左右と下に余白がないこと・リファレンスが一覧の下にあること・3 本の境界線のドラッグ／最小の大きさで止まること／下の欄の折りたたみ／キーボード／ダブルクリック・ペインを隠すボタンがないこと・再読み込み後の復元・ページエラーなし）</td></tr>
+<tr><td>Chrome <code>tests/studio-browser.js</code>（新規）</td><td>61 項目合格（<code>CancellationToken</code> を受け取る <code>Infer</code> の説明を追加。行がアイコンとファイル名だけで、種類のバッジ・版番号・C# の印がないこと・ごみ箱がマウスを重ねたときだけ右端に出ること・確認でキャンセルにフォーカスがありキャンセルでは消えないこと・削除で記録が消え開いているプラグインが変わらないこと・開いているプラグインの削除で記録と並びから消え別のプラグインが開くことを追加。Deduction の 2 つの単位: ダイアログの種類・ライン単位のひな形と印・リファレンスの書き方・<code>InferLine</code> のカーソル追従・コンパイル結果の記録（unit・API の版）・<code>DeductionPlugin</code> を直接継承したときの説明を追加。エディタ上部のファイル欄・Worker の表示・「.cs を書き出す」がないこと、エディタの名前が開いているファイルを示すことを追加。保存済みの表示と待機中の説明文がないこと・⌘S でエディタ右下に知らせが出て下書きがすぐ書き込まれること・知らせが自然に消えることを追加。見出しと旧フォームがないこと・ツリーの表示・ダイアログの既定フォルダー・重複 ID の拒否・Esc で閉じること・入れた設定での作成・入れ子のフォルダー・フォルダーの開閉と記憶を追加。カーソル追従・ホバー・F1・リンク・検索・挿入と取り消し・左右と下に余白がないこと・リファレンスが一覧の下にあること・3 本の境界線のドラッグ／最小の大きさで止まること／下の欄の折りたたみ／キーボード／ダブルクリック・ペインを隠すボタンがないこと・再読み込み後の復元・ページエラーなし）</td></tr>
 <tr><td>Chrome <code>browser.js</code>・<code>plugin-roles-browser.js</code>・<code>validator-browser.js</code>・<code>experiment-browser.js</code>・<code>audit-browser.js</code></td><td>すべて合格（browser.js 34 項目。版の表を使う確認を、失敗したコンパイルでコンパイル結果が作られないこと・同じソースは作り直さないこと・「版」タブと「整形」ボタンがないこと・キー操作での整形・一時停止中のコンパイル後も開始時のコードで解けること・同じソースのコンパイルが同じ成果物ハッシュになること・取り込んだプラグインのコンパイルが記録の成果物ハッシュと一致することに置き換えた。audit-browser.js 7 項目は、版の不変の確認を、schemaVersion 1 のバックアップの読み込み・上書きしないときと上書きするときの取り込み・次のコンパイルでの置き換えに替えた。validator-browser.js では、v1 のデータベースから v5 への移行も通る）。準備完了の待ち方を、右上の表示から <code>&lt;html&gt;</code> の data 属性に改めた。プラグインを作る手順は、どの試験も一覧のアイコンからダイアログを使う方法に改めた</td></tr>
 <tr><td>Chrome <code>tests/deduction-units-browser.js</code>（新規）</td><td>3 項目合格（ライン単位の Deduction が実行 Worker で列 2 から受理されること、行・列の外のマスを含む推論が <code>deduction.outside-line</code> で止まること、ページエラーなし）</td></tr>
-<tr><td><code>cli-parity.mjs</code>（通常・<code>--roles</code>）・<code>experiment-parity.mjs</code></td><td>すべて一致（API v3 で書き出した記録を、schemaVersion 2 のバックアップからネイティブ CLI で再実行。ソースを書き換えたとき・成果物ハッシュが記録と違うときに止まることも確認）</td></tr>
+<tr><td><code>cli-parity.mjs</code>（通常・<code>--roles</code>）・<code>experiment-parity.mjs</code></td><td>すべて一致（API v4 で書き出した記録を、schemaVersion 2 のバックアップからネイティブ CLI で再実行。ソースを書き換えたとき・成果物ハッシュが記録と違うときに止まることも確認）</td></tr>
 </tbody></table>
 <p><code>browser.js</code> は、プラグイン情報がタブに移ったため、タブを選んでから読むようにした。また、エディタに見えている行だけから全文や行番号を組み立てていた箇所（A07）を、行の表示位置順に並べる・自動保存された下書きを読む方法に改めた（エディタの高さが変わっても成り立つ）。</p>
 
@@ -126,14 +142,16 @@
 <li>エディタ上部のファイル欄、ページ右上の Worker の準備完了表示（失敗時のみ表示）、「.cs を書き出す」ボタンと版ごとの「.cs」ボタン、「整形」ボタンをなくした。</li>
 <li>プラグインの版をなくした。各プラグインは最後に成功したコンパイル結果だけを持ち、実行・実験は成果物ハッシュでコードを固定する（設計書・AGENTS.md の「保存した版は不変」の方針を置き換えた）。IndexedDB は v5、バックアップは schemaVersion 2。</li>
 <li>公開 API: Deduction を <code>BoardDeductionPlugin</code>（ボード単位）と <code>LineDeductionPlugin</code>（ライン単位）に分け、<code>DeductionPlugin</code> を直接継承できなくした（API v3）。承認済み。</li>
+<li>公開 API: <code>Infer</code>・<code>InferLine</code>・<code>Check</code>・<code>SelectNext</code> から <code>CancellationToken</code> をなくし、問題は例外で伝えるようにした。以前の版のプラグイン契約（<code>IAlgorithm</code>・<code>PluginApi</code>）と v1 の再コンパイル・再実行を削除した（API v4）。依頼による。</li>
 <li>コンパイラ Worker に <code>SymbolAt</code> を追加し、<code>Complete</code> の候補にシグネチャ（<code>detail</code>）と API の識別（<code>api</code>）を加えた。</li>
 </ul>
 
 <h2>未解決点</h2>
 <ul>
 <li>例の「挿入」は字下げだけを合わせる。using の追加（例: LINQ を使う例の <code>using System.Linq;</code>）は自動では行わない。</li>
-<li>API v2 でコンパイルしたプラグイン（<code>DeductionPlugin</code> を直接継承）は、実行できない（作り直す必要がある）。API v2 で保存した実行記録は、ネイティブ CLI で再実行できない（API の版が一致しないため）。画面での再生はできる。</li>
-<li><code>plugins/human/README.md</code> は「<code>IAlgorithm</code> の実装 1 つ」と書いたままである。<code>plugins/human/</code> は人間が管理するので変えていない。</li>
+<li>API v4 より前にコンパイルしたプラグイン（v1〜v3）は実行できない（書き直してコンパイルし直す必要がある）。それらで保存した実行記録は、ネイティブ CLI で再実行できない（API の版が一致しないため）。画面での再生はできる。</li>
+<li>以前の版の成果物を <code>Load</code> が断ることは手元で v3 の成果物を作って確かめたが、その成果物は自動試験に入れていない。</li>
+<li><code>plugins/human/README.md</code> は「<code>IAlgorithm</code> の実装 1 つ」と書いたままである（<code>IAlgorithm</code> は削除した）。<code>plugins/human/</code> は人間が管理するので変えていない。</li>
 <li>ツリーはプラグイン ID から作る表示上の構造で、フォルダーを作ったり名前を変えたり、プラグインをフォルダー間で移したりはできない（ID は作成後に変えられない）。</li>
 <li>版をなくしたので、プラグインをコンパイルし直すと、それより前の実行記録はネイティブ CLI で再実行できなくなる（バックアップに前のソースが残らないため）。画面での再生と検証はできる。作成済みの実験は、前のコードの成果物がキャッシュに残っている間は続けられるが、成果物キャッシュを削除したり別の環境に取り込んだりすると続けられない。</li>
 <li>移行前の古い版のソースは、IndexedDB の <code>pluginVersions</code> に残るが、画面から見る方法はない（バックアップにも含めない）。</li>

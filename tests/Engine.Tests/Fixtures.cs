@@ -34,21 +34,21 @@ internal static class Puzzles
 /// <summary>Builds a fixture binding with a fixed id and version.</summary>
 internal static class Bind
 {
-    public static PluginBinding Fixture(string id, IAlgorithm algorithm) => new("fixture." + id, "0.0.1", algorithm);
+    public static PluginBinding Fixture(string id, IDeductionPlugin algorithm) => new("fixture." + id, "0.0.1", algorithm);
 }
 
 /// <summary>Yields the same hard-coded deductions on every call.</summary>
-internal sealed class FixedDeductions(params Deduction[] deductions) : IAlgorithm
+internal sealed class FixedDeductions(params Deduction[] deductions) : IDeductionPlugin
 {
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken) => deductions;
+    public IEnumerable<Deduction> Infer(IReadOnlyBoard board) => deductions;
 }
 
 /// <summary>Never deduces anything.</summary>
-internal sealed class Silent : IAlgorithm
+internal sealed class Silent : IDeductionPlugin
 {
     public int Calls { get; private set; }
 
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)
+    public IEnumerable<Deduction> Infer(IReadOnlyBoard board)
     {
         Calls++;
         return [];
@@ -56,23 +56,21 @@ internal sealed class Silent : IAlgorithm
 }
 
 /// <summary>Delegates to a lambda written in the test.</summary>
-internal sealed class Scripted(Func<IReadOnlyBoard, CancellationToken, IEnumerable<Deduction>> infer) : IAlgorithm
+internal sealed class Scripted(Func<IReadOnlyBoard, IEnumerable<Deduction>> infer) : IDeductionPlugin
 {
-    public Scripted(Func<IReadOnlyBoard, IEnumerable<Deduction>> infer) : this((board, _) => infer(board)) { }
-
     public int Calls { get; private set; }
 
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)
+    public IEnumerable<Deduction> Infer(IReadOnlyBoard board)
     {
         Calls++;
-        return infer(board, cancellationToken);
+        return infer(board);
     }
 }
 
 /// <summary>Copies an answer key written in the test, one unknown cell per deduction (row-major).</summary>
-internal sealed class AnswerKey(string[] answer) : IAlgorithm
+internal sealed class AnswerKey(string[] answer) : IDeductionPlugin
 {
-    public IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)
+    public IEnumerable<Deduction> Infer(IReadOnlyBoard board)
     {
         for (var y = 0; y < board.Height; y++)
         for (var x = 0; x < board.Width; x++)

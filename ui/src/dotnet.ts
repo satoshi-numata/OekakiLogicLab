@@ -139,8 +139,8 @@ export class CompilerClient {
   async symbolAt(source: string, offset: number): Promise<ApiSymbol | null> {
     return JSON.parse(await this.worker.call<string>('SymbolAt', [source, offset], COMPILER_TIMEOUT));
   }
-  async build(source: string, assemblyName: string, apiVersion = 3): Promise<BuildResult> {
-    return JSON.parse(await this.worker.call<string>(apiVersion === 1 ? 'BuildLegacy' : 'Build', [source, assemblyName], COMPILER_TIMEOUT));
+  async build(source: string, assemblyName: string): Promise<BuildResult> {
+    return JSON.parse(await this.worker.call<string>('Build', [source, assemblyName], COMPILER_TIMEOUT));
   }
   async validatePuzzle(json: string): Promise<{ ok: true; issues: PuzzleIssue[] } | { ok: false; message: string }> {
     return JSON.parse(await this.worker.call<string>('ValidatePuzzle', [json], COMPILER_TIMEOUT));

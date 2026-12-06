@@ -6,7 +6,7 @@ public sealed class PluginRoleTests
 {
     private sealed class FixedCell(int x) : BoardDeductionPlugin
     {
-        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken token)
+        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)
         {
             yield return new Deduction([new CellAssignment(x, x, CellState.Filled)], Evidence.FromLine(LineRef.Row(x), "fixture"));
         }
@@ -17,7 +17,7 @@ public sealed class PluginRoleTests
     {
         public List<LineRef> Seen { get; } = [];
 
-        public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken token)
+        public override IEnumerable<Deduction> InferLine(IReadOnlyLine line)
         {
             Seen.Add(line.Id);
             return answer(line)!;
@@ -26,12 +26,12 @@ public sealed class PluginRoleTests
 
     private sealed class Strategy(Func<IReadOnlyList<string>, string?> select) : StrategyPlugin
     {
-        public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken token) => select(remaining);
+        public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining) => select(remaining);
     }
 
     private sealed class Completion(CompletionStatus status) : CompletionPlugin
     {
-        public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken token) => status;
+        public override CompletionStatus Check(IReadOnlyBoard board) => status;
     }
 
     [Fact]
@@ -42,7 +42,7 @@ public sealed class PluginRoleTests
         Assert.Equal(RunStatus.Stalled, session.Run());
         Assert.Equal([LineRef.Row(0), LineRef.Row(1), LineRef.Column(0), LineRef.Column(1)], plugin.Seen);
         var direct = new LineFixture(_ => []);
-        Assert.Empty(direct.Infer(session.Board!, default));
+        Assert.Empty(direct.Infer(session.Board!));
         Assert.Equal(plugin.Seen, direct.Seen);
     }
 
@@ -81,7 +81,7 @@ public sealed class PluginRoleTests
         Assert.Equal("line", PluginRoles.UnitOf(typeof(LineFixture)));
         Assert.Null(PluginRoles.UnitOf(typeof(Completion)));
         Assert.Equal("deduction", PluginRoles.Of(typeof(LineFixture)));
-        // DeductionPlugin itself cannot be inherited outside the contracts assembly (API v3).
+        // DeductionPlugin itself cannot be inherited outside the contracts assembly.
         Assert.DoesNotContain(typeof(DeductionPlugin).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.NonPublic),
             c => c.IsFamily || c.IsPublic || c.IsFamilyOrAssembly);
     }
@@ -89,7 +89,7 @@ public sealed class PluginRoleTests
     private sealed class Described : CompletionPlugin
     {
         public override string Describe() => "fixture";
-        public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken token) => CompletionStatus.Incomplete;
+        public override CompletionStatus Check(IReadOnlyBoard board) => CompletionStatus.Incomplete;
     }
 
     [Fact]

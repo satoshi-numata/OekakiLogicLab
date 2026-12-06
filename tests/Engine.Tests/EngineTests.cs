@@ -370,17 +370,32 @@ public sealed class TerminationTests
     }
 
     [Fact]
-    public void Cancellation_observed_by_a_plugin_is_reported_as_cancelled()
+    public void A_stop_requested_during_a_call_is_honored_between_its_deductions()
     {
         using var stop = new CancellationTokenSource();
-        var plugin = new Scripted((board, token) =>
+        var start = Board.Create(Puzzles.Cross5()).With(new CellAssignment(2, 0, CellState.Filled));
+        IEnumerable<Deduction> Deductions()
         {
             stop.Cancel();
-            token.ThrowIfCancellationRequested();
-            return [];
-        });
-        var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
+            yield return Make.Fill((2, 0)); // already known: the engine asks for the next one
+            yield return Make.Fill((2, 1));
+        }
+        var plugin = new Scripted(_ => Deductions());
+        var session = new ReasoningSession(start, [Bind.Fixture("p", plugin)]);
         Assert.Equal(RunStatus.Cancelled, session.Run(stop.Token));
+        Assert.Empty(session.Steps);
+        Assert.Equal("fixture.p", session.Termination!.PluginId);
+    }
+
+    [Fact]
+    public void An_exception_thrown_by_a_plugin_is_recorded_as_plugin_error()
+    {
+        var plugin = new Scripted(_ => throw new InvalidOperationException("assumption broken"));
+        var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)]);
+        Assert.Equal(RunStatus.PluginError, session.Run());
+        Assert.Equal("plugin.exception", session.Termination!.Code);
+        Assert.Equal(typeof(InvalidOperationException).FullName, session.Termination.ExceptionType);
+        Assert.Equal("assumption broken", session.Termination.Message);
     }
 
     [Fact]
@@ -404,10 +419,10 @@ public sealed class TerminationTests
     {
         var clock = new ManualTime();
         var key = new AnswerKey(Puzzles.Cross5Answer);
-        var plugin = new Scripted((board, token) =>
+        var plugin = new Scripted(board =>
         {
             clock.Advance(TimeSpan.FromSeconds(1));
-            return key.Infer(board, token);
+            return key.Infer(board);
         });
         var options = new EngineOptions { RunTimeLimit = TimeSpan.FromSeconds(2.5) };
         var session = new ReasoningSession(Puzzles.Cross5(), [Bind.Fixture("p", plugin)], options, clock);

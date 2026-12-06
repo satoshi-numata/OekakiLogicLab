@@ -11,7 +11,9 @@
         "既に同じ値のマスだけの Deduction は進捗に数えず、次の列挙に進む。",
         "既知の値と衝突するマス・盤面外・同じ一手内の重複・0 件の Assignments・null の Evidence は INVALID_DEDUCTION で止まる。",
         "時刻・乱数・ファイル・ネットワーク・他プラグインの状態に依存しない。同じ盤面には同じ列挙を返す。",
-        "長いループでは ct.ThrowIfCancellationRequested() を呼ぶ。何も導けなければ yield break（空の列挙）で手詰まり（STALLED）になる。"
+        "続けられない問題が起きたら例外を投げる（InvalidOperationException など）。PLUGIN_ERROR として例外の型とメッセージが記録される。",
+        "停止と時間制限はエンジンが推論（yield return）の合間に確かめる。CancellationToken は受け取らない。",
+        "何も導けなければ yield break（空の列挙）で手詰まり（STALLED）になる。"
       ]
     },
     "line": {
@@ -25,7 +27,9 @@
         "既に同じ値のマスだけの Deduction は進捗に数えず、次の列挙に進む。",
         "既知の値と衝突するマス・同じ一手内の重複・0 件の Assignments・null の Evidence は INVALID_DEDUCTION で止まる。",
         "時刻・乱数・ファイル・ネットワーク・他プラグインの状態に依存しない。同じ行・列には同じ列挙を返す。",
-        "長いループでは ct.ThrowIfCancellationRequested() を呼ぶ。どの行・列でも何も導けなければ手詰まり（STALLED）になる。"
+        "続けられない問題が起きたら例外を投げる（InvalidOperationException など）。PLUGIN_ERROR として例外の型とメッセージが記録される。",
+        "停止と時間制限はエンジンが推論（yield return）の合間に確かめる。CancellationToken は受け取らない。",
+        "どの行・列でも何も導けなければ手詰まり（STALLED）になる。"
       ]
     },
     "completion": {
@@ -36,6 +40,7 @@
         "Complete を返しても、エンジンが全マス確定とヒントとの一致を確かめてから SOLVED にする。一致しなければ PLUGIN_ERROR。",
         "Contradiction を返すと CONTRADICTION で実行が終わる。",
         "Incomplete なら推論を続ける。",
+        "続けられない問題が起きたら例外を投げる（InvalidOperationException など）。PLUGIN_ERROR として例外の型とメッセージが記録される。CancellationToken は受け取らない。",
         "完成判定は実行に 1 つだけ。指定しなければ標準の完成判定が使われる。"
       ]
     },
@@ -47,7 +52,8 @@
         "remaining は、この盤面でまだ試していない推論の ID（並びの設定順）。",
         "選んだ推論が新しいマスを確定すると盤面が進み、remaining は全件に戻る。",
         "null を返すと、この盤面での推論を終えて STALLED（stalled.strategy）になる。",
-        "remaining にない ID を返すと PLUGIN_ERROR。戦略は実行に 1 つだけ。"
+        "remaining にない ID を返すと PLUGIN_ERROR。戦略は実行に 1 つだけ。",
+        "続けられない問題が起きたら例外を投げる（InvalidOperationException など）。PLUGIN_ERROR として例外の型とメッセージが記録される。CancellationToken は受け取らない。"
       ]
     }
   },
@@ -55,8 +61,8 @@
     { "title": "プラグインの基底クラス", "types": ["BoardDeductionPlugin", "LineDeductionPlugin", "DeductionPlugin", "CompletionPlugin", "StrategyPlugin", "Plugin", "CompletionStatus"] },
     { "title": "盤面を読む", "types": ["IReadOnlyBoard", "IReadOnlyLine", "CellState", "Cell", "LineRef", "Axis"] },
     { "title": "推論を返す", "types": ["Deduction", "CellAssignment", "Evidence"] },
-    { "title": "役割のインターフェイス", "types": ["IAlgorithm", "IDeductionPlugin", "ICompletionPlugin", "IStrategyPlugin"] },
-    { "title": "問題と盤面の実体（主にテスト・ツール用）", "types": ["Board", "Puzzle", "PuzzleIssue", "PuzzleException", "PluginApi"] }
+    { "title": "役割のインターフェイス", "types": ["IDeductionPlugin", "ICompletionPlugin", "IStrategyPlugin"] },
+    { "title": "問題と盤面の実体（主にテスト・ツール用）", "types": ["Board", "Puzzle", "PuzzleIssue", "PuzzleException"] }
   ],
   "types": [
     {
@@ -64,15 +70,19 @@
       "assembly": "OekakiLogic.PluginContracts",
       "kind": "abstract class",
       "signature": "public abstract class DeductionPlugin : Plugin, IDeductionPlugin",
-      "summary": "Deduction（推論）の 2 つの単位の共通の基底クラス。直接は継承できない（API v3）。盤面全体を読むなら BoardDeductionPlugin、行・列を 1 本ずつ読むなら LineDeductionPlugin を継承する。",
+      "summary": "Deduction（推論）の 2 つの単位の共通の基底クラス。直接は継承できない。盤面全体を読むなら BoardDeductionPlugin、行・列を 1 本ずつ読むなら LineDeductionPlugin を継承する。",
       "members": [
         {
           "name": "Infer",
-          "signature": "public abstract IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)",
+          "signature": "public abstract IEnumerable<Deduction> Infer(IReadOnlyBoard board)",
           "summary": "盤面から導ける推論を、試したい順に列挙する。何も導けなければ空の列挙を返す。",
-          "params": { "board": "現在の盤面（読み取り専用）。", "cancellationToken": "停止要求。時間制限・停止操作で取り消される。" },
+          "params": { "board": "現在の盤面（読み取り専用）。" },
           "returns": "推論の列挙。yield return で 1 件ずつ返すと、エンジンは受理した時点で列挙を打ち切る。",
-          "notes": ["BoardDeductionPlugin では自分で override する。LineDeductionPlugin では sealed で、代わりに InferLine を書く。", "null を返すと INVALID_DEDUCTION（plugin.null-sequence）になる。空なら yield break。"]
+          "throws": {
+            "InvalidOperationException": "プラグイン自身の前提が崩れて処理を続けられないとき（想定していない盤面の状態、内部のデータの不整合など）に、理由をメッセージに書いて投げる。",
+            "NotSupportedException": "このプラグインが扱えない問題（対応していない大きさ・ヒントの形など）を渡されたときに投げる。"
+          },
+          "notes": ["BoardDeductionPlugin では自分で override する。LineDeductionPlugin では sealed で、代わりに InferLine を書く。", "null を返すと INVALID_DEDUCTION（plugin.null-sequence）になる。空なら yield break。", "例外を投げると、実行は PLUGIN_ERROR（plugin.exception）で終わり、例外の型とメッセージが記録される。それ以外の例外（IndexOutOfRangeException など）も同じ扱い。推論が見つからないだけなら例外ではなく空の列挙にする（STALLED）。", "停止と時間制限はエンジンが推論（yield return）の合間に確かめ、yield しないまま戻らない呼出しは Worker の監視が止める。プラグインが OperationCanceledException を投げる必要はない。"]
         }
       ]
     },
@@ -82,14 +92,19 @@
       "kind": "abstract class",
       "signature": "public abstract class BoardDeductionPlugin : DeductionPlugin",
       "summary": "ボード単位の Deduction の基底クラス。Infer で盤面全体（すべての行・列とマス）を読み、複数の行・列にまたがる推論を書ける。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、Infer を override する。",
-      "example": "public sealed class MyDeduction : BoardDeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct)\n    {\n        foreach (var line in board.Lines)\n        {\n            ct.ThrowIfCancellationRequested();\n            // 成立したときだけ yield return new Deduction(...);\n        }\n        yield break;\n    }\n}",
+      "example": "public sealed class MyDeduction : BoardDeductionPlugin\n{\n    public override IEnumerable<Deduction> Infer(IReadOnlyBoard board)\n    {\n        foreach (var line in board.Lines)\n        {\n            // 成立したときだけ yield return new Deduction(...);\n            // 前提が崩れて続けられないときは throw new InvalidOperationException(\"理由\");\n        }\n        yield break;\n    }\n}",
       "members": [
         {
           "name": "Infer",
-          "signature": "public abstract IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)",
+          "signature": "public abstract IEnumerable<Deduction> Infer(IReadOnlyBoard board)",
           "summary": "盤面から導ける推論を、試したい順に列挙する（DeductionPlugin から継承）。何も導けなければ空の列挙を返す。",
-          "params": { "board": "現在の盤面（読み取り専用）。", "cancellationToken": "停止要求。時間制限・停止操作で取り消される。" },
-          "returns": "推論の列挙。yield return で 1 件ずつ返すと、エンジンは受理した時点で列挙を打ち切る。"
+          "params": { "board": "現在の盤面（読み取り専用）。" },
+          "returns": "推論の列挙。yield return で 1 件ずつ返すと、エンジンは受理した時点で列挙を打ち切る。",
+          "throws": {
+            "InvalidOperationException": "プラグイン自身の前提が崩れて処理を続けられないとき（想定していない盤面の状態、内部のデータの不整合など）に、理由をメッセージに書いて投げる。",
+            "NotSupportedException": "このプラグインが扱えない問題（対応していない大きさ・ヒントの形など）を渡されたときに投げる。"
+          },
+          "notes": ["例外を投げると、実行は PLUGIN_ERROR（plugin.exception）で終わり、例外の型とメッセージが記録される。それ以外の例外（IndexOutOfRangeException など）も同じ扱い。推論が見つからないだけなら例外ではなく空の列挙にする（STALLED）。", "停止と時間制限はエンジンが推論（yield return）の合間に確かめ、yield しないまま戻らない呼出しは Worker の監視が止める。プラグインが OperationCanceledException を投げる必要はない。"]
         }
       ]
     },
@@ -99,21 +114,25 @@
       "kind": "abstract class",
       "signature": "public abstract class LineDeductionPlugin : DeductionPlugin",
       "summary": "ライン単位の Deduction の基底クラス。InferLine で行・列を 1 本だけ受け取り、そのヒントとマスだけから推論する（盤面全体は見えない）。public で引数なしのコンストラクターを持つ具象クラスを 1 つ作り、InferLine を override する。",
-      "example": "public sealed class MyLineDeduction : LineDeductionPlugin\n{\n    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken ct)\n    {\n        for (var i = 0; i < line.Count; i++)\n        {\n            ct.ThrowIfCancellationRequested();\n            // 成立したときだけ yield return new Deduction([line.Assign(i, CellState.Empty)], Evidence.FromLine(line.Id, \"理由\"));\n        }\n        yield break;\n    }\n}",
+      "example": "public sealed class MyLineDeduction : LineDeductionPlugin\n{\n    public override IEnumerable<Deduction> InferLine(IReadOnlyLine line)\n    {\n        for (var i = 0; i < line.Count; i++)\n        {\n            // 成立したときだけ yield return new Deduction([line.Assign(i, CellState.Empty)], Evidence.FromLine(line.Id, \"理由\"));\n        }\n        yield break;\n    }\n}",
       "members": [
         {
           "name": "InferLine",
-          "signature": "public abstract IEnumerable<Deduction> InferLine(IReadOnlyLine line, CancellationToken cancellationToken)",
+          "signature": "public abstract IEnumerable<Deduction> InferLine(IReadOnlyLine line)",
           "summary": "1 本の行・列から導ける推論を、試したい順に列挙する。何も導けなければ空の列挙を返す。",
-          "params": { "line": "調べる行・列（読み取り専用）。ヒント（Clues）とマスの状態だけが見える。", "cancellationToken": "停止要求。時間制限・停止操作で取り消される。" },
+          "params": { "line": "調べる行・列（読み取り専用）。ヒント（Clues）とマスの状態だけが見える。" },
           "returns": "その行・列のマスだけを確定する推論の列挙。line.Assign(position, state) で作ると、行・列の外のマスにならない。",
-          "notes": ["エンジンは行を上から、次に列を左から順に、1 本ずつ InferLine を呼ぶ。新しいマスを含む最初の一手を受理したら打ち切り、盤面を更新してから 1 行目から呼び直す。", "渡された行・列の外のマスを含む推論は INVALID_DEDUCTION（deduction.outside-line）で止まる。", "null を返すと INVALID_DEDUCTION（plugin.null-sequence）になる。空なら yield break。"]
+          "throws": {
+            "InvalidOperationException": "プラグイン自身の前提が崩れて処理を続けられないとき（想定していない盤面の状態、内部のデータの不整合など）に、理由をメッセージに書いて投げる。",
+            "NotSupportedException": "このプラグインが扱えない問題（対応していない大きさ・ヒントの形など）を渡されたときに投げる。"
+          },
+          "notes": ["例外を投げると、実行は PLUGIN_ERROR（plugin.exception）で終わり、例外の型とメッセージが記録される。それ以外の例外（IndexOutOfRangeException など）も同じ扱い。推論が見つからないだけなら例外ではなく空の列挙にする（STALLED）。", "停止と時間制限はエンジンが推論（yield return）の合間に確かめ、yield しないまま戻らない呼出しは Worker の監視が止める。プラグインが OperationCanceledException を投げる必要はない。", "エンジンは行を上から、次に列を左から順に、1 本ずつ InferLine を呼ぶ。新しいマスを含む最初の一手を受理したら打ち切り、盤面を更新してから 1 行目から呼び直す。", "渡された行・列の外のマスを含む推論は INVALID_DEDUCTION（deduction.outside-line）で止まる。", "null を返すと INVALID_DEDUCTION（plugin.null-sequence）になる。空なら yield break。"]
         },
         {
           "name": "Infer",
-          "signature": "public sealed override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)",
+          "signature": "public sealed override IEnumerable<Deduction> Infer(IReadOnlyBoard board)",
           "summary": "すべての行（上から）と列（左から）について InferLine を呼び、結果を続けて列挙する。sealed なので override できない。",
-          "params": { "board": "現在の盤面（読み取り専用）。", "cancellationToken": "停止要求。" },
+          "params": { "board": "現在の盤面（読み取り専用）。" },
           "returns": "各行・列の InferLine の結果をつなげた列挙。"
         }
       ]
@@ -124,14 +143,19 @@
       "kind": "abstract class",
       "signature": "public abstract class CompletionPlugin : Plugin, ICompletionPlugin",
       "summary": "完成判定（Completion）プラグインの基底クラス。Check を override する。",
-      "example": "public sealed class MyCompletion : CompletionPlugin\n{\n    public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken ct)\n    {\n        // 盤面を読む例: 未確定マスが残っていれば未完成\n        for (var y = 0; y < board.Height; y++)\n            for (var x = 0; x < board.Width; x++)\n                if (board[x, y] == CellState.Unknown) return CompletionStatus.Incomplete;\n        return CompletionStatus.Complete;\n    }\n}",
+      "example": "public sealed class MyCompletion : CompletionPlugin\n{\n    public override CompletionStatus Check(IReadOnlyBoard board)\n    {\n        // 盤面を読む例: 未確定マスが残っていれば未完成\n        for (var y = 0; y < board.Height; y++)\n            for (var x = 0; x < board.Width; x++)\n                if (board[x, y] == CellState.Unknown) return CompletionStatus.Incomplete;\n        return CompletionStatus.Complete;\n    }\n}",
       "members": [
         {
           "name": "Check",
-          "signature": "public abstract CompletionStatus Check(IReadOnlyBoard board, CancellationToken cancellationToken)",
+          "signature": "public abstract CompletionStatus Check(IReadOnlyBoard board)",
           "summary": "盤面が完成・未完成・矛盾のどれかを返す。",
-          "params": { "board": "現在の盤面（読み取り専用）。", "cancellationToken": "停止要求。" },
-          "returns": "CompletionStatus の値。"
+          "params": { "board": "現在の盤面（読み取り専用）。" },
+          "returns": "CompletionStatus の値。",
+          "throws": {
+            "InvalidOperationException": "プラグイン自身の前提が崩れて処理を続けられないとき（想定していない盤面の状態、内部のデータの不整合など）に、理由をメッセージに書いて投げる。",
+            "NotSupportedException": "このプラグインが扱えない問題（対応していない大きさ・ヒントの形など）を渡されたときに投げる。"
+          },
+          "notes": ["例外を投げると、実行は PLUGIN_ERROR（plugin.exception）で終わり、例外の型とメッセージが記録される。それ以外の例外も同じ扱い。", "停止と時間制限はエンジンが呼出しのあとで確かめ、戻らない呼出しは Worker の監視が止める。CancellationToken は受け取らない。"]
         }
       ]
     },
@@ -141,14 +165,19 @@
       "kind": "abstract class",
       "signature": "public abstract class StrategyPlugin : Plugin, IStrategyPlugin",
       "summary": "選択戦略（Strategy）プラグインの基底クラス。SelectNext を override する。",
-      "example": "public sealed class MyStrategy : StrategyPlugin\n{\n    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken ct)\n    {\n        // 設定順のまま先頭を選ぶ（標準の戦略と同じ）\n        return remaining.Count > 0 ? remaining[0] : null;\n    }\n}",
+      "example": "public sealed class MyStrategy : StrategyPlugin\n{\n    public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)\n    {\n        // 設定順のまま先頭を選ぶ（標準の戦略と同じ）\n        return remaining.Count > 0 ? remaining[0] : null;\n    }\n}",
       "members": [
         {
           "name": "SelectNext",
-          "signature": "public abstract string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken cancellationToken)",
+          "signature": "public abstract string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)",
           "summary": "未試行の推論 ID から次に試すものを 1 つ選ぶ。null でこの盤面での推論を終える。",
-          "params": { "board": "現在の盤面（読み取り専用）。", "remaining": "この盤面でまだ試していない推論のプラグイン ID（設定順）。", "cancellationToken": "停止要求。" },
-          "returns": "remaining に含まれる ID、または null。"
+          "params": { "board": "現在の盤面（読み取り専用）。", "remaining": "この盤面でまだ試していない推論のプラグイン ID（設定順）。" },
+          "returns": "remaining に含まれる ID、または null。",
+          "throws": {
+            "InvalidOperationException": "プラグイン自身の前提が崩れて処理を続けられないとき（想定していない盤面の状態、内部のデータの不整合など）に、理由をメッセージに書いて投げる。",
+            "NotSupportedException": "このプラグインが扱えない問題（対応していない大きさ・ヒントの形など）を渡されたときに投げる。"
+          },
+          "notes": ["例外を投げると、実行は PLUGIN_ERROR（plugin.exception）で終わり、例外の型とメッセージが記録される。それ以外の例外も同じ扱い。", "停止と時間制限はエンジンが呼出しのあとで確かめ、戻らない呼出しは Worker の監視が止める。CancellationToken は受け取らない。"]
         }
       ]
     },
@@ -159,7 +188,7 @@
       "signature": "public abstract class Plugin",
       "summary": "3 種類のプラグインの共通の基底クラス。直接は継承せず、BoardDeductionPlugin・LineDeductionPlugin・CompletionPlugin・StrategyPlugin のどれかを継承する。",
       "members": [
-        { "name": "ApiVersion", "signature": "public const int ApiVersion = 3", "summary": "この基底クラスが属するプラグイン API の版。コンパイルの記録に使われる。v3 で Deduction がボード単位とライン単位に分かれた。" },
+        { "name": "ApiVersion", "signature": "public const int ApiVersion = 4", "summary": "プラグイン API の版。コンパイルと実行の記録に使われる。使えるのはこの版だけで、以前の版でコンパイルしたプラグインは書き直してコンパイルし直す。v4 でどのメソッド（Infer・InferLine・Check・SelectNext）も CancellationToken を受け取らなくなった。" },
         { "name": "Describe", "signature": "public virtual string Describe()", "summary": "このプラグインの特徴を説明する文字列を返す。コンパイルに成功するたびに 1 回呼ばれ、スタジオのツールチップ・プラグイン情報や推論の並びに表示される。既定は \"このプラグインの特徴\"。", "example": "public override string Describe() => \"行の両端から、ヒントの長さだけ確実に塗れるマスを確定する\";" }
       ]
     },
@@ -191,7 +220,7 @@
         { "name": "GetLine", "signature": "IReadOnlyLine GetLine(LineRef line)", "summary": "LineRef で指定した行・列。" },
         { "name": "Rows", "signature": "IReadOnlyList<IReadOnlyLine> Rows { get; }", "summary": "全行（上から）。" },
         { "name": "Columns", "signature": "IReadOnlyList<IReadOnlyLine> Columns { get; }", "summary": "全列（左から）。" },
-        { "name": "Lines", "signature": "IEnumerable<IReadOnlyLine> Lines { get; }", "summary": "全行のあとに全列を並べたもの。行と列を同じコードで扱うときに使う。", "example": "foreach (var line in board.Lines)\n{\n    ct.ThrowIfCancellationRequested();\n    // line.Axis で行か列かが分かる\n}" },
+        { "name": "Lines", "signature": "IEnumerable<IReadOnlyLine> Lines { get; }", "summary": "全行のあとに全列を並べたもの。行と列を同じコードで扱うときに使う。", "example": "foreach (var line in board.Lines)\n{\n    // line.Axis で行か列かが分かる\n}" },
         { "name": "Contains", "signature": "bool Contains(Cell cell)", "summary": "cell が盤面の範囲内か。" }
       ]
     },
@@ -312,22 +341,14 @@
       ]
     },
     {
-      "name": "IAlgorithm",
-      "assembly": "OekakiLogic.Api",
-      "kind": "interface",
-      "signature": "public interface IAlgorithm",
-      "summary": "推論ルールの元のインターフェイス（API v1）。新しく書くときは BoardDeductionPlugin か LineDeductionPlugin を継承する。",
-      "members": [
-        { "name": "Infer", "signature": "IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken cancellationToken)", "summary": "盤面から導ける推論を、試したい順に列挙する。DeductionPlugin.Infer と同じ契約。" }
-      ]
-    },
-    {
       "name": "IDeductionPlugin",
       "assembly": "OekakiLogic.PluginContracts",
       "kind": "interface",
-      "signature": "public interface IDeductionPlugin : IAlgorithm",
-      "summary": "推論プラグインの役割を表すインターフェイス。DeductionPlugin（BoardDeductionPlugin・LineDeductionPlugin）が実装している。",
-      "members": []
+      "signature": "public interface IDeductionPlugin",
+      "summary": "推論プラグインの役割を表すインターフェイス。DeductionPlugin（BoardDeductionPlugin・LineDeductionPlugin）が実装している。プラグインはこれを直接実装せず、どちらかの基底クラスを継承する。",
+      "members": [
+        { "name": "Infer", "signature": "IEnumerable<Deduction> Infer(IReadOnlyBoard board)", "summary": "盤面から導ける推論を、試したい順に列挙する。DeductionPlugin.Infer と同じ契約（続けられないときは例外を投げる）。" }
+      ]
     },
     {
       "name": "ICompletionPlugin",
@@ -336,7 +357,7 @@
       "signature": "public interface ICompletionPlugin",
       "summary": "完成判定の役割を表すインターフェイス。CompletionPlugin が実装している。",
       "members": [
-        { "name": "Check", "signature": "CompletionStatus Check(IReadOnlyBoard board, CancellationToken cancellationToken)", "summary": "盤面が完成・未完成・矛盾のどれかを返す。" }
+        { "name": "Check", "signature": "CompletionStatus Check(IReadOnlyBoard board)", "summary": "盤面が完成・未完成・矛盾のどれかを返す。CompletionPlugin.Check と同じ契約。" }
       ]
     },
     {
@@ -346,7 +367,7 @@
       "signature": "public interface IStrategyPlugin",
       "summary": "選択戦略の役割を表すインターフェイス。StrategyPlugin が実装している。",
       "members": [
-        { "name": "SelectNext", "signature": "string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken cancellationToken)", "summary": "未試行の推論 ID を設定順に並べた remaining から 1 つ選ぶ。null でこの盤面での推論を終える。" }
+        { "name": "SelectNext", "signature": "string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)", "summary": "未試行の推論 ID を設定順に並べた remaining から 1 つ選ぶ。null でこの盤面での推論を終える。StrategyPlugin.SelectNext と同じ契約。" }
       ]
     },
     {
@@ -421,16 +442,6 @@
       "members": [
         { "name": ".ctor", "signature": "PuzzleException(IReadOnlyList<PuzzleIssue> issues)", "summary": "不備の一覧から作る。" },
         { "name": "Issues", "signature": "IReadOnlyList<PuzzleIssue> Issues { get; }", "summary": "不備の一覧。" }
-      ]
-    },
-    {
-      "name": "PluginApi",
-      "assembly": "OekakiLogic.Api",
-      "kind": "static class",
-      "signature": "public static class PluginApi",
-      "summary": "OekakiLogic.Api（v1 の契約アセンブリ）の版。",
-      "members": [
-        { "name": "Version", "signature": "public const int Version = 1", "summary": "この Contracts が提供する API の版。基底クラスの版は Plugin.ApiVersion。" }
       ]
     }
   ]

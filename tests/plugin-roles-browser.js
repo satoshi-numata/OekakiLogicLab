@@ -26,17 +26,17 @@ async page => {
     };
     for (const [id, x] of [['First', 0], ['Second', 1]]) {
       await create(id, 'board', `public sealed class ${id} : BoardDeductionPlugin {
-        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board, CancellationToken ct) {
+        public override IEnumerable<Deduction> Infer(IReadOnlyBoard board) {
           yield return new Deduction([new CellAssignment(${x}, ${x}, CellState.Filled)], Evidence.FromLine(LineRef.Row(${x}), "fixed"));
         }
       }`);
     }
     await create('Reverse', 'strategy', `public sealed class Reverse : StrategyPlugin {
-      public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining, CancellationToken ct)
+      public override string? SelectNext(IReadOnlyBoard board, IReadOnlyList<string> remaining)
         => remaining[remaining.Count - 1];
     }`);
     await create('Judge', 'completion', `public sealed class Judge : CompletionPlugin {
-      public override CompletionStatus Check(IReadOnlyBoard board, CancellationToken ct)
+      public override CompletionStatus Check(IReadOnlyBoard board)
         => board[1,1] == CellState.Filled ? CompletionStatus.Contradiction : CompletionStatus.Incomplete;
     }`);
     await go('solve');
