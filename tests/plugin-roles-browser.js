@@ -52,8 +52,10 @@ async page => {
     await tab.getByRole('link', { name: '記録を開く' }).click();
     const saved = await tab.evaluate(async () => (await window.__lab.db.all('runs'))[0].trace);
     assert(saved.steps.length === 1 && saved.steps[0].pluginId === 'Second' && saved.termination.pluginId === 'Judge', 'wrong execution sequence');
-    assert(saved.plugins.some(p => p.role === 'strategy' && p.pluginId === 'Reverse' && /^[0-9a-f]{12}$/.test(p.version) && p.artifactHash?.includes(p.version))
-      && saved.plugins.some(p => p.role === 'completion' && p.pluginId === 'Judge' && p.artifactHash?.includes(p.version)), 'missing pinned policies');
+    // The record names each plugin by ID and role only (runs always use the latest builds).
+    assert(saved.plugins.some(p => p.role === 'strategy' && p.pluginId === 'Reverse')
+      && saved.plugins.some(p => p.role === 'completion' && p.pluginId === 'Judge')
+      && saved.plugins.every(p => !('version' in p) && !('artifactHash' in p)), 'missing policies, or a code version in the record: ' + JSON.stringify(saved.plugins));
     const download = async (label, file) => {
       const [d] = await Promise.all([tab.waitForEvent('download'), button(label).click()]);
       await d.saveAs('.playwright-cli/' + file);

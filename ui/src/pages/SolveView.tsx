@@ -14,7 +14,8 @@ export function SolveView({ params }: { params: URLSearchParams }) {
   const state = useRun();
   // Line puzzles are run from the studio, by a line-unit Deduction: the solve page lists board puzzles only.
   const [puzzles] = useData(async () => (await db.all('puzzles')).filter(p => puzzleKindOf(p) === 'board'), []);
-  const [catalog] = useData(async () => ({ plugins: await db.all('plugins') }), []);
+  // Reloaded after the builds made before a run (their descriptions may have changed).
+  const [catalog] = useData(async () => ({ plugins: await db.all('plugins') }), [state.builds]);
   const [viewRevision, setViewRevision] = useState<number | null>(null);
   /** Writes of the selected step shown so far (undefined: the whole step). */
   const [viewOperation, setViewOperation] = useState<number | undefined>(undefined);
@@ -153,6 +154,7 @@ export function SolveView({ params }: { params: URLSearchParams }) {
               {state.startRows ? ' · 開始盤面を編集済み' : ''}
             </p>
             {state.savedRunId && <p className="saved">記録を保存しました。<a href={`#/lab?run=${state.savedRunId}`}>記録を開く</a></p>}
+            {state.notice && <p className="note run-notice" role="status">{state.notice}</p>}
             {state.error && <p className="error" role="alert">{state.error}</p>}
             {finished && trace?.termination && revision === last && <TerminationView termination={trace.termination} />}
             {trace && revision === last && <LogList logs={trace.logs} title={last > 0 ? '最後の手のあとのログ' : 'ログ'} />}
@@ -235,9 +237,10 @@ function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTr
     <section className="panel" aria-label="推論の並び">
       <h2>推論の並び</h2>
       <p className="note">BasicStrategy は上から順に試し、最初に盤面を変えた（マスを確定したかタグを書き換えた）呼出しを一手として採用して、先頭からやり直します（priority-restart-v1）。</p>
-      {pinned && <p className="note pinned">この実行のプラグイン: {pinned.length ? pinned.map(p => p.pluginId).join('、') : 'なし'}（開始時にコンパイル済みだったコード）。並びの変更はリセット後に反映されます。</p>}
+      <p className="note">実行を始めるとき、ソースが前回のビルドから変わったプラグインは、ビルドし直してから使います。</p>
+      {pinned && <p className="note pinned">この実行のプラグイン: {pinned.length ? pinned.map(p => p.pluginId).join('、') : 'なし'}。並びの変更はリセット後に反映されます。</p>}
       {lineup.length === 0 ? (
-        <Empty>コンパイル済みのプラグインがありません。<a href="#/studio">プラグイン</a>でコンパイルすると、ここに追加されます。</Empty>
+        <Empty>ビルドしたプラグインがありません。<a href="#/studio">プラグインの開発</a>でビルドすると、ここに追加されます。</Empty>
       ) : (
         <ol className="lineup">
           {lineup.map((entry, index) => (

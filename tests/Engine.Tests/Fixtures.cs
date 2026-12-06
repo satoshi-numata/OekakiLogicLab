@@ -34,7 +34,7 @@ internal static class Puzzles
 /// <summary>Builds a fixture binding with a fixed id and version.</summary>
 internal static class Bind
 {
-    public static PluginBinding Fixture(string id, IDeductionPlugin algorithm) => new("fixture." + id, "0.0.1", algorithm);
+    public static PluginBinding Fixture(string id, IDeductionPlugin algorithm) => new("fixture." + id, algorithm);
 }
 
 //// <summary>Writes the same hard-coded cells on every call.</summary>

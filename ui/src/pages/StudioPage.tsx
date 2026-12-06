@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, useApp, useData, useWorker } from '../app';
-import { decodeBase64, type Marker } from '../dotnet';
-import { now, puzzleJson, sha256 } from '../model';
-import { assemblyName, codeId } from '../builds';
+import type { Marker } from '../dotnet';
+import { now, puzzleJson } from '../model';
+import { buildPlugin, needsBuild } from '../pluginBuild';
 import { editorOptions, monaco, setMarkers } from '../monaco';
 import { pluginTemplate } from '../samples';
-import { COMPILER, PLUGIN_API_VERSION, kindLabels, kindOf, puzzleKindOf, roleLabels, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
+import { kindLabels, kindOf, puzzleKindOf, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
 import { LineRunView, type LineRun } from '../components/LineRunView';
 import { Divider } from '../components/Divider';
 import { PluginExplorer } from '../components/PluginExplorer';
@@ -310,10 +310,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   };
 
   /**
-   * Compiles the draft, even when it has not changed since the last compile. The previous compile (the plugin's build
-   * and its compiled code) is deleted first, so a failed compile leaves the plugin uncompiled: it cannot run until a
-   * compile succeeds. A run already in progress keeps the code it started with (the execution Worker holds it). The
-   * result is shown at the top of the ビルド結果 tab, which opens. Returns the new build, or null when it failed.
+   * Builds the draft (pluginBuild.ts), even when it has not changed since the last build: the previous build and its
+   * compiled code are deleted first, so a failed build leaves the plugin unbuilt and it cannot run until a build
+   * succeeds. A live run in 実験広場 that uses this plugin is reset first, so no run goes on with code that is no longer
+   * the latest. The result is shown at the top of the ビルド結果 tab, which opens. Returns the new build, or null.
    */
   const compile = async (): Promise<PluginBuild | null> => {
     const model = currentModel();
@@ -322,56 +322,24 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     setCompileState({ kind: 'busy', message: 'コンパイル中…' });
     const source = model.getValue();
     try {
-      await dropBuild(selected.id);
-      const sourceHash = await sha256(source);
-      const result = await compiler.build(source, assemblyName(selected.id, sourceHash));
-      if (!model.isDisposed() && model.getValue() === source) setMarkers(model, result.markers);
-      setMarkerList(result.markers);
-      if (result.status === 'compile') {
-        setCompileState({ kind: 'error', message: 'コンパイルエラーがあります。', markers: result.markers });
-        return null;
+      const reset = await run.discardIfUsing(selected.id);
+      const outcome = await buildPlugin({ db, compiler, exec, watchdogMs: settings.watchdogMs }, selected.id, source);
+      if (outcome.markers) {
+        if (!model.isDisposed() && model.getValue() === source) setMarkers(model, outcome.markers);
+        setMarkerList(outcome.markers);
       }
-      if (result.status === 'contract') {
-        setCompileState({ kind: 'error', message: result.message });
-        return null;
-      }
-      if (result.role !== (selected.role ?? 'deduction')) {
-        setCompileState({ kind: 'error', message: `このプラグインの種類は ${roleLabels[selected.role ?? 'deduction']} です。ソースの役割を確認してください。` });
-        return null;
-      }
-      // As in C#, the class is named after its file.
-      if (simpleName(result.entryType) !== selected.id) {
-        setCompileState({ kind: 'error', message: `クラス名 ${simpleName(result.entryType)} を、ファイル名 ${fileName(selected.id)} と同じ ${selected.id} にしてください。` });
-        return null;
-      }
-      const image = decodeBase64(result.image);
-      const artifactHash = await sha256(image);
-      // The plugin describes itself: Describe() runs in the execution Worker, under the watchdog.
-      let description: string | null = null;
-      let describeError = '';
-      try {
-        await exec.ensureLoaded([{ hash: artifactHash, image, entryType: result.entryType }], settings.watchdogMs);
-        description = await exec.describe(artifactHash, settings.watchdogMs);
-      } catch (error) {
-        describeError = `Describe() の結果を取得できませんでした（${error instanceof Error ? error.message : String(error)}）。`;
-      }
-      const build: PluginBuild = {
-        role: result.role, ...(result.unit ? { unit: result.unit } : {}), source, sourceHash, artifactHash,
-        entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(), description,
-      };
-      const plugin = (await db.get('plugins', selected.id)) ?? selected;
-      await db.batch(put => {
-        put('artifacts', { hash: artifactHash, image, entryType: result.entryType });
-        put('plugins', { ...plugin, ...(result.unit ? { unit: result.unit } : {}), draft: source, draftUpdatedAt: now(), build });
-      });
-      // A Deduction compiled for the first time joins the end of the lineup.
-      if (result.role === 'deduction' && !settings.lineup.some(e => e.pluginId === selected.id))
-        await updateSettings({ lineup: [...settings.lineup, { pluginId: selected.id, enabled: true }] });
       reloadPlugins();
       dataChanged();
-      const pinned = run.active ? '（実行中の推論は開始時のコードのまま続きます）' : '';
-      setCompileState({ kind: 'ok', message: `コンパイルしました。${pinned}${describeError}` });
-      return build;
+      const resetNote = reset ? '（このプラグインを使っていた実験広場の推論はリセットしました）' : '';
+      if (!outcome.ok) {
+        setCompileState({ kind: 'error', message: outcome.message + resetNote, ...(outcome.compileErrors && outcome.markers ? { markers: outcome.markers } : {}) });
+        return null;
+      }
+      // A Deduction built for the first time joins the end of the lineup.
+      if (outcome.build.role === 'deduction' && !settings.lineup.some(e => e.pluginId === selected.id))
+        await updateSettings({ lineup: [...settings.lineup, { pluginId: selected.id, enabled: true }] });
+      setCompileState({ kind: 'ok', message: `コンパイルしました。${resetNote}${outcome.describeError}` });
+      return outcome.build;
     } catch (error) {
       setCompileState({ kind: 'error', message: String(error instanceof Error ? error.message : error) });
       return null;
@@ -380,20 +348,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
   const canBuild = compilerReady && compileState.kind !== 'busy';
   buildShortcut.current = () => { if (canBuild) void compile(); };
-
-  /** Deletes a plugin's build and its compiled code (unless another plugin's build uses the same code). */
-  const dropBuild = async (id: string) => {
-    const plugin = await db.get('plugins', id);
-    if (!plugin?.build) return;
-    const { build, ...uncompiled } = plugin;
-    const shared = (await db.all('plugins')).some(p => p.id !== id && p.build?.artifactHash === build.artifactHash);
-    await db.batch((put, remove) => {
-      put('plugins', uncompiled);
-      if (!shared) remove('artifacts', build.artifactHash);
-    });
-    reloadPlugins();
-    dataChanged();
-  };
 
   /**
    * Runs a line-unit Deduction on the chosen line puzzle; the result goes to its own tab. When the source differs from
@@ -407,14 +361,13 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const source = () => models.current.get(plugin.id)?.getValue() ?? plugin.draft;
     setLineRun({ kind: 'busy', pluginId: plugin.id });
     let build = plugin.build ?? null;
-    if (!build || source() !== build.source) {
+    if (!build || needsBuild(plugin, source())) {
       build = await compile();
       if (!build) {
         setLineRun({ kind: 'error', pluginId: plugin.id, message: 'コンパイルできなかったため、実行していません。「ビルド結果」タブを確認してください。' });
         return;
       }
     }
-    const sourceChanged = source() !== build.source;
     patchLayout({ tab: 'line', bottomCollapsed: false });
     try {
       const artifact = await db.get('artifacts', build.artifactHash);
@@ -422,10 +375,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       await exec.ensureLoaded([{ hash: artifact.hash, image: artifact.image, entryType: artifact.entryType }], settings.watchdogMs);
       const result = await exec.runLine({
         puzzle: JSON.parse(puzzleJson(puzzle)),
-        plugin: { pluginId: plugin.id, version: codeId(build.artifactHash), artifactHash: build.artifactHash },
+        plugin: { pluginId: plugin.id, artifactHash: build.artifactHash },
         limits: settings.limits,
       }, (settings.limits.runMs ?? 30_000) + settings.watchdogMs);
-      setLineRun({ kind: 'done', pluginId: plugin.id, run: { puzzle, pluginId: plugin.id, code: codeId(build.artifactHash), sourceChanged, result } });
+      setLineRun({ kind: 'done', pluginId: plugin.id, run: { puzzle, pluginId: plugin.id, result } });
     } catch (error) {
       setLineRun({ kind: 'error', pluginId: plugin.id, message: error instanceof Error ? error.message : String(error) });
     }

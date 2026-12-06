@@ -31,8 +31,8 @@ public sealed class ReasoningSession
     private long computeTicks;
     private bool checkStartOnFirstStep;
     private readonly IReadOnlyList<PluginBinding> bindings;
-    private PluginBinding completion = new("BasicCompletion", "1", new BasicCompletion());
-    private PluginBinding strategy = new("BasicStrategy", "1", new BasicStrategy());
+    private PluginBinding completion = new("BasicCompletion", new BasicCompletion());
+    private PluginBinding strategy = new("BasicStrategy", new BasicStrategy());
     // A line puzzle (LineRun): only this line is shown to the line-unit plugin, and only it is checked against its clues.
     private readonly LineRef? only;
     // What plugins logged since the last step: it goes with the next step, or stays in the trace if none follows.
@@ -305,8 +305,8 @@ public sealed class ReasoningSession
         {
             if (plugin is null)
                 return new(RunStatus.InvalidInput, "plugin.null", "プラグインの一覧に null が含まれています。");
-            if (string.IsNullOrWhiteSpace(plugin.PluginId) || string.IsNullOrWhiteSpace(plugin.Version))
-                return new(RunStatus.InvalidInput, "plugin.id", "プラグイン ID と版を指定してください。");
+            if (string.IsNullOrWhiteSpace(plugin.PluginId))
+                return new(RunStatus.InvalidInput, "plugin.id", "プラグイン ID を指定してください。");
             if (plugin.Algorithm is null)
                 return new(RunStatus.InvalidInput, "plugin.instance", $"{plugin.PluginId} のインスタンスがありません。") { PluginId = plugin.PluginId };
             if (!ids.Add(plugin.PluginId))

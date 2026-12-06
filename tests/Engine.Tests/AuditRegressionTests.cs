@@ -11,7 +11,7 @@ public sealed class AuditRegressionTests
     private static string CrossTrace(Func<JsonObject, JsonObject>? edit = null)
     {
         var session = new ReasoningSession(Puzzles.Cross5(),
-            [new PluginBinding("fixture.key", "1.0.0", new AnswerKey(Puzzles.Cross5Answer)) { ArtifactHash = "sha256:abc" }],
+            [new PluginBinding("fixture.key", new AnswerKey(Puzzles.Cross5Answer))],
             new EngineOptions { MaxSteps = 3 });
         session.Run();
         var json = JsonNode.Parse(Interchange.SerializeTrace(session.ToTrace()))!.AsObject();
@@ -45,18 +45,31 @@ public sealed class AuditRegressionTests
         Assert.Throws<InterchangeFormatException>(() => Interchange.ParseTrace(json));
     }
 
-    [Theory]
-    [InlineData("fixture.other", "1.0.0")] // a plugin the run never declared
-    [InlineData("fixture.key", "9.9.9")] // the declared plugin, another version
-    public void A_step_must_come_from_a_declared_deduction_version(string pluginId, string version)
+    [Fact]
+    public void A_step_must_come_from_a_declared_deduction()
     {
         var json = CrossTrace(t =>
         {
-            t["steps"]![0]!["pluginId"] = pluginId;
-            t["steps"]![0]!["pluginVersion"] = version;
+            t["steps"]![0]!["pluginId"] = "fixture.other"; // a plugin the run never declared
             return t;
         });
         Assert.Throws<InterchangeFormatException>(() => Interchange.ParseTrace(json));
+    }
+
+    [Fact]
+    public void A_record_of_Engine_0_6_with_code_versions_is_still_read()
+    {
+        // Engine 0.6 and before recorded each plugin's code (version, artifactHash, pluginVersion); they are ignored.
+        var json = CrossTrace(t =>
+        {
+            t["plugins"]![0]!["version"] = "abababababab";
+            t["plugins"]![0]!["artifactHash"] = "sha256:ab";
+            t["steps"]![0]!["pluginVersion"] = "something else";
+            return t;
+        });
+        var trace = Interchange.ParseTrace(json);
+        Assert.Equal("fixture.key", trace.Plugins[0].PluginId);
+        Assert.DoesNotContain("artifactHash", Interchange.SerializeTrace(trace));
     }
 
     [Fact]
@@ -157,7 +170,7 @@ public sealed class AuditRegressionTests
     [Fact]
     public void The_recorded_strategy_name_follows_the_recorded_plugins()
     {
-        var strategy = new PluginBinding("s", "1", new BasicStrategyCopy());
+        var strategy = new PluginBinding("s", new BasicStrategyCopy());
         var withStrategy = new ReasoningSession(Puzzles.Ambiguous2(), [strategy]).ToTrace();
         var without = new ReasoningSession(Puzzles.Ambiguous2(), []).ToTrace();
         Assert.Equal(EngineInfo.PluginSelectedStrategy, withStrategy.Strategy);
@@ -189,7 +202,7 @@ public sealed class AuditRegressionTests
     public void Cancelling_before_a_custom_judge_runs_does_not_blame_it()
     {
         var judge = new CountingJudge();
-        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("judge", "1", judge)]);
+        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("judge", judge)]);
         var outcome = session.Step(new CancellationToken(canceled: true));
         Assert.Equal(RunStatus.Cancelled, outcome.Status);
         Assert.Equal(0, judge.Calls);

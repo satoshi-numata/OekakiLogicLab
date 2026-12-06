@@ -66,11 +66,37 @@
                     <p class="history-status" role="status" aria-live="polite"></p>
                 </div>
                 <p class="no-result" hidden>該当する履歴がありません。別のキーワードで検索してください。</p>
-                <section id="v1-0-0" class="release">
+                <section id="v1-1-0" class="release">
                     <details open>
                         <summary>
                             <h2>
-                                <span class="release-meta"><span class="release-version">1.0.0</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-meta"><span class="release-version">1.1.0</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-title">実行には常に最新のビルドを使う</span>
+                            </h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>実験広場</h3>
+                                <ul>
+                                    <li>推論を始めるとき（「1 手進める」「実行」「試す」）、ソースが前回のビルドから変わったプラグインや、まだビルドしていないプラグインを、前回のビルドを削除してからビルドし直して使うようにしました。ビルドしたプラグインの名前を表示します。ビルドに失敗したときは実行せず、理由を表示します。</li>
+                                    <li>実行中や一時停止中の推論が使っているプラグインを「プラグインの開発」でビルドし直すと、その推論をリセットするようにしました。リセットした推論は記録に残りません。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>プラグインの開発・記録</h3>
+                                <ul>
+                                    <li>実行には常に最新のビルドが使われるので、「実行結果」タブに表示していた「コード」（ビルドの識別子）をなくしました。実行記録にも、プラグインのコードの識別子を残さないようにしました。</li>
+                                    <li>プラグインを編集した直後に別の画面へ移ると、エラーが報告されることがある問題を修正しました。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+                <section id="v1-0-0" class="release">
+                    <details>
+                        <summary>
+                            <h2>
+                                <span class="release-meta"><span class="release-version">1.0.0</span> <time datetime="2026-12-07">2026年12月7日</time></span>
                                 <span class="release-title">最初のバージョン</span>
                             </h2>
                         </summary>

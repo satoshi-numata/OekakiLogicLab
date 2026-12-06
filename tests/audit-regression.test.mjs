@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { build } from 'esbuild';
 import { boardAt, countKnown, hostTermination, isTerminal } from '../ui/src/trace.ts';
 import {
-  assemblyName, buildsFromVersions, codeId, importWrites, planBackupImport, refOf, upgradeCellStates, upgradePlugin, upgradeSettings,
+  assemblyName, buildsFromVersions, importWrites, planBackupImport, refOf, upgradeCellStates, upgradePlugin, upgradeSettings,
 } from '../ui/src/builds.ts';
 import { allFolders, classNameError, declaredClass, folderNameError, renameInSettings, simpleName, upgradeIds } from '../ui/src/files.ts';
 
@@ -16,11 +16,11 @@ import { allFolders, classNameError, declaredClass, folderNameError, renameInSet
 const trace = (steps, initialBoard = ['..', '..']) => ({
   schemaVersion: 1, strategy: 'priority-restart-v1', engineVersion: '0.2.0', apiVersion: 2,
   puzzle: { width: 2, height: 2, rowClues: [[1], [1]], columnClues: [[1], [1]], initialCells: [] },
-  plugins: [{ pluginId: 'p', version: '1', artifactHash: 'sha256:p' }],
+  plugins: [{ pluginId: 'p' }],
   limits: { maxSteps: null, perCallMs: null, runMs: null },
   initialBoard, status: 'STALLED', termination: null,
   steps: steps.map((assignments, i) => ({
-    stepIndex: i + 1, beforeRevision: i, afterRevision: i + 1, pluginId: 'p', pluginVersion: '1',
+    stepIndex: i + 1, beforeRevision: i, afterRevision: i + 1, pluginId: 'p',
     line: null, operations: assignments.map(a => ({ op: 'cell', ...a })), assignments, alreadyKnown: [], explanation: 'fixture',
   })),
 });
@@ -48,10 +48,9 @@ const version = (pluginId, n, source = 'class A {}') => ({
   artifactHash: 'sha256:a' + source.length, entryType: 'A', role: 'deduction', apiVersion: 2, compiler: 'c', compiledAt: 't',
 });
 
-test('a run names a compiled plugin by its artifact hash; the assembly name follows the source', () => {
+test('a run names a built plugin by its ID and role only (not its code); the assembly name follows the source', () => {
   const build = { role: 'deduction', source: 's', sourceHash: 'sha256:' + '1'.repeat(64), artifactHash: 'sha256:' + 'ab'.repeat(32), entryType: 'A', apiVersion: 3, compiler: 'c', compiledAt: 't' };
-  assert.equal(codeId(build.artifactHash), 'abababababab');
-  assert.deepEqual(refOf({ id: 'human.x', build }), { role: 'deduction', pluginId: 'human.x', version: 'abababababab', artifactHash: build.artifactHash });
+  assert.deepEqual(refOf({ id: 'human.x', build }), { role: 'deduction', pluginId: 'human.x' });
   assert.equal(assemblyName('human.edge-fill', build.sourceHash), 'Plugin_human_edge_fill_111111111111');
 });
 
@@ -205,7 +204,9 @@ function fakeExecution() {
     restarts: 0,
     worker: { generation: 1, get busy() { return pending.length > 0; }, restart() { exec.restarts++; } },
     ensureLoaded: async () => {},
-    start: async () => ({ ...trace([]), status: 'RUNNING', plugins: [{ pluginId: 'p', version: '1', artifactHash: 'sha256:p' }] }),
+    starts: [],
+    start: async config => { exec.starts.push(config); return { ...trace([]), status: 'RUNNING', plugins: config.plugins.map(({ artifactHash: _, ...ref }) => ref) }; },
+    describe: async () => 'fixture',
     step: () => { const d = deferred(); pending.push(d); return d.promise.finally(() => pending.splice(pending.indexOf(d), 1)); },
     cancel: async () => ({ status: 'CANCELLED', revision: 0, steps: [], termination: hostTermination('CANCELLED', 'cancelled', 'm'), computeMs: 0, statistics: [] }),
     try: async () => { throw new WatchdogError('Try', 100); },
@@ -214,13 +215,32 @@ function fakeExecution() {
   return exec;
 }
 const settings = () => ({ id: 'settings', lineup: [], completion: null, strategy: null, limits: {}, watchdogMs: 1000, cellSize: 26, lastPuzzleId: null });
+const withP = () => ({ ...settings(), lineup: [{ pluginId: 'p', enabled: true }] });
+const builtP = (source = 'class p {}') => ({ role: 'deduction', source, sourceHash: 'h', artifactHash: 'sha256:p', entryType: 'p', apiVersion: 10, compiler: 'c', compiledAt: 't' });
+/** An in-memory stand-in for the IndexedDB stores the run controller and pluginBuild.ts use. */
+function fakeDb(plugins) {
+  const stores = { plugins: new Map(plugins.map(p => [p.id, p])), artifacts: new Map(plugins.filter(p => p.build).map(p => [p.build.artifactHash, { hash: p.build.artifactHash, image: new Uint8Array([1]), entryType: p.build.entryType }])), runs: new Map() };
+  return {
+    stores,
+    get: async (store, key) => stores[store].get(key),
+    all: async store => [...stores[store].values()],
+    put: async (store, value) => { stores[store].set(value.id ?? value.hash, value); },
+    batch: async work => work((store, value) => stores[store].set(value.id ?? value.hash, value), (store, key) => stores[store].delete(key)),
+  };
+}
+/** A compiler that records what it builds and answers with a fixed result. */
+const fakeCompiler = result => {
+  const compiler = { sources: [], build: async source => { compiler.sources.push(source); return result; } };
+  return compiler;
+};
+const compiled = { status: 'ok', role: 'deduction', unit: 'board', entryType: 'p', image: Buffer.from([7, 7]).toString('base64'), markers: [] };
 const puzzle = { id: 'pz', title: 'fixture', width: 2, height: 2, rowClues: [[1], [1]], columnClues: [[1], [1]], initialCells: [], source: null, tags: [], createdAt: '', updatedAt: '' };
 const solved = { status: 'SOLVED', revision: 0, steps: [], termination: hostTermination('SOLVED', 'solved', 'm'), computeMs: 0, statistics: [] };
 
 test('a delayed Stop never terminates a run started after the stopped one', async () => {
   const exec = fakeExecution();
   const saved = [];
-  const controller = new RunController({ put: async (_store, record) => { saved.push(record); } }, exec, settings);
+  const controller = new RunController({ put: async (_store, record) => { saved.push(record); } }, fakeCompiler(compiled), exec, settings);
   controller.setPuzzle(puzzle);
   const first = controller.run();
   await until(() => exec.pending.length === 1);
@@ -241,7 +261,9 @@ test('a delayed Stop never terminates a run started after the stopped one', asyn
 test('a Try that hangs is recorded against the tried plugin, not as a run step timeout', async () => {
   const exec = fakeExecution();
   const saved = [];
-  const controller = new RunController({ put: async (_store, record) => { saved.push(record); } }, exec, settings);
+  const db = fakeDb([{ id: 'p', draft: 'class p {}', build: builtP() }]);
+  db.put = async (_store, record) => { saved.push(record); };
+  const controller = new RunController(db, fakeCompiler(compiled), exec, withP);
   controller.setPuzzle(puzzle);
   await controller.tryPlugin('p');
   const termination = controller.state.trace.termination;
@@ -249,4 +271,61 @@ test('a Try that hangs is recorded against the tried plugin, not as a run step t
   assert.equal(termination.code, 'timeout.watchdog.try');
   assert.equal(termination.pluginId, 'p');
   assert.equal(saved.length, 1);
+});
+
+test('a plugin whose source changed since its last build is built (old build deleted first) before the run starts', async () => {
+  const exec = fakeExecution();
+  const db = fakeDb([{ id: 'p', draft: 'class p { /* new */ }', build: builtP('class p {}') }]);
+  const compiler = fakeCompiler(compiled);
+  const controller = new RunController(db, compiler, exec, withP);
+  controller.setPuzzle(puzzle);
+  const stepping = controller.step();
+  await until(() => exec.pending.length === 1);
+  assert.deepEqual(compiler.sources, ['class p { /* new */ }']);
+  const stored = db.stores.plugins.get('p');
+  assert.equal(stored.build.source, 'class p { /* new */ }');
+  assert.equal(db.stores.artifacts.has('sha256:p'), false, 'the previous code is deleted');
+  assert.deepEqual(exec.starts[0].plugins, [{ role: 'deduction', pluginId: 'p', artifactHash: stored.build.artifactHash }]);
+  assert.deepEqual(controller.state.trace.plugins, [{ role: 'deduction', pluginId: 'p' }], 'the record names the plugin only');
+  assert.match(controller.state.notice, /p をビルドしてから開始しました/);
+  exec.pending[0].resolve(solved);
+  await stepping;
+});
+
+test('an unchanged plugin is not built again; a failed build leaves it unbuilt and nothing runs', async () => {
+  const exec = fakeExecution();
+  const same = fakeCompiler(compiled);
+  const controller = new RunController(fakeDb([{ id: 'p', draft: 'class p {}', build: builtP() }]), same, exec, withP);
+  controller.setPuzzle(puzzle);
+  const stepping = controller.step();
+  await until(() => exec.pending.length === 1);
+  assert.deepEqual(same.sources, []);
+  assert.equal(controller.state.notice, null);
+  exec.pending[0].resolve(solved);
+  await stepping;
+
+  const failing = fakeCompiler({ status: 'compile', markers: [{ id: 'CS0001', message: 'x', severity: 'Error', line: 1, column: 1, endLine: 1, endColumn: 2 }] });
+  const db = fakeDb([{ id: 'p', draft: 'class p { broken', build: builtP() }]);
+  const blocked = new RunController(db, failing, fakeExecution(), withP);
+  blocked.setPuzzle(puzzle);
+  await blocked.step();
+  assert.equal(blocked.state.trace, null);
+  assert.match(blocked.state.error, /p をビルドできなかったため、実行していません/);
+  assert.equal(db.stores.plugins.get('p').build, undefined);
+});
+
+test('building a plugin the live run uses resets that run; a run that does not use it goes on', async () => {
+  const exec = fakeExecution();
+  const controller = new RunController(fakeDb([{ id: 'p', draft: 'class p {}', build: builtP() }]), fakeCompiler(compiled), exec, withP);
+  controller.setPuzzle(puzzle);
+  const stepping = controller.step();
+  await until(() => exec.pending.length === 1);
+  exec.pending[0].resolve({ status: 'RUNNING', revision: 0, steps: [], termination: null, computeMs: 0, statistics: [] });
+  await stepping;
+  assert.equal(controller.active, true);
+  assert.equal(await controller.discardIfUsing('other'), false);
+  assert.equal(controller.active, true);
+  assert.equal(await controller.discardIfUsing('p'), true);
+  assert.equal(controller.state.trace, null);
+  assert.match(controller.state.notice, /p をビルドし直したため、推論をリセットしました/);
 });

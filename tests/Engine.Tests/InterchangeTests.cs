@@ -70,7 +70,7 @@ public sealed class InterchangeTests
     public void Traces_round_trip_and_replay()
     {
         var session = new ReasoningSession(Puzzles.Cross5(),
-            [new PluginBinding("fixture.key", "1.0.0", new AnswerKey(Puzzles.Cross5Answer)) { ArtifactHash = "sha256:abc" }],
+            [new PluginBinding("fixture.key", new AnswerKey(Puzzles.Cross5Answer))],
             new EngineOptions { MaxSteps = 7, PerCallTimeLimit = TimeSpan.FromMilliseconds(2000) });
         session.Run();
         var json = Interchange.SerializeTrace(session.ToTrace());
@@ -78,7 +78,11 @@ public sealed class InterchangeTests
         Assert.Equal(json, Interchange.SerializeTrace(back));
         Assert.Equal(RunStatus.LimitReached, back.Status);
         Assert.Equal(7, back.Steps.Count);
-        Assert.Equal("sha256:abc", back.Steps[0].Plugin.ArtifactHash);
+        Assert.Equal("fixture.key", back.Steps[0].Plugin.PluginId);
+        // The record names plugins by ID (and role): no code version or artifact hash.
+        Assert.DoesNotContain("\"version\"", json);
+        Assert.DoesNotContain("artifactHash", json);
+        Assert.DoesNotContain("pluginVersion", json);
         Assert.Equal(session.Board!.ToString(), back.FinalBoard!.ToString());
         Assert.Contains("\"strategy\": \"priority-restart-v1\"", json);
         Assert.Contains("\"status\": \"LIMIT_REACHED\"", json);

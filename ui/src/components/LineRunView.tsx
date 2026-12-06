@@ -10,10 +10,6 @@ import { LogList, stepHighlights, tagHighlights } from './TraceView';
 export interface LineRun {
   puzzle: PuzzleRecord;
   pluginId: string;
-  /** The start of the artifact hash: the compiled code that ran. */
-  code: string;
-  /** The editor's source differed from the compiled one when the run started. */
-  sourceChanged: boolean;
   result: LineRunResult;
 }
 
@@ -44,9 +40,8 @@ export function LineRunView({ run, cellSize }: { run: LineRun; cellSize: number 
         <span className="kind-badge line">{puzzleKindLabels.line}</span>
         <strong>{puzzle.title}</strong>
         <span className={`run-status status-${result.status}`}>{statusLabels[result.status]} <code>{result.status}</code></span>
-        <span className="muted">{last} 手 · {result.computeMs.toFixed(1)} ms · コード {run.code}</span>
+        <span className="muted">{last} 手 · {result.computeMs.toFixed(1)} ms</span>
       </p>
-      {run.sourceChanged && <p className="muted">エディタのソースはコンパイル後に変わっています。実行したのは前回コンパイルしたコードです。</p>}
       {termination && <p className="line-run-message">{termination.message}{termination.exceptionType && <> <code>{termination.exceptionType}</code></>}</p>}
       <div className="board-scroll">
         <BoardView

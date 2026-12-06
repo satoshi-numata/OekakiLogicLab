@@ -34,9 +34,13 @@ try {
   const altered = join(temp, 'edited.json');
   writeFileSync(altered, JSON.stringify(backup));
   assert.throws(() => cli('rerun', path('trace'), '--trusted-backup', altered), /一致しません/);
-  // The plugin was compiled again after the run: the backup no longer has the code the record names.
+  // The record names plugins by ID only, so the rerun uses the backup's build; it must come from the backup's source.
   plugin.build = { ...build, artifactHash: 'sha256:' + '0'.repeat(64) };
   writeFileSync(altered, JSON.stringify(backup));
-  assert.throws(() => cli('rerun', path('trace'), '--trusted-backup', altered), /コンパイルし直されています/);
+  assert.throws(() => cli('rerun', path('trace'), '--trusted-backup', altered), /再コンパイル結果が一致しません/);
+  // A backup without the plugin cannot rerun the record.
+  backup.plugins = backup.plugins.filter(p => p !== plugin);
+  writeFileSync(altered, JSON.stringify(backup));
+  assert.throws(() => cli('rerun', path('trace'), '--trusted-backup', altered), /コンパイル済みのコードがありません/);
 } finally { rmSync(temp, { recursive: true, force: true }); }
 console.log(roles ? 'All three plugin roles reproduce the browser trace in the native CLI.' : 'A13: native and browser traces, verdicts and counterexamples match.');

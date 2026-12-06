@@ -211,13 +211,13 @@ export class ExecutionClient {
     return this.invoke<Snapshot>('Cancel', [], timeoutMs);
   }
 
-  try(pluginId: string, version: string, artifactHash: string, timeoutMs: number): Promise<TryResult> {
-    return this.invoke<TryResult>('Try', [pluginId, version, artifactHash], timeoutMs);
+  try(pluginId: string, artifactHash: string, timeoutMs: number): Promise<TryResult> {
+    return this.invoke<TryResult>('Try', [pluginId, artifactHash], timeoutMs);
   }
 
   /**
    * Runs a line-unit Deduction on a line puzzle to the end, apart from the run that `start` began (which it leaves as it
-   * is). Config: { puzzle: line puzzle JSON, plugin: { pluginId, version, artifactHash }, limits }.
+   * is). Config: { puzzle: line puzzle JSON, plugin: { pluginId, artifactHash }, limits }.
    */
   runLine(config: unknown, timeoutMs: number): Promise<LineRunResult> {
     return this.invoke<LineRunResult>('RunLine', [JSON.stringify(config)], timeoutMs);

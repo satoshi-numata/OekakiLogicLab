@@ -137,8 +137,6 @@ public static class Interchange
             {
                 writer.WriteStartObject();
                 writer.WriteString("pluginId", plugin.PluginId);
-                writer.WriteString("version", plugin.Version);
-                writer.WriteString("artifactHash", plugin.ArtifactHash);
                 if (plugin.Role != "deduction") writer.WriteString("role", plugin.Role);
                 writer.WriteEndObject();
             }
@@ -175,8 +173,9 @@ public static class Interchange
     {
         RequireSchema(root);
         var puzzle = ReadPuzzle(Property(root, "puzzle"));
+        // Engine 0.6 and before also recorded each plugin's code (version, artifactHash); they are not read.
         var plugins = Array(Property(root, "plugins"), "plugins").Select(p => new PluginRef(
-            RequiredString(p, "pluginId"), RequiredString(p, "version"), OptionalString(p, "artifactHash")) { Role = ParseRole(OptionalString(p, "role")) }).ToArray();
+            RequiredString(p, "pluginId")) { Role = ParseRole(OptionalString(p, "role")) }).ToArray();
         var byId = new Dictionary<string, PluginRef>(StringComparer.Ordinal);
         foreach (var plugin in plugins)
             if (!byId.TryAdd(plugin.PluginId, plugin)) throw Error($"plugins に {plugin.PluginId} が複数回あります。");
@@ -424,7 +423,6 @@ public static class Interchange
         writer.WriteNumber("beforeRevision", step.BeforeRevision);
         writer.WriteNumber("afterRevision", step.AfterRevision);
         writer.WriteString("pluginId", step.Plugin.PluginId);
-        writer.WriteString("pluginVersion", step.Plugin.Version);
         if (step.Line is { } line)
         {
             writer.WritePropertyName("line");
@@ -613,10 +611,9 @@ public static class Interchange
     private static Step ReadStep(JsonElement element, Dictionary<string, PluginRef> plugins)
     {
         var id = RequiredString(element, "pluginId");
-        var version = RequiredString(element, "pluginVersion");
-        // A step can only come from a deduction the run declared, in the declared version.
-        if (!plugins.TryGetValue(id, out var plugin) || plugin.Version != version || plugin.Role != "deduction")
-            throw Error($"手 {RequiredInt(element, "stepIndex")} の {id} v{version} は記録の Deduction にありません。");
+        // A step can only come from a deduction the run declared (pluginVersion of Engine 0.6 and before is not read).
+        if (!plugins.TryGetValue(id, out var plugin) || plugin.Role != "deduction")
+            throw Error($"手 {RequiredInt(element, "stepIndex")} の {id} は記録の Deduction にありません。");
         var number = RequiredInt(element, "stepIndex");
         if (RequiredInt(element, "beforeRevision") != number - 1 || RequiredInt(element, "afterRevision") != number)
             throw Error($"手番 {number} のリビジョンが手番と一致しません。");

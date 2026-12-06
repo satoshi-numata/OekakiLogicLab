@@ -42,7 +42,7 @@ public sealed class LogTests
         }
     }
 
-    private static PluginBinding Bound(string id, object plugin) => new(id, "1", plugin);
+    private static PluginBinding Bound(string id, object plugin) => new(id, plugin);
 
     [Fact]
     public void Logs_of_calls_that_changed_nothing_and_of_the_changing_call_go_with_the_step()

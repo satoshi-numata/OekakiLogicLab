@@ -1,9 +1,12 @@
 // The page-side controller of one reasoning run. The execution Worker owns the authoritative session; this keeps a
 // display copy (trace header + accepted steps) so that a Worker terminated by the watchdog or by Stop still leaves a
-// complete record. The plugins' compiled code is resolved once at start and pinned for the whole run.
+// complete record. Before a run starts, every plugin in it whose source changed since its last build (or that has none)
+// is built again (pluginBuild.ts), so a run always uses the latest builds; building a plugin the live run uses resets
+// that run. The record therefore names plugins by ID only.
 import type { Database } from './db';
-import { ExecutionError, WatchdogError, WorkerStoppedError, type ExecutionClient, type TryResult } from './dotnet';
+import { ExecutionError, WatchdogError, WorkerStoppedError, type CompilerClient, type ExecutionClient, type TryResult } from './dotnet';
 import { initialRows, newId, now, puzzleBody } from './model';
+import { buildPlugin, needsBuild } from './pluginBuild';
 import { boardAt, hostTermination, isTerminal as terminal } from './trace';
 import { refOf } from './builds';
 import type { PluginRef, PluginRole, LogEntry, PluginStatistics, PuzzleRecord, RunRecord, Settings, TagEntry, Trace } from './types';
@@ -24,6 +27,10 @@ export interface RunState {
   error: string | null;
   savedRunId: string | null;
   preview: (TryResult & { pluginId: string }) | null;
+  /** What the app did on its own: built plugins before the run, or reset the run after a build. */
+  notice: string | null;
+  /** Counts the builds made before runs, so views of the plugins can reload. */
+  builds: number;
 }
 
 const CHUNK_STEPS = 50;
@@ -33,15 +40,18 @@ const STOP_GRACE_MS = 600;
 export class RunController {
   state: RunState = {
     puzzle: null, startRows: null, startTags: null, phase: 'idle', busy: false, trace: null, statistics: [], computeMs: null,
-    error: null, savedRunId: null, preview: null,
+    error: null, savedRunId: null, preview: null, notice: null, builds: 0,
   };
   private listeners = new Set<() => void>();
   private pauseRequested = false;
   private stopRequested = false;
   /** Increments whenever a session is started, so a delayed action can tell that its run is gone. */
   private session = 0;
+  /** The compiled code of each plugin of the live run (plugin ID → artifact hash), for Try. */
+  private loaded = new Map<string, string>();
 
-  constructor(private readonly db: Database, private readonly exec: ExecutionClient, private readonly settings: () => Settings) {}
+  constructor(private readonly db: Database, private readonly compiler: CompilerClient, private readonly exec: ExecutionClient,
+    private readonly settings: () => Settings) {}
 
   subscribe(listener: () => void) {
     this.listeners.add(listener);
@@ -70,21 +80,44 @@ export class RunController {
   }
 
   setPuzzle(puzzle: PuzzleRecord | null) {
-    this.set({ puzzle, startRows: null, startTags: null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
+    this.set({ puzzle, startRows: null, startTags: null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null, notice: null });
   }
 
   /** Discards the session (the Worker session is replaced on the next start). Editing the start cells keeps its tags. */
   reset(startRows: string[] | null = this.state.startRows, startTags: TagEntry[] | null = startRows === null ? null : this.state.startTags) {
     if (this.state.busy) return;
-    this.set({ startRows, startTags: startTags?.length ? startTags : null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null });
+    this.set({ startRows, startTags: startTags?.length ? startTags : null, phase: 'idle', trace: null, statistics: [], computeMs: null, error: null, savedRunId: null, preview: null, notice: null });
+  }
+
+  /**
+   * Called before a plugin is built: if the live run uses it, the run is reset (not recorded), since it would go on
+   * with code that is no longer the latest. A run in progress is paused first. Returns whether a run was reset.
+   */
+  async discardIfUsing(pluginId: string): Promise<boolean> {
+    const uses = () => this.active && this.state.trace!.plugins.some(p => p.pluginId === pluginId);
+    if (!uses()) return false;
+    if (this.state.busy) {
+      this.pauseRequested = true;
+      await new Promise<void>(resolve => {
+        const off = this.subscribe(() => { if (!this.state.busy) { off(); resolve(); } });
+      });
+    }
+    if (!uses()) return false; // it finished meanwhile (and was recorded)
+    this.reset();
+    this.set({ notice: `${pluginId} をビルドし直したため、推論をリセットしました。` });
+    return true;
   }
 
   private watchdog() {
     return this.settings().watchdogMs;
   }
 
-  private async resolveLineup(): Promise<{ refs: PluginRef[]; artifacts: { hash: string; image: Uint8Array; entryType: string }[] }> {
-    const refs: PluginRef[] = [];
+  /**
+   * The run's plugins and their compiled code. A plugin whose source changed since its last build, or that has none,
+   * is built first; if that fails, nothing runs. The IDs of the plugins built here are added to `built`.
+   */
+  private async resolveLineup(built: string[]): Promise<{ refs: (PluginRef & { artifactHash: string })[]; artifacts: { hash: string; image: Uint8Array; entryType: string }[] }> {
+    const refs: (PluginRef & { artifactHash: string })[] = [];
     const artifacts = [];
     const settings = this.settings();
     const selected: { id: string; role: PluginRole }[] = settings.lineup.filter(e => e.enabled).map(e => ({ id: e.pluginId, role: 'deduction' }));
@@ -93,13 +126,19 @@ export class RunController {
       if (id) selected.push({ id, role });
     }
     for (const { id, role } of selected) {
-      const plugin = await this.db.get('plugins', id);
+      let plugin = await this.db.get('plugins', id);
       if (!plugin) throw new Error(`${id} が見つかりません。`);
-      if (!plugin.build) throw new Error(`${id} はまだコンパイルされていません。スタジオでコンパイルしてください。`);
-      if (plugin.build.role !== role) throw new Error(`${id} の役割が実行設定と一致しません。`);
-      const artifact = await this.db.get('artifacts', plugin.build.artifactHash);
-      if (!artifact) throw new Error(`${id} のコンパイル済みのコードがありません。スタジオでコンパイルし直してください。`);
-      refs.push(refOf({ ...plugin, build: plugin.build }));
+      if (needsBuild(plugin)) {
+        const outcome = await buildPlugin({ db: this.db, compiler: this.compiler, exec: this.exec, watchdogMs: this.watchdog() }, id, plugin.draft);
+        built.push(id);
+        if (!outcome.ok) throw new Error(`${id} をビルドできなかったため、実行していません（${outcome.message}）。「プラグインの開発」で ${id} を開き、ビルド結果を確認してください。`);
+        plugin = outcome.plugin;
+      }
+      const build = plugin.build!;
+      if (build.role !== role) throw new Error(`${id} の役割が実行設定と一致しません。`);
+      const artifact = await this.db.get('artifacts', build.artifactHash);
+      if (!artifact) throw new Error(`${id} のコンパイル済みのコードがありません。「プラグインの開発」でビルドし直してください。`);
+      refs.push({ ...refOf({ ...plugin, build }), artifactHash: build.artifactHash });
       artifacts.push({ hash: artifact.hash, image: artifact.image, entryType: artifact.entryType });
     }
     return { refs, artifacts };
@@ -110,9 +149,10 @@ export class RunController {
     if (this.state.trace) return false; // finished: Reset first
     const puzzle = this.state.puzzle;
     if (!puzzle) return false;
-    this.set({ phase: 'starting', busy: true, error: null, preview: null });
+    this.set({ phase: 'starting', busy: true, error: null, preview: null, notice: null });
+    const built: string[] = [];
     try {
-      const { refs, artifacts } = await this.resolveLineup();
+      const { refs, artifacts } = await this.resolveLineup(built);
       await this.exec.ensureLoaded(artifacts, this.watchdog());
       const trace = await this.exec.start({
         puzzle: { schemaVersion: 1, ...puzzleBody(puzzle) },
@@ -122,10 +162,14 @@ export class RunController {
         limits: this.settings().limits,
       }, this.watchdog());
       this.session++;
-      this.set({ trace, phase: 'ready', busy: false, savedRunId: null, statistics: [], computeMs: 0 });
+      this.loaded = new Map(refs.map(r => [r.pluginId, r.artifactHash]));
+      this.set({
+        trace, phase: 'ready', busy: false, savedRunId: null, statistics: [], computeMs: 0, builds: this.state.builds + built.length,
+        notice: built.length ? `ソースが前回のビルドから変わっていた ${built.join('、')} をビルドしてから開始しました。` : null,
+      });
       return true;
     } catch (error) {
-      this.set({ phase: 'idle', busy: false, trace: null, error: error instanceof Error ? error.message : String(error) });
+      this.set({ phase: 'idle', busy: false, trace: null, builds: this.state.builds + built.length, error: error instanceof Error ? error.message : String(error) });
       return false;
     }
   }
@@ -227,14 +271,15 @@ export class RunController {
   async tryPlugin(pluginId: string) {
     if (this.state.busy) return;
     if (!(await this.ensureSession())) return;
-    const ref = this.state.trace!.plugins.find(p => p.pluginId === pluginId);
-    if (!ref?.artifactHash) {
+    const ref = this.state.trace!.plugins.find(p => p.pluginId === pluginId && (p.role ?? 'deduction') === 'deduction');
+    const artifactHash = this.loaded.get(pluginId);
+    if (!ref || !artifactHash) {
       this.set({ error: `${pluginId} はこの実行の並びに含まれていません。` });
       return;
     }
     this.set({ busy: true, error: null });
     try {
-      const result = await this.exec.try(ref.pluginId, ref.version, ref.artifactHash, this.watchdog());
+      const result = await this.exec.try(pluginId, artifactHash, this.watchdog());
       this.set({ preview: { ...result, pluginId } });
     } catch (error) {
       // A stuck Try terminates the Worker; the run itself did not advance, but its session is gone.

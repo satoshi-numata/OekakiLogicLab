@@ -130,7 +130,7 @@ async function boot() {
   const executionWorker = new DotnetWorker('execution');
   const compiler = new CompilerClient(compilerWorker);
   const exec = new ExecutionClient(executionWorker);
-  const run = new RunController(db, exec, () => getSettings());
+  const run = new RunController(db, compiler, exec, () => getSettings());
   setupMonaco(() => (compilerWorker.state === 'ready' ? compiler : null));
   const services: Services = { db, compilerWorker, executionWorker, compiler, exec, run };
   (window as unknown as { __lab: Services }).__lab = services; // for automated browser checks

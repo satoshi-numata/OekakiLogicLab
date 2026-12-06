@@ -30,7 +30,6 @@ export interface StepEvent {
   beforeRevision: number;
   afterRevision: number;
   pluginId: string;
-  pluginVersion: string;
   /** The writes in order. */
   operations: Operation[];
   /** The line a line-unit plugin was called on (null for a board-unit plugin). */
@@ -86,10 +85,10 @@ export const kindOf = (p: { role?: PluginRole; unit?: DeductionUnit }): PluginKi
   (p.role ?? 'deduction') === 'deduction' ? (p.unit ?? 'board') : (p.role as 'completion' | 'strategy');
 export const roleOfKind = (kind: PluginKind): PluginRole => (kind === 'board' || kind === 'line' ? 'deduction' : kind);
 /**
- * A plugin as a run names it. `version` is the trace format's code identifier: the app fills it with the start of the
- * artifact hash (see `codeId`), so it changes whenever the plugin is compiled to different code.
+ * A plugin as a run names it: its ID and role. A run does not name the code: before it starts, every plugin whose
+ * source changed since its last build is built again, so it always uses the latest builds.
  */
-export interface PluginRef { role?: PluginRole; pluginId: string; version: string; artifactHash: string | null }
+export interface PluginRef { role?: PluginRole; pluginId: string }
 
 export interface Limits {
   maxSteps: number | null;

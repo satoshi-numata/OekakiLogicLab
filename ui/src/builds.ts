@@ -1,17 +1,12 @@
 // A plugin's compiled code and the backup format. Each plugin keeps only its last successful compile (`build`); runs
-// name the code they ran by its artifact hash. Older data kept numbered versions
+// name plugins by ID only (they always use the latest builds: see pluginBuild.ts). Older data kept numbered versions
 // (`pluginVersions`, `${pluginId}@${version}`): those are read here once and turned into a build (the latest one).
 // Pure functions with type-only imports, so Node can test them directly (type stripping).
 import { renameInSettings, upgradeIds } from './files.ts';
 import type { PluginBuild, PluginRecord, PluginRef, PuzzleRecord, RunRecord, Settings } from './types';
 
-/** The trace format's code identifier for a build: the start of its artifact hash. */
-export const codeId = (artifactHash: string) => artifactHash.replace('sha256:', '').slice(0, 12);
-
-/** How a run names a compiled plugin. */
-export const refOf = (plugin: PluginRecord & { build: PluginBuild }): PluginRef => ({
-  role: plugin.build.role, pluginId: plugin.id, version: codeId(plugin.build.artifactHash), artifactHash: plugin.build.artifactHash,
-});
+/** How a run names a built plugin: its ID and role. */
+export const refOf = (plugin: PluginRecord & { build: PluginBuild }): PluginRef => ({ role: plugin.build.role, pluginId: plugin.id });
 
 /**
  * The assembly name of a compile. It is part of the artifact (and so of its hash), and it differs with the source, so

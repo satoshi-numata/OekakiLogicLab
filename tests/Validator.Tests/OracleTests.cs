@@ -51,14 +51,14 @@ public class OracleTests
     {
         var puzzle = new Puzzle(2, 2, [[1], [1]], [[1], [1]], [Black(0, 1)]);
         var start = Board.Parse(puzzle, ["#.", ".."]);
-        var session = new ReasoningSession(start, [new("fixture.diagonal", "1", new FixedDiagonal())]);
+        var session = new ReasoningSession(start, [new("fixture.diagonal", new FixedDiagonal())]);
         session.Run(TestContext.Current.CancellationToken);
         var trace = session.ToTrace();
         var json = Interchange.SerializeTrace(trace);
         Assert.Equal("UNIQUE", Oracle.Check(trace, 0, Ample).Multiplicity);
         Assert.Equal("PROVEN", Oracle.Check(trace, 1, Ample).Status);
         Assert.Equal(json, Interchange.SerializeTrace(session.ToTrace()));
-        var repeated = new ReasoningSession(start, [new("fixture.diagonal", "1", new FixedDiagonal())]);
+        var repeated = new ReasoningSession(start, [new("fixture.diagonal", new FixedDiagonal())]);
         repeated.Run(TestContext.Current.CancellationToken);
         Assert.Equal(json, Interchange.SerializeTrace(repeated.ToTrace()));
     }

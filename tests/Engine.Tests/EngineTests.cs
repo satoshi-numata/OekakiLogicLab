@@ -41,7 +41,7 @@ public sealed class AcceptanceTests
             board.SetAnswer(2, 2, CellState.Black, "fixed fixture");
             board.SetAnswer(0, 0, CellState.White, "fixed fixture");
         });
-        var plugin = new PluginBinding("fixture.fixed", "1.2.3", fixture) { ArtifactHash = "sha256:test" };
+        var plugin = new PluginBinding("fixture.fixed", fixture);
         var session = new ReasoningSession(Puzzles.Cross5(), [plugin]);
 
         var outcome = session.Step();
@@ -49,7 +49,7 @@ public sealed class AcceptanceTests
         var step = Assert.IsType<Step>(outcome.Step);
         Assert.Equal(1, step.Number);
         Assert.Equal(0, step.BeforeRevision);
-        Assert.Equal(new PluginRef("fixture.fixed", "1.2.3", "sha256:test"), step.Plugin);
+        Assert.Equal(new PluginRef("fixture.fixed"), step.Plugin);
         Assert.Equal<Operation>([new CellOperation(new Cell(2, 2), CellState.Black, null, "fixed fixture"),
             new CellOperation(new Cell(0, 0), CellState.White, null, "fixed fixture")], step.Operations);
         Assert.Equal([new CellAssignment(2, 2, CellState.Black), new CellAssignment(0, 0, CellState.White)], step.Changes);
@@ -73,7 +73,7 @@ public sealed class AcceptanceTests
             if (line.Id != LineRef.Row(0)) return;
             foreach (var i in expected) line.SetAnswer(i, CellState.Black, reason: "A03 fixture");
         });
-        var session = new ReasoningSession(Puzzles.Line10Clue7(), [new PluginBinding("fixture.a03", "0.0.1", rule)]);
+        var session = new ReasoningSession(Puzzles.Line10Clue7(), [new PluginBinding("fixture.a03", rule)]);
         var step = session.Step().Step!;
         Assert.Equal(expected.Select(x => new Cell(x, 0)), step.Changes.Select(c => c.Cell));
         Assert.All(step.Changes, c => Assert.Equal(CellState.Black, c.State));
@@ -268,7 +268,7 @@ public sealed class SchedulingTests
             lines.Add(line.Id);
             if (line.Id == LineRef.Row(0) || line.Id == LineRef.Row(4)) line.SetAnswer(0, CellState.White);
         });
-        var session = new ReasoningSession(Puzzles.Cross5(), [new PluginBinding("fixture.line", "0.0.1", plugin)]);
+        var session = new ReasoningSession(Puzzles.Cross5(), [new PluginBinding("fixture.line", plugin)]);
         Assert.Equal(RunStatus.Stalled, session.Run());
         Assert.Equal([LineRef.Row(0), LineRef.Row(4)], session.Steps.Select(s => s.Line!.Value));
         // Row 0; rows 0..4; then all ten lines without a change.
@@ -497,7 +497,7 @@ public sealed class TagTests
         string? seen = null;
         var strategy = new TagReadingStrategy(board => seen = board.GetTag(0, 0, 3));
         var start = Board.Create(Puzzles.Cross5()).WithTags([new(new Cell(0, 0), 3, "x")]);
-        var session = new ReasoningSession(start, [Bind.Fixture("s", new Silent()), new PluginBinding("strategy", "1", strategy)]);
+        var session = new ReasoningSession(start, [Bind.Fixture("s", new Silent()), new PluginBinding("strategy", strategy)]);
         session.Run();
         Assert.Equal("x", seen);
     }
@@ -579,7 +579,7 @@ public sealed class TerminationTests
         PluginBinding[] plugins = code switch
         {
             "plugin.duplicate" => [Bind.Fixture("s", silent), Bind.Fixture("s", silent)],
-            "plugin.id" => [new PluginBinding(" ", "1", silent)],
+            "plugin.id" => [new PluginBinding(" ", silent)],
             _ => [],
         };
         var options = code == "options.max-steps" ? new EngineOptions { MaxSteps = -1 } : null;
@@ -616,7 +616,7 @@ public sealed class TerminationTests
         {
             if (line.Id == LineRef.Column(2)) throw new NotSupportedException("column fixture");
         });
-        var session = new ReasoningSession(Puzzles.Cross5(), [new PluginBinding("fixture.line", "0.0.1", plugin)]);
+        var session = new ReasoningSession(Puzzles.Cross5(), [new PluginBinding("fixture.line", plugin)]);
         Assert.Equal(RunStatus.PluginError, session.Run());
         Assert.Equal([LineRef.Column(2)], session.Termination!.Lines);
         Assert.Equal(typeof(NotSupportedException).FullName, session.Termination.ExceptionType);

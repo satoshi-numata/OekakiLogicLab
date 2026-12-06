@@ -16,6 +16,13 @@ let registered = false;
 export function setupMonaco(getCompiler: () => CompilerClient | null) {
   if (registered) return;
   registered = true;
+  // Monaco cancels its pending work with a "Canceled" error when an editor is disposed while that work waits, as when
+  // the studio is left right after typing. Monaco ignores the error itself, but the promise it rejected can still reach
+  // the page as an unhandled rejection: ignore that one here too.
+  window.addEventListener('unhandledrejection', event => {
+    const reason: unknown = event.reason;
+    if (reason instanceof Error && reason.name === 'Canceled' && reason.message === 'Canceled') event.preventDefault();
+  });
   (self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
     getWorker: () => new Worker('./assets/editor-worker.js', { type: 'module' }),
   };

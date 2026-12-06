@@ -6,7 +6,7 @@ namespace OekakiLogic.Engine;
 public static class EngineInfo
 {
     /// <summary>エンジンの版。意味が変わる変更で上げる。</summary>
-    public const string Version = "0.6.0";
+    public const string Version = "0.7.0";
 
     /// <summary>標準の実行方式: 優先順位付き一手反復（設計書 8.1）＋確定した行・列のヒント照合。</summary>
     public const string Strategy = "priority-restart-v1";
@@ -44,23 +44,22 @@ public enum RunStatus
     Cancelled,
 }
 
-/// <summary>実行に参加するプラグインと、その版の識別情報。</summary>
+/// <summary>
+/// 実行に参加するプラグイン。コードの版やハッシュは持たない: アプリは実行の前に、ソースが変わったプラグインを
+/// ビルドし直す（前回のビルドを削除してから）ので、実行に使うのは常にそのときの最新のビルドである。
+/// </summary>
 /// <param name="PluginId">プラグイン ID（例: <c>human.my-rule</c>）。実行内で一意。</param>
-/// <param name="Version">プラグインのコードの識別子。ブラウザは成果物ハッシュの先頭 12 桁を入れる。</param>
 /// <param name="Algorithm">プラグインのインスタンス。</param>
-public sealed record PluginBinding(string PluginId, string Version, object Algorithm)
+public sealed record PluginBinding(string PluginId, object Algorithm)
 {
-    /// <summary>コンパイル成果物のハッシュ（例: <c>sha256:…</c>）。ネイティブのテスト用プラグインでは省略可。</summary>
-    public string? ArtifactHash { get; init; }
-
     /// <summary>記録用の識別情報（インスタンスを含まない）。</summary>
-    public PluginRef ToRef() => new(PluginId, Version, ArtifactHash) { Role = PluginRoles.Of(Algorithm.GetType())! };
+    public PluginRef ToRef() => new(PluginId) { Role = PluginRoles.Of(Algorithm.GetType())! };
 }
 
-/// <summary>記録・再生用のプラグイン識別情報。</summary>
-public sealed record PluginRef(string PluginId, string Version, string? ArtifactHash = null)
+/// <summary>記録・再生用のプラグイン識別情報（ID と役割）。</summary>
+public sealed record PluginRef(string PluginId)
 {
-    /// <summary>Role of this pinned version. Older traces contain deductions only.</summary>
+    /// <summary>The plugin's role. Older traces contain deductions only.</summary>
     public string Role { get; init; } = "deduction";
 }
 

@@ -6,14 +6,14 @@ import { decisionMap, explanationOf, linesOf, operationsOf, snapshotAt, tagEntri
 
 test('replay: operations in order, tags and partway through a step; API v7 explain entries are left out', () => {
   const step = (stepIndex, operations, extra = {}) => ({
-    stepIndex, beforeRevision: stepIndex - 1, afterRevision: stepIndex, pluginId: 'a', pluginVersion: '1', line: null, operations,
+    stepIndex, beforeRevision: stepIndex - 1, afterRevision: stepIndex, pluginId: 'a', line: null, operations,
     assignments: operations.filter(o => o.op === 'cell').map(({ x, y, state }) => ({ x, y, state })), alreadyKnown: [],
     explanation: [...new Set(operations.flatMap(o => (o.reason ? [o.reason] : [])))].join('\n'), ...extra,
   });
   const trace = {
     schemaVersion: 1, strategy: 's', engineVersion: '0.5.0', apiVersion: 8,
     puzzle: { width: 3, height: 1, rowClues: [[1]], columnClues: [[1], [], []], initialCells: [] },
-    plugins: [{ pluginId: 'a', version: '1', artifactHash: 'sha256:a' }], limits: {}, initialBoard: ['...'], initialTags: [{ x: 2, y: 0, layer: 1, tag: 'start' }],
+    plugins: [{ pluginId: 'a' }], limits: {}, initialBoard: ['...'], initialTags: [{ x: 2, y: 0, layer: 1, tag: 'start' }],
     status: 'STALLED', termination: null,
     steps: [
       step(1, [{ op: 'tag', x: 0, y: 0, layer: 0, tag: '1', reason: 'left' }, { op: 'explain', text: 'v7' }, { op: 'tag', x: 0, y: 0, layer: 1, tag: '1', reason: 'left' }]),

@@ -31,7 +31,7 @@ async page => {
         const image = Uint8Array.from(atob(built.image), c => c.charCodeAt(0));
         const hash = 'sha256:' + await sha(image);
         await exec.ensureLoaded([{ hash, image, entryType: built.entryType }], 10000);
-        await exec.start({ puzzle, startBoard: null, plugins: [{ pluginId: 'measure.p', version: String(i), artifactHash: hash }], limits }, 10000);
+        await exec.start({ puzzle, startBoard: null, plugins: [{ pluginId: 'measure.p', artifactHash: hash }], limits }, 10000);
         const snapshot = await exec.step(100, 1000, 10000);
         if (snapshot.status !== 'STALLED') throw Error(JSON.stringify(snapshot));
         return [t1 - t0, t2 - t1, performance.now() - t2];

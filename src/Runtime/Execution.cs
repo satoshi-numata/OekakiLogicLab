@@ -20,8 +20,8 @@ public static partial class ExecutionService
     private static ReasoningSession? session;
 
     /// <summary>
-    /// Loads an artifact once per hash. The hash is recomputed from the image here, so a run's recorded
-    /// artifactHash always names the code that ran. Loading does not run plugin code; instantiation happens per run.
+    /// Loads an artifact once per hash. The hash is recomputed from the image here, so the hash a run asks for always
+    /// names the code it gets. Loading does not run plugin code; instantiation happens per run.
     /// </summary>
     [JSExport]
     public static string Load(byte[] image, string artifactHash, string entryType)
@@ -62,7 +62,8 @@ public static partial class ExecutionService
 
     /// <summary>
     /// Starts a run. Config: { puzzle: &lt;puzzle JSON&gt;, startBoard: [rows] | null, startTags: [{ x, y, layer, tag }] | null,
-    /// plugins: [{ pluginId, version, artifactHash }], limits: { maxSteps, perCallMs, runMs } }.
+    /// plugins: [{ pluginId, role?, artifactHash }], limits: { maxSteps, perCallMs, runMs } }. artifactHash names the loaded
+    /// code to instantiate (see <see cref="Load"/>); the trace records the plugin IDs and roles only.
     /// Returns the trace header (the trace with no steps yet).
     /// </summary>
     [JSExport]
@@ -91,7 +92,7 @@ public static partial class ExecutionService
                 {
                     return Error("plugin.create", $"{id} を生成できません: {ex.GetBaseException().Message}");
                 }
-                bindings.Add(new PluginBinding(id, (string)node["version"]!, algorithm) { ArtifactHash = hash });
+                bindings.Add(new PluginBinding(id, algorithm));
             }
             var options = Interchange.ParseLimits(config["limits"]?.ToJsonString());
             var rows = config["startBoard"] is JsonArray array ? array.Select(r => (string)r!).ToArray() : null;
@@ -136,7 +137,7 @@ public static partial class ExecutionService
 
     /// <summary>Previews one plugin on the current board without changing the run (Try selected).</summary>
     [JSExport]
-    public static string Try(string pluginId, string version, string artifactHash)
+    public static string Try(string pluginId, string artifactHash)
     {
         if (session is null) return Error("session.none", "実行が開始されていません。");
         if (!Artifacts.TryGetValue(artifactHash, out var type)) return Error("artifact.missing", $"{pluginId} の成果物が読み込まれていません。");
@@ -144,7 +145,7 @@ public static partial class ExecutionService
         try
         {
             var algorithm = Activator.CreateInstance(type)!;
-            var trial = session.Try(new PluginBinding(pluginId, version, algorithm) { ArtifactHash = artifactHash });
+            var trial = session.Try(new PluginBinding(pluginId, algorithm));
             var result = new JsonObject
             {
                 ["failure"] = trial.Failure is null ? null : JsonNode.Parse(Interchange.SerializeTermination(trial.Failure)),
@@ -165,7 +166,7 @@ public static partial class ExecutionService
 
     /// <summary>
     /// Runs a line-unit Deduction on a line puzzle to the end (studio). Config: { puzzle: &lt;line puzzle JSON&gt;,
-    /// plugin: { pluginId, version, artifactHash }, limits }. Returns the status, the termination, the steps, the logs after the last step and the
+    /// plugin: { pluginId, artifactHash }, limits }. Returns the status, the termination, the steps, the logs after the last step and the
     /// start of the line ("#", "x", "."). Independent of the run started by <see cref="Start"/>, which it leaves as it is.
     /// </summary>
     [JSExport]
@@ -190,7 +191,7 @@ public static partial class ExecutionService
             {
                 return Error("plugin.create", $"{id} を生成できません: {ex.GetBaseException().Message}");
             }
-            var line = LineRun.Start(puzzle, new PluginBinding(id, (string)node["version"]!, algorithm) { ArtifactHash = hash },
+            var line = LineRun.Start(puzzle, new PluginBinding(id, algorithm),
                 Interchange.ParseLimits(config["limits"]?.ToJsonString()));
             line.Run();
             var start = line.InitialBoard!.GetRow(0);

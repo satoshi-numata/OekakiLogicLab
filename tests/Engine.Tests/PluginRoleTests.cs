@@ -35,7 +35,7 @@ public sealed class PluginRoleTests
     public void A_line_unit_plugin_is_shown_every_row_then_every_column()
     {
         var plugin = new LineFixture(_ => { });
-        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", plugin)]);
+        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", plugin)]);
         Assert.Equal(RunStatus.Stalled, session.Run());
         Assert.Equal([LineRef.Row(0), LineRef.Row(1), LineRef.Column(0), LineRef.Column(1)], plugin.Seen);
     }
@@ -47,7 +47,7 @@ public sealed class PluginRoleTests
         {
             if (line.Id == LineRef.Column(1)) line.SetAnswer(0, CellState.Black);
         });
-        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", plugin)]);
+        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", plugin)]);
         var outcome = session.Step();
         Assert.Equal(new CellAssignment(1, 0, CellState.Black), Assert.Single(outcome.Step!.Changes));
         Assert.Equal(LineRef.Column(1), outcome.Step.Line);
@@ -57,7 +57,7 @@ public sealed class PluginRoleTests
     [Fact]
     public void A_line_unit_plugin_can_only_address_its_own_cells()
     {
-        var outside = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", "1", new LineFixture(line => line.SetAnswer(2, CellState.Black)))]);
+        var outside = new ReasoningSession(Puzzles.Ambiguous2(), [new("lines", new LineFixture(line => line.SetAnswer(2, CellState.Black)))]);
         Assert.Equal(RunStatus.InvalidDeduction, outside.Run());
         Assert.Equal("write.bounds", outside.Termination!.Code);
         Assert.Equal([LineRef.Row(0)], outside.Termination.Lines);
@@ -97,14 +97,14 @@ public sealed class PluginRoleTests
         var calls = new List<string>();
         var reverse = new Strategy(ids => { calls.Add(string.Join(",", ids)); return ids[^1]; });
         var session = new ReasoningSession(Puzzles.Ambiguous2(), [
-            new("a", "1", new FixedCell(0)), new("b", "1", new FixedCell(1)), new("reverse", "2", reverse)
+            new("a", new FixedCell(0)), new("b", new FixedCell(1)), new("reverse", reverse)
         ]);
         Assert.Equal(RunStatus.Stalled, session.Run());
         Assert.Equal(new[] { "b", "a" }, session.Steps.Select(s => s.Plugin.PluginId));
         Assert.Equal(new[] { "a,b", "a,b", "a", "a,b", "a" }, calls);
         var trace = Interchange.ParseTrace(Interchange.SerializeTrace(session.ToTrace()));
         Assert.Equal("strategy", trace.Plugins.Last().Role);
-        Assert.Equal("2", trace.Plugins.Last().Version);
+        Assert.Equal("reverse", trace.Plugins.Last().PluginId);
         Assert.Equal("plugin-selected-v1", trace.Strategy);
     }
 
@@ -112,7 +112,7 @@ public sealed class PluginRoleTests
     public void Strategy_can_stop_and_bad_ids_or_exceptions_are_attributed()
     {
         ReasoningSession With(Strategy strategy) => new(Puzzles.Ambiguous2(), [
-            new("fixed", "1", new FixedCell(0)), new("s", "1", strategy)
+            new("fixed", new FixedCell(0)), new("s", strategy)
         ]);
         var stop = With(new(_ => null));
         Assert.Equal(RunStatus.Stalled, stop.Run());
@@ -131,7 +131,7 @@ public sealed class PluginRoleTests
         var puzzle = Puzzles.Ambiguous2();
         foreach (var start in new[] { Board.Create(puzzle), Board.Parse(puzzle, ["##", "xx"]) })
         {
-            var session = new ReasoningSession(start, [new("judge", "1", new Completion(CompletionStatus.Complete))]);
+            var session = new ReasoningSession(start, [new("judge", new Completion(CompletionStatus.Complete))]);
             Assert.Equal(RunStatus.PluginError, session.Run());
             Assert.Equal("completion.invalid", session.Termination!.Code);
             Assert.Equal("judge", session.Termination.PluginId);
@@ -146,7 +146,7 @@ public sealed class PluginRoleTests
     public void Custom_judge_controls_a_completed_board(CompletionStatus status, RunStatus expected)
     {
         var board = Board.Parse(Puzzles.Ambiguous2(), ["#x", "x#"]);
-        var session = new ReasoningSession(board, [new("judge", "3", new Completion(status))]);
+        var session = new ReasoningSession(board, [new("judge", new Completion(status))]);
         Assert.Equal(expected, session.Run());
         Assert.Equal("completion", Assert.Single(session.ToTrace().Plugins).Role);
     }
@@ -155,7 +155,7 @@ public sealed class PluginRoleTests
     public void Only_one_completion_and_one_strategy_can_be_active()
     {
         var judge = new Completion(CompletionStatus.Incomplete);
-        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("one", "1", judge), new("two", "2", judge)]);
+        var session = new ReasoningSession(Puzzles.Ambiguous2(), [new("one", judge), new("two", judge)]);
         Assert.Equal(RunStatus.InvalidInput, session.Status);
         Assert.Equal("plugin.role", session.Termination!.Code);
     }

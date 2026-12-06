@@ -240,7 +240,7 @@ async page => {
     const fixedHash = (await buildOf('FixedCross')).artifactHash;
     check('test plugins compiled', true, null);
 
-    // ---- Solve: lineup, steps, history, A08 code pinned at start -------------------------------
+    // ---- Solve: lineup, steps, history, A08 a build resets the live run that uses the plugin ----------------
     await go('lab');
     const only = async (...ids) => {
       for (const box of await tab.locator('.lineup input[type=checkbox]').all()) {
@@ -257,23 +257,23 @@ async page => {
     check('one step sets row 1 and highlights the line it was called on', changed === 5 && (await tab.locator('.clue.row.active').count()) === 1, { changed });
     check('history lists the accepted step', (await tab.locator('.steps li').count()) === 2, await tab.locator('.steps').innerText());
 
-    // Edit and compile code that throws while the run is paused at step 1.
+    check('A08 the run names the plugins it uses', (await tab.locator('.note.pinned').innerText()).includes('FixedCross'), await tab.locator('.note.pinned').innerText());
+
+    // Build code that throws while the run is paused at step 1: the run would go on with code that is no longer the
+    // latest, so it is reset (not recorded).
+    const runsBeforeReset = await tab.evaluate(async () => (await window.__lab.db.all('runs')).length);
     await go('studio');
     await tab.locator('nav[aria-label=プラグインの一覧] [data-plugin-id="FixedCross"]').click();
     await tab.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor();
     await compile(throws.replace('Throws', 'FixedCross'), 'コンパイルしました');
-    check('A08 compiling during a paused run reports that the run keeps the code it started with', (await compileState()).includes('開始時のコードのまま'), await compileState());
+    check('A08 building a plugin the paused run uses says that run was reset', (await compileState()).includes('実験広場の推論はリセットしました'), await compileState());
     await go('lab');
-    check('A08 the run names the plugins it started with', (await tab.locator('.note.pinned').innerText()).includes('FixedCross'), await tab.locator('.note.pinned').innerText());
-    await button('実行').click();
-    await waitStatus('SOLVED');
-    const pinnedRun = await tab.evaluate(async () => (await window.__lab.db.all('runs')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1).trace.plugins);
-    check('A08 run finishes with the code it started with (SOLVED, 5 steps, 13 filled)', (await meta()).startsWith('5 手 · 確定 25 / 25') && (await tab.locator('.cell.black').count()) === 13
-      && pinnedRun[0].artifactHash === fixedHash && fixedHash.includes(pinnedRun[0].version), { meta: await meta(), pinnedRun });
-    await reset();
+    const notice = await tab.locator('.run-notice').innerText();
+    check('A08 the reset run starts over, says why, and is not recorded', (await meta()).startsWith('0 手') && notice.includes('FixedCross をビルドし直したため')
+      && await tab.evaluate(async () => (await window.__lab.db.all('runs')).length) === runsBeforeReset, { meta: await meta(), notice });
     await button('実行').click();
     await waitStatus('PLUGIN_ERROR');
-    check('A05 exception is classified as PLUGIN_ERROR (the new compile after reset)', (await tab.locator('.termination').innerText()).includes('InvalidOperationException'), await tab.locator('.termination').innerText());
+    check('A05 exception is classified as PLUGIN_ERROR (the new build)', (await tab.locator('.termination').innerText()).includes('InvalidOperationException'), await tab.locator('.termination').innerText());
 
     // A05: infinite loop -> watchdog terminates the Worker (TIMEOUT), and the UI recovers.
     await go('settings');
@@ -296,12 +296,25 @@ async page => {
     await tab.locator('[data-plugin-id="FixedCross"][aria-current=true]').waitFor();
     await compile(fixedCross, 'コンパイルしました');
     check('compiling the earlier source again gives the earlier artifact hash', (await buildOf('FixedCross')).artifactHash === fixedHash, null);
+    // Change the source without building: 実験広場 builds it (deleting the previous build first) before the run.
+    const edited = fixedCross.replace('test fixture row', 'edited fixture row');
+    await setSource(edited);
     await go('lab');
+    await tab.waitForTimeout(300);
     await reset();
     await only('FixedCross');
     await button('実行').click();
     await waitStatus('SOLVED');
     check('A05 UI recovers after the Worker restart', true, await meta());
+    const labBuilt = await buildOf('FixedCross');
+    // The editor indents typed text, so compare with the stored draft.
+    const draft = await tab.evaluate(async () => (await window.__lab.db.get('plugins', 'FixedCross')).draft);
+    const latestRun = await tab.evaluate(async () => (await window.__lab.db.all('runs')).sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1).trace);
+    check('実験広場 builds a plugin whose source changed before running it, and says so', labBuilt.source === draft && draft.includes('edited fixture row') && labBuilt.artifactHash !== fixedHash
+      && (await tab.locator('.run-notice').innerText()).includes('FixedCross をビルドしてから開始しました')
+      && JSON.stringify(latestRun.steps[0].operations).includes('edited fixture row'), { source: labBuilt.source, draft, notice: await tab.locator('.run-notice').innerText() });
+    check('the run record names its plugins by ID only (no code version or hash)',
+      latestRun.plugins.every(p => !('version' in p) && !('artifactHash' in p)) && latestRun.steps.every(s => !('pluginVersion' in s)), latestRun.plugins);
 
     // Stop while a plugin does not return.
     await reset();
@@ -430,7 +443,7 @@ async page => {
     await o.getByRole('button', { name: 'ビルド', exact: true }).click();
     await o.waitForFunction(() => document.querySelector('[data-testid=compile-state]')?.textContent.includes('コンパイルしました'), null, { timeout: 60000 });
     const rebuilt = await o.evaluate(async () => ({ build: (await window.__lab.db.get('plugins', 'FixedCross')).build, artifacts: (await window.__lab.db.all('artifacts')).length }));
-    check('A15 compiling an imported plugin rebuilds its recorded artifact hash', rebuilt.build.artifactHash === fixedHash && rebuilt.artifacts === 1, rebuilt);
+    check('A15 compiling an imported plugin rebuilds its recorded artifact hash', rebuilt.build.artifactHash === labBuilt.artifactHash && rebuilt.artifacts === 1, rebuilt);
     const origin = new URL(url).origin;
     const foreign = requests.filter(r => !(r.url.startsWith(origin + '/') || r.url.startsWith('blob:') || r.url.startsWith('data:')) || r.method !== 'GET');
     check('only same-origin GET requests', foreign.length === 0, { total: requests.length, foreign: foreign.slice(0, 5) });

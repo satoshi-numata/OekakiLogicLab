@@ -9,9 +9,11 @@ using OekakiLogic.Engine;
 using OekakiLogic.Runtime;
 
 /// <summary>
-/// Rebuilds the plugins a record names from the sources in a backup the person trusts, and uses them only when the
-/// rebuilt artifact has the recorded hash. A backup of schemaVersion 2 holds each plugin's last compile
-/// (<c>plugins[].build</c>); one of schemaVersion 1 holds numbered versions (<c>pluginVersions</c>).
+/// Rebuilds the plugins a record names (by ID) from the sources in a backup the person trusts. The record does not say
+/// which code ran: as in the app, the rerun uses each plugin's latest build, here the one in the backup. A backup of
+/// schemaVersion 2 holds each plugin's last compile (<c>plugins[].build</c>); one of schemaVersion 1 holds numbered
+/// versions (<c>pluginVersions</c>), of which the latest is used. The rebuilt artifact must have the hash the backup
+/// recorded for that build, so the source compiled is the one the backup's build came from.
 /// </summary>
 internal static class TrustedBuilds
 {
@@ -31,7 +33,7 @@ internal static class TrustedBuilds
 
     /// <summary>A fresh instance, as the browser creates one per Start.</summary>
     private static PluginBinding Bind(PluginRef plugin, Type type) =>
-        new(plugin.PluginId, plugin.Version, Activator.CreateInstance(type)!) { ArtifactHash = plugin.ArtifactHash };
+        new(plugin.PluginId, Activator.CreateInstance(type)!);
 
     private static SavedBuild[] Read(string backup)
     {
@@ -46,7 +48,7 @@ internal static class TrustedBuilds
             .ToArray();
     }
 
-    /// <summary>Recompiles each plugin from the backup, checks its hashes and loads its entry type.</summary>
+    /// <summary>Recompiles each plugin's latest build from the backup, checks its hashes and loads its entry type.</summary>
     private static async Task<List<(PluginRef Plugin, Type Type)>> Types(IReadOnlyList<PluginRef> plugins, string backup)
     {
         var builds = Read(backup);
@@ -62,16 +64,10 @@ internal static class TrustedBuilds
         List<(PluginRef Plugin, byte[] Image, string Entry)> checkedImages = [];
         foreach (var plugin in plugins)
         {
-            // The record names the code it ran by its artifact hash (numbered versions also by version).
-            var matches = builds.Where(b => b.PluginId == plugin.PluginId && b.ArtifactHash == plugin.ArtifactHash
-                && (b.Version is null || b.Version == plugin.Version)).ToArray();
-            if (matches.Length != 1)
-                throw new InvalidDataException(matches.Length == 0
-                    ? builds.Any(b => b.PluginId == plugin.PluginId)
-                        ? $"バックアップの {plugin.PluginId} は、記録の実行のあとにコンパイルし直されています（成果物ハッシュが異なります）。"
-                        : $"バックアップに {plugin.PluginId} のコンパイル済みのコードがありません。"
-                    : $"バックアップに {plugin.PluginId} の同じコードが複数あります。");
-            var v = matches[0];
+            // The record names the plugin only: use its build (the latest numbered version in an old backup).
+            var v = builds.Where(b => b.PluginId == plugin.PluginId)
+                .MaxBy(b => int.TryParse(b.Version, out var number) ? number : 0)
+                ?? throw new InvalidDataException($"バックアップに {plugin.PluginId} のコンパイル済みのコードがありません。");
             if ((v.Role ?? "deduction") != plugin.Role)
                 throw new InvalidDataException($"{v.PluginId} の役割が記録と一致しません。");
             if (v.ApiVersion != Plugin.ApiVersion || Hash(Encoding.UTF8.GetBytes(v.Source)) != v.SourceHash)
