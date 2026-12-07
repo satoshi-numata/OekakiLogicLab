@@ -66,11 +66,39 @@
                     <p class="history-status" role="status" aria-live="polite"></p>
                 </div>
                 <p class="no-result" hidden>該当する履歴がありません。別のキーワードで検索してください。</p>
-                <section id="v1-1-0" class="release">
+                <section id="v1-2-0" class="release">
                     <details open>
                         <summary>
                             <h2>
-                                <span class="release-meta"><span class="release-version">1.1.0</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-meta"><span class="release-version">1.2.0</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-title">実験広場で推論の進み方を見やすく、Web での公開</span>
+                            </h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>全体</h3>
+                                <ul>
+                                    <li>インストールせずに使えるように、GitHub Pages で公開するようにしました。</li>
+                                    <li>このアプリのライセンス（MIT）を定め、同梱している .NET の実行環境・Roslyn などのライセンス文を配布物に含めました。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>実験広場</h3>
+                                <ul>
+                                    <li>「実行」で、推論が 1 手ずつ見て追える速さで進むようにしました。1 手の中の書込み（マスの確定とタグ）を 0.2 秒ずつ順に表示し、次の手まで 0.7 秒あけます。「一時停止」「停止」を押すと、その手の残りの書込みをまとめて表示して止まります。</li>
+                                    <li>盤面のすぐ下に、表示中の手を作ったプラグインの名前（ライン単位なら行・列も）を表示するようにしました。実行中は「実行中のプラグイン」、履歴で前の手を選んだときは「この手のプラグイン」、「試す」の結果を表示している間は「試行中のプラグイン」と表示します。</li>
+                                    <li>実行中に、ページが履歴の一覧までスクロールして実行状態が見えなくなる問題を修正しました。現在の手は、履歴の一覧の中だけでスクロールして表示します。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <section id="v1-1-0" class="release">
+                    <details>
+                        <summary>
+                            <h2>
+                                <span class="release-meta"><span class="release-version">1.1.0</span> <time datetime="2026-12-07">2026年12月7日</time></span>
                                 <span class="release-title">アイコンとエディターの設定、常に最新のビルドでの実行</span>
                             </h2>
                         </summary>
