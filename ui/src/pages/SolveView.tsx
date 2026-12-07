@@ -90,6 +90,13 @@ export function SolveView({ params }: { params: URLSearchParams }) {
     setEditing(false);
     run.setPuzzle(next);
     updateSettings({ lastPuzzleId: id });
+    // Opened from a link to another puzzle (?puzzle=): drop it so a reload keeps this choice (no hashchange).
+    const [path, query = ''] = location.hash.split('?');
+    const rest = new URLSearchParams(query);
+    if (rest.has('puzzle') && rest.get('puzzle') !== id) {
+      rest.delete('puzzle');
+      history.replaceState(history.state, '', rest.size ? `${path}?${rest}` : path);
+    }
   };
 
   const branch = () => {

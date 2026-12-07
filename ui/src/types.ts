@@ -204,6 +204,8 @@ export interface Settings {
   watchdogMs: number;
   cellSize: number;
   lastPuzzleId: string | null;
+  /** The line puzzle chosen for 実行 in the studio (the first line puzzle when null or gone). */
+  lastLinePuzzleId: string | null;
   /** Folders made in the studio's explorer ('/'-joined paths). Folders holding a plugin are shown even if absent. */
   folders: string[];
 }
@@ -215,6 +217,7 @@ export const defaultSettings: Settings = {
   watchdogMs: 8000,
   cellSize: 26,
   lastPuzzleId: null,
+  lastLinePuzzleId: null,
   folders: [],
 };
 

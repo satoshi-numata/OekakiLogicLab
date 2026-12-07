@@ -1,5 +1,6 @@
-// The studio keeps the open plugin across reloads (per viewer, in localStorage); a link that names a plugin (?id=)
-// opens that one, and choosing another afterwards is what a reload keeps.
+// Choices kept across reloads: the plugin open in the studio (per viewer, in localStorage), the line puzzle chosen for
+// 実行 in the studio and the puzzle chosen in 実験広場 (both in the settings). A link that names a plugin (?id=) or a
+// puzzle (?puzzle=) opens that one, and choosing another afterwards is what a reload keeps.
 // Run with `playwright-cli -s=<session> run-code --filename=tests/studio-selection-browser.js`. The plugins are the
 // line template (no reasoning is written); a fresh browser context is used.
 async page => {
@@ -60,6 +61,47 @@ async page => {
     await tab.evaluate(() => localStorage.setItem('oekaki-logic-lab.studio-selected', 'Missing'));
     await reload();
     check('a remembered plugin that is gone falls back to the first in the list', (await current()) === 'Alpha', await current());
+
+    // ---- The line puzzle chosen for 実行 in the studio ------------------------------------------------------------------
+    for (const title of ['L1', 'L2', 'L3']) {
+      await tab.goto(base + '#/puzzles');
+      await tab.getByRole('button', { name: 'ラインの問題を作成', exact: true }).click();
+      await tab.getByLabel('題名').fill(title);
+      await tab.getByLabel('長さ（マス数）').fill('3');
+      await tab.getByLabel('ラインのヒント', { exact: true }).fill('1');
+      await tab.waitForFunction(() => document.querySelector('.validation')?.textContent.includes('構造上の問題はありません'), null, { timeout: 20000 });
+      await tab.getByRole('button', { name: '保存', exact: true }).click();
+      await tab.getByRole('navigation', { name: '問題の一覧' }).getByRole('button', { name: new RegExp(title) }).waitFor();
+    }
+    await tab.goto(base + '#/studio');
+    const linePicker = tab.getByLabel('ラインの問題', { exact: true });
+    const lineChoice = () => linePicker.evaluate(select => select.selectedOptions[0]?.textContent ?? '');
+    await linePicker.waitFor();
+    check('the first line puzzle is chosen at first', (await lineChoice()).startsWith('L1'), await lineChoice());
+    const l2 = await linePicker.evaluate(select => [...select.options].find(o => o.textContent.startsWith('L2')).value);
+    await linePicker.selectOption(l2);
+    await tab.waitForTimeout(300);
+    await reload();
+    await linePicker.waitFor();
+    await tab.waitForFunction(() => document.querySelector('[aria-label="ラインの問題"]')?.options.length >= 3);
+    check('a reload keeps the line puzzle chosen for 実行', (await lineChoice()).startsWith('L2'), await lineChoice());
+
+    // ---- The puzzle chosen in 実験広場, also after arriving by a link -----------------------------------------------------
+    await tab.goto(base + '#/lab');
+    const labPicker = tab.getByLabel('問題を選択', { exact: true });
+    await labPicker.waitFor();
+    const ids = await labPicker.evaluate(select => [...select.options].map(o => o.value));
+    check('実験広場 offers at least two puzzles', ids.length >= 2, ids);
+    await tab.goto(base + `#/lab?puzzle=${encodeURIComponent(ids[0])}`);
+    await reload();
+    await labPicker.waitFor();
+    check('a link with ?puzzle= opens the named puzzle', (await labPicker.inputValue()) === ids[0], await labPicker.inputValue());
+    await labPicker.selectOption(ids[1]);
+    await tab.waitForTimeout(300);
+    check('choosing another puzzle drops the link\'s ?puzzle=', !(await tab.evaluate(() => location.hash)).includes('puzzle='), await tab.evaluate(() => location.hash));
+    await reload();
+    await labPicker.waitFor();
+    check('a reload keeps the puzzle chosen in 実験広場', (await labPicker.inputValue()) === ids[1], await labPicker.inputValue());
 
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks };

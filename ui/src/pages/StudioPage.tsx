@@ -98,7 +98,12 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const executionReady = useWorker(executionWorker).state === 'ready';
   const [linePuzzles] = useData(async () => (await db.all('puzzles')).filter(p => puzzleKindOf(p) === 'line')
     .sort((a, b) => a.title.localeCompare(b.title, 'ja')), []);
-  const [linePuzzleId, setLinePuzzleId] = useState('');
+  // The line puzzle for 実行: the one chosen last time (kept in the settings across reloads), else the first.
+  const [linePuzzleId, setLinePuzzleId] = useState(settings.lastLinePuzzleId ?? '');
+  const chooseLinePuzzle = (id: string) => {
+    setLinePuzzleId(id);
+    void updateSettings({ lastLinePuzzleId: id });
+  };
   const [lineRun, setLineRun] = useState<LineRunState | null>(null);
   const [plugins, reloadPlugins] = useData(() => db.all('plugins'), []);
   // The plugin to open: the one the link names (?id=), else the one open last time (kept across reloads).
@@ -585,7 +590,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                     <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                     {kind === 'line' && (
                       <span className="line-run" role="group" aria-label="ラインの問題で実行">
-                        <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => setLinePuzzleId(e.target.value)} disabled={!linePuzzles?.length}>
+                        <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => chooseLinePuzzle(e.target.value)} disabled={!linePuzzles?.length}>
                           {linePuzzles?.length
                             ? linePuzzles.map(p => <option key={p.id} value={p.id}>{p.title}（長さ {p.width} · ヒント {p.rowClues[0]?.join(' ') || '0'}）</option>)
                             : <option value="">ラインの問題がありません</option>}
