@@ -584,8 +584,9 @@ async page => {
     check('IReadOnlyList without its using is explained: add using System.Collections.Generic',
       collection.includes('IReadOnlyList<>') && collection.includes('using System.Collections.Generic;'), collection);
     await tab.keyboard.press(`${mod}+z`);
-    check('the board and line templates bring in System.Collections.Generic (for IReadOnlyList<int> clues)',
-      referenceRecord.draft.includes('using System.Collections.Generic;') && lineSource.includes('using System.Collections.Generic;'), null);
+    check('the board and line templates bring in System.Collections.Generic (for IReadOnlyList<int> clues) and System.Linq',
+      referenceRecord.draft.includes('using System.Collections.Generic;') && lineSource.includes('using System.Collections.Generic;')
+        && referenceRecord.draft.includes('using System.Linq;') && lineSource.includes('using System.Linq;'), null);
     check('the templates explain in comments how to read the clues and their count',
       lineSource.includes('// IReadOnlyList<int> clues = line.Clues;') && lineSource.includes('line.Clues.Count')
         && referenceRecord.draft.includes('board.GetRow(y).Clues') && referenceRecord.draft.includes('board.GetColumn(x).Clues')

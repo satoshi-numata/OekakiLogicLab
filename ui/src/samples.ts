@@ -34,7 +34,8 @@ public static class ${className}
     // public static int Total(IReadOnlyList<int> clues) => clues.Sum();
 }
 `;
-  if (kind === 'completion') return `using OekakiLogic.Api;
+  if (kind === 'completion') return `using System.Linq;
+using OekakiLogic.Api;
 
 public class ${className} : CompletionPlugin
 {
@@ -51,6 +52,7 @@ public class ${className} : CompletionPlugin
 }
 `;
   if (kind === 'strategy') return `using System.Collections.Generic;
+using System.Linq;
 using OekakiLogic.Api;
 
 public class ${className} : StrategyPlugin
@@ -69,6 +71,7 @@ public class ${className} : StrategyPlugin
 `;
   if (kind === 'line') return `using System;
 using System.Collections.Generic;
+using System.Linq;
 using OekakiLogic.Api;
 
 // ライン単位の推論プラグインのひな形。行・列を 1 本ずつ受け取り、その行・列のマスを確定し、推論タグを書き込める。
@@ -102,6 +105,7 @@ public class ${className} : LineDeductionPlugin
 `;
   return `using System;
 using System.Collections.Generic;
+using System.Linq;
 using OekakiLogic.Api;
 
 // ボード単位の推論プラグインのひな形。盤面全体を読み、複数の行・列にまたがる推論も書ける。
