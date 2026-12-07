@@ -1,7 +1,7 @@
 // IndexedDB storage (design document 13.1). Sources and compiled artifacts are kept apart; artifacts are a cache
 // keyed by hash, rebuilt by compiling the plugin again.
 import {
-  defaultSettings, type ArtifactRecord, type PluginRecord, type PuzzleRecord,
+  defaultSettings, roleOfKind, type ArtifactRecord, type FileKind, type PluginRecord, type PuzzleRecord,
   type RunRecord, type Settings, type Trace, type ValidationReport,
 } from './types';
 import {
@@ -212,6 +212,29 @@ export class Database {
       put('plugins', { ...unbuilt, id: to, draft, draftUpdatedAt: new Date().toISOString() });
       if (build && !shared) remove('artifacts', build.artifactHash);
       put('settings', renameInSettings(settings, new Map([[from, to]])));
+    });
+  }
+
+  /**
+   * Changes a file's kind (its parent class): a plugin of another role, or a general class. The source is kept as it
+   * is. Its build is dropped, as before a compile, since it was checked against the old kind; its compiled code goes
+   * too, unless another plugin's build uses it. The run settings drop it where its new role no longer fits (the lineup
+   * holds Deductions; the completion and strategy slots their own roles). Run records keep the role it had when they ran.
+   */
+  async changeKind(id: string, kind: FileKind): Promise<void> {
+    const plugin = await this.get('plugins', id);
+    if (!plugin) throw new Error(`${id} が見つかりません。`);
+    const settings = await this.settings();
+    const { build, unit: _unit, ...rest } = plugin;
+    const role = roleOfKind(kind);
+    const shared = build && (await this.all('plugins')).some(p => p.id !== id && p.build?.artifactHash === build.artifactHash);
+    await this.batch((put, remove) => {
+      put('plugins', { ...rest, role, ...(kind === 'board' || kind === 'line' ? { unit: kind } : {}) });
+      if (build && !shared) remove('artifacts', build.artifactHash);
+      put('settings', { ...settings,
+        completion: settings.completion === id && role !== 'completion' ? null : settings.completion,
+        strategy: settings.strategy === id && role !== 'strategy' ? null : settings.strategy,
+        lineup: role === 'deduction' ? settings.lineup : settings.lineup.filter(e => e.pluginId !== id) });
     });
   }
 

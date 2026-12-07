@@ -8,7 +8,7 @@ import type { Database } from './db';
 import { decodeBase64, type CompilerClient, type ExecutionClient, type Marker } from './dotnet';
 import { fileName, simpleName } from './files';
 import { now, sha256 } from './model';
-import { COMPILER, isClassFile, PLUGIN_API_VERSION, roleLabels, type ClassSource, type PluginBuild, type PluginRecord, type PluginRole } from './types';
+import { COMPILER, isClassFile, kindLabels, kindOf, PLUGIN_API_VERSION, type ClassSource, type PluginBuild, type PluginRecord, type PluginRole } from './types';
 
 export interface BuildServices {
   db: Database;
@@ -73,7 +73,11 @@ export async function buildPlugin({ db, compiler, exec, watchdogMs }: BuildServi
   if (result.status === 'contract') return { ok: false, message: result.message, markers: result.markers };
   const role = (plugin.role ?? 'deduction') as PluginRole;
   if (result.role !== role)
-    return { ok: false, message: `このプラグインの種類は ${roleLabels[role]} です。ソースの役割を確認してください。`, markers: result.markers };
+    return {
+      ok: false, markers: result.markers,
+      message: `このファイルの種類は ${kindLabels[kindOf(plugin)]} ですが、ソースは ${kindLabels[kindOf({ role: result.role, unit: result.unit ?? undefined })]} です。`
+        + 'ソースのほうが正しければ、エディタの上の「親クラス」で種類を変えてください。',
+    };
   // As in C#, the class is named after its file.
   if (simpleName(result.entryType) !== id)
     return { ok: false, message: `クラス名 ${simpleName(result.entryType)} を、ファイル名 ${fileName(id)} と同じ ${id} にしてください。`, markers: result.markers };

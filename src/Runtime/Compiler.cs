@@ -366,7 +366,7 @@ public static partial class CompilerService
             {
                 status = "contract",
                 message = entries.Length == 0
-                    ? "Deduction・Completion・Strategy のいずれかを実装した、引数なしで生成できる public クラスを1つ定義してください。"
+                    ? "Deduction・Completion・Strategy のいずれかを実装した、引数なしで生成できる public クラスを1つ定義してください。ヘルパー関数などをまとめるだけのクラスなら、エディタの上の「親クラス」で「なし（一般クラス）」を選んでください（ほかのプラグインから使えるようになります）。"
                     : "1 つの版に指定できる実装クラスと役割は各 1 つです。",
                 markers = Markers(InFile(emit.Diagnostics, tree)),
             });

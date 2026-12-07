@@ -7,7 +7,7 @@ import { applyEditorSettings, editorOptions, formatOnPaste, monaco, setClassesPr
 import { rubberBand } from '../rubberBand';
 import { useEditorSettings } from '../editorSettings';
 import { pluginTemplate } from '../samples';
-import { isClassFile, kindLabels, kindOf, puzzleKindOf, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
+import { isClassFile, kindLabels, kindOf, puzzleKindOf, roleOfKind, type FileKind, type PluginBuild, type PluginRecord } from '../types';
 import { LineRunView, type LineRun } from '../components/LineRunView';
 import { Divider } from '../components/Divider';
 import { PluginExplorer } from '../components/PluginExplorer';
@@ -15,7 +15,7 @@ import { NewFolderDialog } from '../components/NewFolderDialog';
 import { allFolders, baseName, classNameError, fileName, folderNameError, joinPath, movedPath, parentOf, renameClass, simpleName } from '../files';
 import { identifierRanges } from '../outline';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
+import { NewPluginDialog, parentClasses, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { JumpMenu } from '../components/JumpMenu';
 import { EditorSettingsMenu } from '../components/EditorSettingsMenu';
@@ -354,6 +354,14 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
 
   const currentModel = () => (selected ? models.current.get(selected.id) ?? null : null);
 
+  // The open file is checked again when the general classes come or go (a file made one, or one changed to or from
+  // one), since they are compiled with it: a name they declare is found, or no longer found.
+  const classIds = sorted.filter(isClassFile).map(p => p.id).join('\n');
+  useEffect(() => {
+    const model = currentModel();
+    if (model) diagnose(model);
+  }, [classIds]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // ---- Actions ------------------------------------------------------------------------------
   const create = async (p: NewPlugin) => {
     if ((await db.all('plugins')).some(other => other.id.toLowerCase() === p.id.toLowerCase())) {
@@ -553,6 +561,34 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     return true;
   };
 
+  /**
+   * Changes the open file's kind (its parent class), for a file made as the wrong kind: a helper made as a plugin, say,
+   * which no other plugin can use until it is a general class. The source stays as it is. The build is dropped (a live
+   * run in 実験広場 that uses the plugin is reset first), so the next run or ビルド compiles it as the new kind.
+   */
+  const changeKind = async (kind: FileKind) => {
+    const plugin = selected;
+    if (!plugin || kindOf(plugin) === kind) return;
+    clearTimeout(saveTimer.current);
+    await pendingSave.current?.();
+    const reset = await run.discardIfUsing(plugin.id);
+    try {
+      await db.changeKind(plugin.id, kind);
+    } catch (e) {
+      notify(`種類を変更できませんでした: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      return;
+    }
+    if (lineRun?.pluginId === plugin.id) setLineRun(null);
+    setCompileState({ kind: 'idle' });
+    await updateSettings(await db.settings());
+    reloadPlugins();
+    dataChanged();
+    const parent = parentClasses[kind];
+    notify(`${fileName(plugin.id)} の種類を ${parent.label} に変更しました。`
+      + (kind === 'class' ? 'ほかのプラグインから使えます（ビルドで一緒にコンパイルされます）。' : `ソースの親クラスを ${parent.name} にしてください。`)
+      + (reset ? '（このプラグインを使っていた実験広場の推論はリセットしました）' : ''));
+  };
+
   /** Why the folder `path` cannot be renamed to `name`, or null (the same name is no change). */
   const folderRenameError = (path: string, name: string) =>
     name === baseName(path) ? null : folderNameError(name, parentOf(path), folders.filter(f => f !== path));
@@ -719,6 +755,13 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                 <div className="actions">
                   <JumpMenu editor={editorInstance} />
                   <EditorSettingsMenu />
+                  <label className="file-kind" title="このファイルの種類。作った後でも変えられます（ソースはそのまま、ビルドはやり直し）。ヘルパーをまとめたクラスは「なし（一般クラス）」にすると、ほかのプラグインから使えます。">
+                    <span>親クラス</span>
+                    <select aria-label="このファイルの親クラス（種類）" value={kind} onChange={e => void changeKind(e.target.value as FileKind)}
+                      disabled={compileState.kind === 'busy' || shownLineRun?.kind === 'busy'}>
+                      {(Object.keys(parentClasses) as FileKind[]).map(k => <option key={k} value={k}>{parentClasses[k].name}（{parentClasses[k].label}）</option>)}
+                    </select>
+                  </label>
                   <span className="toolbar-end">
                     <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                     <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
