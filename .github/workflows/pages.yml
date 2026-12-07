@@ -1,9 +1,8 @@
 name: Deploy to GitHub Pages
 # Builds dist/wwwroot from a clean checkout and publishes it with GitHub Pages.
-# Pushes to main deploy; a manual run on another branch only checks that the site builds.
+# Every push builds the site; only main is deployed (the github-pages environment allows main only).
 on:
   push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read

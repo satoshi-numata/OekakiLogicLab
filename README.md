@@ -128,7 +128,7 @@ node --test tests/trace.test.mjs tests/audit-regression.test.mjs tests/outline.t
 
 ## GitHub Pages で公開する
 
-`main` に push すると、`.github/workflows/pages.yml` がまっさらな環境で `npm ci` と `npm run build` を行い、`dist/wwwroot` を GitHub Pages に公開します（<https://satoshi-numata.github.io/OekakiLogicLab/>）。ほかのブランチでは、Actions の画面から手動で実行するとビルドだけを確かめられます（公開はしません）。リポジトリの Settings → Pages の Source は「GitHub Actions」にしておきます。
+`main` に push すると、`.github/workflows/pages.yml` がまっさらな環境で `npm ci` と `npm run build` を行い、`dist/wwwroot` を GitHub Pages に公開します（<https://satoshi-numata.github.io/OekakiLogicLab/>）。ほかのブランチへの push では、ビルドできることだけを確かめます（公開はしません）。リポジトリの Settings → Pages の Source は「GitHub Actions」にしておきます。
 
 - `dist/` はコミットしません。.NET は内容に応じたファイル名を作るので、手元の `dist/` に上書きでビルドすると古いファイルが残ります。公開するのはワークフローのビルドだけです。
 - Jekyll は通しません（`_framework/` は Jekyll では公開されないため）。
