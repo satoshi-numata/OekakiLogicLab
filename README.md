@@ -6,7 +6,7 @@
 
 [第6段階報告書（スタジオの UI・UX）](docs/phase-6-report.html) · [第5段階報告書（全体監査）](docs/phase-5-report.html) · [第4段階報告書](docs/phase-4-report.html) · [第3段階報告書](docs/phase-3-report.html) · [第2段階報告書](docs/phase-2-report.html) · [第1段階報告書](docs/phase-1-report.html) · [第0段階報告書](docs/phase-0-report.html) · [企画・技術設計書](docs/nonogram_reasoning_lab_project_spec.html) · [開発規則（AGENTS.md）](AGENTS.md)
 
-バージョンは `package.json` の `version` です（現在 1.1.0）。画面上部のアプリ名の右にバージョン番号と「改訂履歴」へのリンク（[ui/history/index.html](ui/history/index.html)、別のタブで開きます）が出ます。
+バージョンは `package.json` の `version` です（現在 1.0.0）。画面上部のアプリ名の右にバージョン番号と「改訂履歴」へのリンク（[ui/history/index.html](ui/history/index.html)、別のタブで開きます）が出ます。
 
 ## 起動
 
