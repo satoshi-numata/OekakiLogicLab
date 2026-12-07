@@ -140,6 +140,7 @@ playwright-cli -s=oekaki-check run-code --filename=tests/validator-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/plugin-roles-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/audit-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/studio-browser.js
+playwright-cli -s=oekaki-check run-code --filename=tests/studio-selection-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/jump-menu-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/editor-settings-browser.js
 playwright-cli -s=oekaki-check run-code --filename=tests/deduction-units-browser.js

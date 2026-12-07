@@ -35,6 +35,12 @@ const SIDE_MIN = 260, LIST_MIN = 70, REFERENCE_MIN = 180, BOTTOM_MIN = 110, EDIT
 /** Dragging the bottom panel lower than this folds it to its tab bar. */
 const COLLAPSE_AT = 60;
 
+/** The plugin open in the editor, so a reload opens it again (per viewer). */
+const SELECTED_KEY = 'oekaki-logic-lab.studio-selected';
+function loadSelected(): string | null {
+  try { return localStorage.getItem(SELECTED_KEY); } catch { return null; }
+}
+
 function loadLayout(): StudioLayout {
   try {
     const stored = JSON.parse(localStorage.getItem(LAYOUT_KEY) ?? '{}') as Partial<StudioLayout>;
@@ -95,7 +101,15 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   const [linePuzzleId, setLinePuzzleId] = useState('');
   const [lineRun, setLineRun] = useState<LineRunState | null>(null);
   const [plugins, reloadPlugins] = useData(() => db.all('plugins'), []);
-  const [selectedId, setSelectedId] = useState<string | null>(params.get('id'));
+  // The plugin to open: the one the link names (?id=), else the one open last time (kept across reloads).
+  const [selectedId, setSelectedId] = useState<string | null>(() => params.get('id') ?? loadSelected());
+  useEffect(() => {
+    if (!selectedId) return;
+    try { localStorage.setItem(SELECTED_KEY, selectedId); } catch { /* a per-viewer convenience: ignore blocked storage */ }
+    // Opened from a link to another plugin: drop the ?id= so a reload keeps this choice (no hashchange, no re-route).
+    const linked = new URLSearchParams(location.hash.split('?')[1] ?? '').get('id');
+    if (linked !== null && linked !== selectedId) history.replaceState(history.state, '', '#/studio');
+  }, [selectedId]);
   const [markers, setMarkerList] = useState<Marker[] | null>(null);
   const [compileState, setCompileState] = useState<CompileState>({ kind: 'idle' });
   const [creatingOpen, setCreatingOpen] = useState(false);
