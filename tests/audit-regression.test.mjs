@@ -261,7 +261,7 @@ function fakeDb(plugins) {
 }
 /** A compiler that records what it builds and answers with a fixed result. */
 const fakeCompiler = result => {
-  const compiler = { sources: [], build: async source => { compiler.sources.push(source); return result; } };
+  const compiler = { sources: [], classes: [], build: async (source, _name, classes) => { compiler.sources.push(source); compiler.classes.push(classes); return result; } };
   return compiler;
 };
 const compiled = { status: 'ok', role: 'deduction', unit: 'board', entryType: 'p', image: Buffer.from([7, 7]).toString('base64'), markers: [] };
@@ -319,6 +319,24 @@ test('a plugin whose source changed since its last build is built (old build del
   assert.deepEqual(exec.starts[0].plugins, [{ role: 'deduction', pluginId: 'p', artifactHash: stored.build.artifactHash }]);
   assert.deepEqual(controller.state.trace.plugins, [{ role: 'deduction', pluginId: 'p' }], 'the record names the plugin only');
   assert.match(controller.state.notice, /p をビルドしてから開始しました/);
+  exec.pending[0].resolve(solved);
+  await stepping;
+});
+
+test('a general class is compiled with every plugin; when it changes, the plugin is built again before the run', async () => {
+  const exec = fakeExecution();
+  const helper = { id: 'Helpers', role: 'class', draft: 'static class Helpers { /* new */ }' };
+  const built = { ...builtP(), classes: [{ id: 'Helpers', source: 'static class Helpers {}' }] };
+  const db = fakeDb([{ id: 'p', draft: 'class p {}', build: built }, helper]);
+  const compiler = fakeCompiler(compiled);
+  const controller = new RunController(db, compiler, exec, withP);
+  controller.setPuzzle(puzzle);
+  const stepping = controller.step();
+  await until(() => exec.pending.length === 1);
+  assert.deepEqual(compiler.sources, ['class p {}'], 'the plugin is built again though its own source is the same');
+  assert.deepEqual(compiler.classes, [[{ id: 'Helpers', source: 'static class Helpers { /* new */ }' }]]);
+  assert.deepEqual(db.stores.plugins.get('p').build.classes, [{ id: 'Helpers', source: 'static class Helpers { /* new */ }' }]);
+  assert.equal(db.stores.plugins.get('Helpers').build, undefined, 'a general class is never built by itself');
   exec.pending[0].resolve(solved);
   await stepping;
 });

@@ -8,6 +8,7 @@ import 'monaco-editor/esm/vs/editor/contrib/comment/browser/comment.js';
 import 'monaco-editor/esm/vs/basic-languages/csharp/csharp.contribution.js';
 import { conf as csharpConfiguration } from 'monaco-editor/esm/vs/basic-languages/csharp/csharp.js';
 import type { CompilerClient, Marker, TextChange } from './dotnet';
+import type { ClassSource } from './types';
 import { markdownOf, resolve } from './reference/apiReference';
 import { editorSettings, FONT_STACKS, formatStyle, OVERSCROLL_RATIOS, resolveTheme, type EditorSettings } from './editorSettings';
 
@@ -16,6 +17,11 @@ export { monaco };
 let registered = false;
 /** The compiler when it is ready (null while it starts or restarts). */
 let currentCompiler: () => CompilerClient | null = () => null;
+/** The general classes compiled with the file a model holds (set by the studio), so completion and hover know them. */
+let classesOf: (model: monaco.editor.ITextModel) => ClassSource[] = () => [];
+export function setClassesProvider(provider: (model: monaco.editor.ITextModel) => ClassSource[]) {
+  classesOf = provider;
+}
 
 export function setupMonaco(getCompiler: () => CompilerClient | null) {
   if (registered) return;
@@ -37,7 +43,7 @@ export function setupMonaco(getCompiler: () => CompilerClient | null) {
       const compiler = getCompiler();
       if (!compiler) return undefined;
       const version = model.getVersionId();
-      const response = await compiler.complete(model.getValue(), model.getOffsetAt(position));
+      const response = await compiler.complete(model.getValue(), model.getOffsetAt(position), classesOf(model));
       if (version !== model.getVersionId() || token.isCancellationRequested) return undefined;
       const range = monaco.Range.fromPositions(model.getPositionAt(response.start), model.getPositionAt(response.end));
       const kinds = monaco.languages.CompletionItemKind as unknown as Record<string, monaco.languages.CompletionItemKind>;
@@ -60,7 +66,7 @@ export function setupMonaco(getCompiler: () => CompilerClient | null) {
       const word = model.getWordAtPosition(position);
       if (!compiler || !word) return undefined;
       const version = model.getVersionId();
-      const entry = resolve(await compiler.symbolAt(model.getValue(), model.getOffsetAt(position)));
+      const entry = resolve(await compiler.symbolAt(model.getValue(), model.getOffsetAt(position), classesOf(model)));
       if (!entry || version !== model.getVersionId() || token.isCancellationRequested) return undefined;
       return {
         range: new monaco.Range(position.lineNumber, word.startColumn, position.lineNumber, word.endColumn),

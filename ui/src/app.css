@@ -267,6 +267,8 @@ main:has(.studio-workspace) { padding: 0; height: calc(100vh - 60px); min-height
 .tree-chevron.folded { transform: rotate(-90deg); }
 .tree-folder-icon { display: inline-grid; place-items: center; color: #c08a1e; flex: none; }
 .tree-file-icon { display: inline-grid; place-items: center; color: #bc85ff; flex: none; }
+/* A general class (no parent class), compiled with every plugin. */
+.tree-file-icon.is-class { color: #3b82c4; }
 .tree-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; }
 .tree-row.is-folder .tree-name { font-family: inherit; font-size: 13px; }
 .tree-row.is-folder.is-target .tree-name { text-decoration: underline; text-decoration-color: #c9d8d3; text-underline-offset: 3px; }

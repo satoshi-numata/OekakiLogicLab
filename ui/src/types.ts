@@ -77,13 +77,24 @@ export const roleLabels = { deduction: 'Deduction（推論）', completion: 'Com
 export type DeductionUnit = 'board' | 'line';
 /** What a person picks when creating a plugin: a role, with the Deduction role split by unit. */
 export type PluginKind = DeductionUnit | 'completion' | 'strategy';
-export const kindLabels: Record<PluginKind, string> = {
+/**
+ * What a file in the studio is: a plugin of one of the kinds, or a general class ('class'): a class with no parent
+ * class, for helper functions and the like. A general class is never built or run by itself: it is compiled with every
+ * plugin, so any plugin can use it.
+ */
+export type FileKind = PluginKind | 'class';
+/** A file's role: a plugin's role, or 'class' for a general class. */
+export type FileRole = PluginRole | 'class';
+export const kindLabels: Record<FileKind, string> = {
   board: 'Deduction（ボード単位）', line: 'Deduction（ライン単位）', completion: 'Completion（完成判定）', strategy: 'Strategy（選択戦略）',
+  class: '一般クラス',
 };
-/** The kind of a plugin. Deductions without a recorded unit (API v1/v2) read the board. */
-export const kindOf = (p: { role?: PluginRole; unit?: DeductionUnit }): PluginKind =>
-  (p.role ?? 'deduction') === 'deduction' ? (p.unit ?? 'board') : (p.role as 'completion' | 'strategy');
-export const roleOfKind = (kind: PluginKind): PluginRole => (kind === 'board' || kind === 'line' ? 'deduction' : kind);
+/** The kind of a file. Deductions without a recorded unit (API v1/v2) read the board. */
+export const kindOf = (p: { role?: FileRole; unit?: DeductionUnit }): FileKind =>
+  (p.role ?? 'deduction') === 'deduction' ? (p.unit ?? 'board') : (p.role as 'completion' | 'strategy' | 'class');
+export const roleOfKind = (kind: FileKind): FileRole => (kind === 'board' || kind === 'line' ? 'deduction' : kind);
+/** A general class (no parent class): compiled with every plugin, never built or run by itself. */
+export const isClassFile = (p: { role?: FileRole }) => p.role === 'class';
 /**
  * A plugin as a run names it: its ID and role. A run does not name the code: before it starts, every plugin whose
  * source changed since its last build is built again, so it always uses the latest builds.
@@ -148,7 +159,8 @@ export interface PuzzleRecord extends PuzzleBody {
 }
 
 export interface PluginRecord {
-  role?: PluginRole;
+  /** Absent for a Deduction (older data); 'class' for a general class, which is never built. */
+  role?: FileRole;
   /** For a Deduction: the unit chosen at creation, then the one its latest compile reported. */
   unit?: DeductionUnit;
   /** The C# class name, which is also the file name (`${id}.cs`). Unique among the plugins, ignoring case. */
@@ -176,7 +188,12 @@ export interface PluginBuild {
   compiledAt: string;
   /** What the plugin's Describe() returned after the compile (null for a v1 plugin or when the call failed). */
   description?: string | null;
+  /** The general classes compiled with it, by ID (ordinal order): a change to them makes the build out of date. */
+  classes?: ClassSource[];
 }
+
+/** A general class as compiled with a plugin: its ID (class name; the file is `${id}.cs`) and source. */
+export interface ClassSource { id: string; source: string }
 
 export interface ArtifactRecord { hash: string; image: Uint8Array; entryType: string }
 

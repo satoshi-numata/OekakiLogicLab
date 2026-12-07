@@ -13,19 +13,22 @@ using OekakiLogic.Runtime;
 /// which code ran: as in the app, the rerun uses each plugin's latest build, here the one in the backup. A backup of
 /// schemaVersion 2 holds each plugin's last compile (<c>plugins[].build</c>); one of schemaVersion 1 holds numbered
 /// versions (<c>pluginVersions</c>), of which the latest is used. The rebuilt artifact must have the hash the backup
-/// recorded for that build, so the source compiled is the one the backup's build came from.
+/// recorded for that build, so the source compiled is the one the backup's build came from. A build also records the
+/// general classes (files with no parent class) it was compiled with (<c>build.classes</c>); they are compiled with it.
 /// </summary>
 internal static class TrustedBuilds
 {
     private sealed record SavedBuild(string PluginId, string? Version, string Source, string SourceHash,
-        string ArtifactHash, string EntryType, int ApiVersion, string? Role)
+        string ArtifactHash, string EntryType, int ApiVersion, string? Role, SavedClass[]? Classes = null)
     {
         /// <summary>The assembly name the browser compiled with (part of the artifact).</summary>
         public string AssemblyName => "Plugin_" + Regex.Replace(PluginId, "[^A-Za-z0-9_]", "_")
             + (Version is null ? "_" + SourceHash.Replace("sha256:", "")[..12] : "_v" + Version);
     }
 
-    private sealed record StoredBuild(string Source, string SourceHash, string ArtifactHash, string EntryType, int ApiVersion, string? Role);
+    /// <summary>A general class compiled with a build: its ID (class and file name without .cs) and source.</summary>
+    private sealed record SavedClass(string Id, string Source);
+    private sealed record StoredBuild(string Source, string SourceHash, string ArtifactHash, string EntryType, int ApiVersion, string? Role, SavedClass[]? Classes);
     private sealed record SavedPlugin(string Id, StoredBuild? Build);
 
     public static async Task<List<PluginBinding>> Build(IReadOnlyList<PluginRef> plugins, string backup) =>
@@ -44,7 +47,7 @@ internal static class TrustedBuilds
             return versions.Deserialize<SavedBuild[]>(web)!;
         return root.GetProperty("plugins").Deserialize<SavedPlugin[]>(web)!
             .Where(p => p.Build is not null)
-            .Select(p => new SavedBuild(p.Id, null, p.Build!.Source, p.Build.SourceHash, p.Build.ArtifactHash, p.Build.EntryType, p.Build.ApiVersion, p.Build.Role))
+            .Select(p => new SavedBuild(p.Id, null, p.Build!.Source, p.Build.SourceHash, p.Build.ArtifactHash, p.Build.EntryType, p.Build.ApiVersion, p.Build.Role, p.Build.Classes))
             .ToArray();
     }
 
@@ -74,7 +77,8 @@ internal static class TrustedBuilds
                 throw new InvalidDataException($"{v.PluginId} のソース・API の記録が一致しません。");
             using var workspace = new AdhocWorkspace();
             var references = manifest.Select(file => images[file]);
-            var doc = PluginProject.Create(workspace, references).WithText(SourceText.From(v.Source));
+            var classes = (v.Classes ?? []).Select(c => new PluginProject.ClassFile(c.Id + ".cs", c.Source));
+            var doc = PluginProject.Create(workspace, references, classes).WithText(SourceText.From(v.Source));
             var name = v.AssemblyName;
             var compilation = await doc.Project.GetCompilationAsync() ?? throw new InvalidDataException("コンパイルできません。");
             using var output = new MemoryStream();

@@ -6,7 +6,7 @@
 import type { Database } from './db';
 import { ExecutionError, WatchdogError, WorkerStoppedError, type CompilerClient, type ExecutionClient, type TryResult } from './dotnet';
 import { initialRows, newId, now, puzzleBody } from './model';
-import { buildPlugin, needsBuild } from './pluginBuild';
+import { buildPlugin, classSources, needsBuild } from './pluginBuild';
 import { boardAt, hostTermination, isTerminal as terminal } from './trace';
 import { refOf } from './builds';
 import type { PluginRef, PluginRole, LogEntry, PluginStatistics, PuzzleRecord, RunRecord, Settings, TagEntry, Trace } from './types';
@@ -128,7 +128,7 @@ export class RunController {
     for (const { id, role } of selected) {
       let plugin = await this.db.get('plugins', id);
       if (!plugin) throw new Error(`${id} が見つかりません。`);
-      if (needsBuild(plugin)) {
+      if (needsBuild(plugin, classSources(await this.db.all('plugins')))) {
         const outcome = await buildPlugin({ db: this.db, compiler: this.compiler, exec: this.exec, watchdogMs: this.watchdog() }, id, plugin.draft);
         built.push(id);
         if (!outcome.ok) throw new Error(`${id} をビルドできなかったため、実行していません（${outcome.message}）。「プラグインの開発」で ${id} を開き、ビルド結果を確認してください。`);

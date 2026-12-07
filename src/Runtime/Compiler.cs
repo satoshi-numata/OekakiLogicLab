@@ -26,16 +26,24 @@ public static partial class CompilerService
     private static readonly List<MetadataReference> References = [];
     private static Document? document;
     private static string? previousSource;
+    private static string? previousClasses;
 
     [JSExport]
     public static void AddReference(byte[] bytes) =>
         References.Add(MetadataReference.CreateFromImage(bytes));
 
-    private static Document GetDocument(string source)
+    /// <summary>
+    /// The edited source's document. <paramref name="classes"/> is the general classes compiled with it, as JSON
+    /// (<c>[{"name":"Helpers.cs","source":"…"}]</c>, without the edited file itself); null keeps the last ones.
+    /// </summary>
+    private static Document GetDocument(string source, string? classes = null)
     {
-        if (document is null)
+        if (document is null || (classes is not null && classes != previousClasses))
         {
-            document = PluginProject.Create(new AdhocWorkspace(), References);
+            var files = classes is null ? [] : ClassFiles(classes);
+            document = PluginProject.Create(new AdhocWorkspace(), References, files);
+            previousClasses = classes ?? previousClasses;
+            previousSource = null;
         }
         if (source != previousSource)
         {
@@ -45,9 +53,29 @@ public static partial class CompilerService
         return document;
     }
 
-    private static async Task<Compilation> Compile(string source) =>
-        await GetDocument(source).Project.GetCompilationAsync()
-        ?? throw new InvalidOperationException("Roslyn could not create a compilation.");
+    private static PluginProject.ClassFile[] ClassFiles(string json)
+    {
+        using var parsed = JsonDocument.Parse(json);
+        return parsed.RootElement.EnumerateArray()
+            .Select(e => new PluginProject.ClassFile(e.GetProperty("name").GetString()!, e.GetProperty("source").GetString()!)).ToArray();
+    }
+
+    private static async Task<(Compilation Compilation, SyntaxTree Tree)> Compile(string source, string? classes = null)
+    {
+        var doc = GetDocument(source, classes);
+        var compilation = await doc.Project.GetCompilationAsync()
+            ?? throw new InvalidOperationException("Roslyn could not create a compilation.");
+        return (compilation, await doc.GetSyntaxTreeAsync() ?? throw new InvalidOperationException("Roslyn could not parse the source."));
+    }
+
+    /// <summary>The edited file's own problems (those in the general classes compiled with it are not shown in its editor).</summary>
+    private static IEnumerable<Diagnostic> InFile(IEnumerable<Diagnostic> diagnostics, SyntaxTree tree) =>
+        diagnostics.Where(d => !d.Location.IsInSource || d.Location.SourceTree == tree);
+
+    /// <summary>The general classes (file names) that have compile errors.</summary>
+    private static string[] ClassesWithErrors(IEnumerable<Diagnostic> diagnostics, SyntaxTree tree) =>
+        diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource && d.Location.SourceTree != tree)
+            .Select(d => d.Location.SourceTree!.FilePath).Distinct().Order(StringComparer.Ordinal).ToArray();
 
     private static object[] Markers(IEnumerable<Diagnostic> diagnostics) =>
         diagnostics.Where(d => d.Severity is DiagnosticSeverity.Error or DiagnosticSeverity.Warning)
@@ -120,8 +148,11 @@ public static partial class CompilerService
     private static partial System.Text.RegularExpressions.Regex InferWithToken();
 
     [JSExport]
-    public static async Task<string> Diagnose(string source) =>
-        JsonSerializer.Serialize(Markers((await Compile(source)).GetDiagnostics()));
+    public static async Task<string> Diagnose(string source, string classes)
+    {
+        var (compilation, tree) = await Compile(source, classes);
+        return JsonSerializer.Serialize(Markers(InFile(compilation.GetDiagnostics(), tree)));
+    }
 
     /// <summary>Formats the whole source in the editor's style (see <see cref="FormattingOptions"/>).</summary>
     [JSExport]
@@ -175,9 +206,9 @@ public static partial class CompilerService
     }
 
     [JSExport]
-    public static async Task<string> Complete(string source, int offset)
+    public static async Task<string> Complete(string source, int offset, string classes)
     {
-        var doc = GetDocument(source);
+        var doc = GetDocument(source, classes);
         var start = offset;
         var end = offset;
         while (start > 0 && SyntaxFacts.IsIdentifierPartCharacter(source[start - 1])) start--;
@@ -211,9 +242,9 @@ public static partial class CompilerService
     /// Overrides resolve to the base member, and the person's locals, parameters, fields and properties to their API type.
     /// </summary>
     [JSExport]
-    public static async Task<string> SymbolAt(string source, int offset)
+    public static async Task<string> SymbolAt(string source, int offset, string classes)
     {
-        var doc = GetDocument(source);
+        var doc = GetDocument(source, classes);
         var position = Math.Clamp(offset, 0, source.Length);
         if (position > 0 && SyntaxFacts.IsIdentifierPartCharacter(source[position - 1])
             && (position == source.Length || !SyntaxFacts.IsIdentifierPartCharacter(source[position])))
@@ -285,20 +316,46 @@ public static partial class CompilerService
     }
 
     /// <summary>
-    /// Emits a deterministic DLL. The entry type is found from symbols (the assembly is not loaded here):
-    /// exactly one public, concrete class with one supported role and a public parameterless constructor.
+    /// Emits a deterministic DLL of the plugin and the general classes (<paramref name="classes"/>, as for
+    /// <see cref="GetDocument"/>). The entry type is found from symbols (the assembly is not loaded here): exactly one
+    /// public, concrete class with one supported role and a public parameterless constructor. Markers are the plugin's
+    /// own; general classes with errors are named in <c>classErrors</c>.
     /// </summary>
     [JSExport]
-    public static Task<string> Build(string source, string assemblyName) => Emit(source, assemblyName);
+    public static Task<string> Build(string source, string assemblyName, string classes) => Emit(source, assemblyName, classes);
 
-    private static async Task<string> Emit(string source, string assemblyName)
+    /// <summary>
+    /// Compiles a general class with the other general classes (<paramref name="classes"/>, as for
+    /// <see cref="GetDocument"/>) to check it, keeping no code: <c>ok</c> when the compilation emits. Markers are the
+    /// file's own; the other general classes with errors are named in <c>classErrors</c>, and <c>types</c> lists the
+    /// types the file declares outside other types.
+    /// </summary>
+    [JSExport]
+    public static async Task<string> CheckClass(string source, string classes)
     {
-        var compilation = (await Compile(source)).WithAssemblyName(assemblyName);
+        var (compilation, tree) = await Compile(source, classes);
+        var emit = compilation.Emit(Stream.Null);
+        var root = await tree.GetRootAsync();
+        var types = root.DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<BaseTypeDeclarationSyntax>().Select(t => t.Identifier.ValueText).Distinct().ToArray();
+        return JsonSerializer.Serialize(new
+        {
+            ok = emit.Success, markers = Markers(InFile(emit.Diagnostics, tree)), classErrors = ClassesWithErrors(emit.Diagnostics, tree), types,
+        });
+    }
+
+    private static async Task<string> Emit(string source, string assemblyName, string classes)
+    {
+        var (compiled, tree) = await Compile(source, classes);
+        var compilation = compiled.WithAssemblyName(assemblyName);
         var contracts = Contracts.Select(c => (Type: compilation.GetTypeByMetadataName(c.Type), c.Role)).ToArray();
         using var image = new MemoryStream();
         var emit = compilation.Emit(image);
         if (!emit.Success)
-            return JsonSerializer.Serialize(new { status = "compile", markers = Markers(emit.Diagnostics) });
+            return JsonSerializer.Serialize(new
+            {
+                status = "compile", markers = Markers(InFile(emit.Diagnostics, tree)), classErrors = ClassesWithErrors(emit.Diagnostics, tree),
+            });
         var entries = AllTypes(compilation.Assembly.GlobalNamespace)
             .Where(t => t.TypeKind == TypeKind.Class && !t.IsAbstract && !t.IsGenericType && IsPublic(t)
                 && t.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public))
@@ -311,7 +368,7 @@ public static partial class CompilerService
                 message = entries.Length == 0
                     ? "Deduction・Completion・Strategy のいずれかを実装した、引数なしで生成できる public クラスを1つ定義してください。"
                     : "1 つの版に指定できる実装クラスと役割は各 1 つです。",
-                markers = Markers(emit.Diagnostics),
+                markers = Markers(InFile(emit.Diagnostics, tree)),
             });
         // A Deduction names its unit by its base class.
         var unit = entries[0].Role != "deduction" ? null : UnitOf(entries[0].Type);
@@ -320,14 +377,14 @@ public static partial class CompilerService
             {
                 status = "contract",
                 message = "Deduction は BoardDeductionPlugin（ボード単位）か LineDeductionPlugin（ライン単位）を継承してください。",
-                markers = Markers(emit.Diagnostics),
+                markers = Markers(InFile(emit.Diagnostics, tree)),
             });
         return JsonSerializer.Serialize(new
         {
             status = "ok",
             entryType = MetadataName(entries[0].Type), role = entries[0].Role, unit,
             image = Convert.ToBase64String(image.ToArray()),
-            markers = Markers(emit.Diagnostics),
+            markers = Markers(InFile(emit.Diagnostics, tree)),
         });
     }
 

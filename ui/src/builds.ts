@@ -154,7 +154,9 @@ export async function planBackupImport(
   if (!data.runs.every(r => has(r, 'id') && Array.isArray(r.trace?.steps))) throw new Error('実行記録の形式が不正です。');
   const old = data.schemaVersion < 4;
   const validRole = (role: unknown) => role === undefined || role === 'deduction' || role === 'completion' || role === 'strategy';
-  if (!plugins.every(p => validRole(p.role) && validRole(p.build?.role))) throw new Error('未知のプラグインの種類があります。');
+  // A general class (role 'class') is a file with no parent class: it is never built.
+  if (!plugins.every(p => (validRole(p.role) || (p.role === 'class' && p.build === undefined)) && validRole(p.build?.role)))
+    throw new Error('未知のプラグインの種類があります。');
 
   const backup: Backup = {
     format: BACKUP_FORMAT, schemaVersion: 4, exportedAt: data.exportedAt,

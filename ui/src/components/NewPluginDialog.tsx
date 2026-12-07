@@ -1,27 +1,30 @@
 // The dialog behind the explorer's "new plugin" icon: the parent class, the class name (which is also the file name,
-// as in C#) and the folder. What the plugin does is written in the plugin itself (Describe()).
+// as in C#) and the folder. What the plugin does is written in the plugin itself (Describe()). "No parent class" makes
+// a general class instead: helper functions and the like, compiled with every plugin.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Icon } from './Icon';
 import { classNameError, fileName, joinPath } from '../files';
 import { typeNames } from '../reference/apiReference';
-import type { PluginKind } from '../types';
+import type { FileKind } from '../types';
 
 /** The parent class of each kind, as the options show it. */
-export const parentClasses: Record<PluginKind, { name: string; label: string }> = {
+export const parentClasses: Record<FileKind, { name: string; label: string }> = {
   board: { name: 'BoardDeductionPlugin', label: 'ボード単位の推論' },
   line: { name: 'LineDeductionPlugin', label: 'ライン単位の推論' },
   completion: { name: 'CompletionPlugin', label: '完成判定' },
   strategy: { name: 'StrategyPlugin', label: '選択戦略' },
+  class: { name: 'なし', label: '一般クラス' },
 };
 
-const hints: Record<PluginKind, string> = {
+const hints: Record<FileKind, string> = {
   board: '盤面全体を読む推論。複数の行・列にまたがる推論を書けます。',
   line: '行・列を 1 本ずつ読む推論。その行・列のヒントとマスだけから、その行・列のマスを確定します。',
   completion: '盤面が完成・未完成・矛盾のどれかを判定します。',
   strategy: '次に試す推論を選びます。',
+  class: 'ヘルパー関数などをまとめるクラス。どのプラグインからも使え、プラグインをビルドするときに一緒にコンパイルされます。',
 };
 
-export interface NewPlugin { id: string; kind: PluginKind; folder: string }
+export interface NewPlugin { id: string; kind: FileKind; folder: string }
 
 interface Props {
   /** The folder chosen in the explorer; the new file goes there unless changed. */
@@ -36,7 +39,7 @@ interface Props {
 export function NewPluginDialog({ folder: initialFolder, folders, existing, onCreate, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const nameInput = useRef<HTMLInputElement>(null);
-  const [kind, setKind] = useState<PluginKind>('board');
+  const [kind, setKind] = useState<FileKind>('board');
   const [name, setName] = useState('');
   const [folder, setFolder] = useState(initialFolder);
   const [touched, setTouched] = useState(false);
@@ -76,8 +79,8 @@ export function NewPluginDialog({ folder: initialFolder, folders, existing, onCr
         <div className="modal-body">
           <label className="field">
             <span>親クラス</span>
-            <select aria-label="新しいプラグインの親クラス" value={kind} onChange={e => setKind(e.target.value as PluginKind)}>
-              {(Object.keys(parentClasses) as PluginKind[]).map(k => <option key={k} value={k}>{parentClasses[k].name}（{parentClasses[k].label}）</option>)}
+            <select aria-label="新しいプラグインの親クラス" value={kind} onChange={e => setKind(e.target.value as FileKind)}>
+              {(Object.keys(parentClasses) as FileKind[]).map(k => <option key={k} value={k}>{parentClasses[k].name}（{parentClasses[k].label}）</option>)}
             </select>
             <small className="kind-hint">{hints[kind]}</small>
           </label>

@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Empty, useApp, useData, useWorker } from '../app';
 import type { Marker } from '../dotnet';
 import { now, puzzleJson } from '../model';
-import { buildPlugin, needsBuild } from '../pluginBuild';
-import { applyEditorSettings, editorOptions, formatOnPaste, monaco, setMarkers } from '../monaco';
+import { buildPlugin, checkClass, classSources, needsBuild } from '../pluginBuild';
+import { applyEditorSettings, editorOptions, formatOnPaste, monaco, setClassesProvider, setMarkers } from '../monaco';
 import { rubberBand } from '../rubberBand';
 import { useEditorSettings } from '../editorSettings';
 import { pluginTemplate } from '../samples';
-import { kindLabels, kindOf, puzzleKindOf, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
+import { isClassFile, kindLabels, kindOf, puzzleKindOf, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
 import { LineRunView, type LineRun } from '../components/LineRunView';
 import { Divider } from '../components/Divider';
 import { PluginExplorer } from '../components/PluginExplorer';
@@ -171,7 +171,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const version = model.getVersionId();
     const seq = ++lookupSeq.current;
     try {
-      const symbol = await compiler.symbolAt(model.getValue(), model.getOffsetAt(position));
+      const symbol = await compiler.symbolAt(model.getValue(), model.getOffsetAt(position), classesFor(selected?.id));
       if (seq !== lookupSeq.current || model.isDisposed() || (!explicit && model.getVersionId() !== version)) return;
       const resolved = resolve(symbol);
       if (resolved) setCursorSymbol({ resolved, variable: symbol?.variable });
@@ -204,6 +204,19 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   }, [plugins, selected, selectedId, sorted]);
 
   const folders = useMemo(() => allFolders(settings.folders, plugins ?? []), [settings.folders, plugins]);
+
+  /**
+   * The general classes compiled with the file `id` (every one but itself), with the text open in the editor, so the
+   * editor's checks, completion and reference know them as the build will.
+   */
+  const classesFor = (id: string | undefined) =>
+    classSources(sorted.map(p => ({ ...p, draft: models.current.get(p.id)?.getValue() ?? p.draft })), id);
+  const classesForRef = useRef(classesFor);
+  classesForRef.current = classesFor;
+  useEffect(() => {
+    setClassesProvider(model => classesForRef.current([...models.current].find(([, m]) => m === model)?.[0]));
+    return () => setClassesProvider(() => []);
+  }, []);
 
   useEffect(() => {
     setCompileState({ kind: 'idle' });
@@ -287,7 +300,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const version = model.getVersionId();
     diagnoseTimer.current = window.setTimeout(async () => {
       try {
-        const result = await compiler.diagnose(model.getValue());
+        const id = [...models.current].find(([, m]) => m === model)?.[0];
+        const result = await compiler.diagnose(model.getValue(), classesForRef.current(id));
         if (model.isDisposed() || version !== model.getVersionId()) return;
         setMarkers(model, result);
         if (editor.current?.getModel() === model) setMarkerList(result);
@@ -363,15 +377,29 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
    * Builds the draft (pluginBuild.ts), even when it has not changed since the last build: the previous build and its
    * compiled code are deleted first, so a failed build leaves the plugin unbuilt and it cannot run until a build
    * succeeds. A live run in 実験広場 that uses this plugin is reset first, so no run goes on with code that is no longer
-   * the latest. The result is shown at the top of the ビルド結果 tab, which opens. Returns the new build, or null.
+   * the latest. The result is shown at the top of the ビルド結果 tab, which opens. Returns the new build, or null. A general class is only compiled, to check it has no errors.
    */
   const compile = async (): Promise<PluginBuild | null> => {
     const model = currentModel();
     if (!selected || !model) return null;
+    // Write the edits waiting to be saved (a general class's among them): the build reads the general classes as stored.
+    clearTimeout(saveTimer.current);
+    await pendingSave.current?.();
     patchLayout({ tab: 'diagnostics', bottomCollapsed: false });
     setCompileState({ kind: 'busy', message: 'コンパイル中…' });
     const source = model.getValue();
     try {
+      // A general class is compiled only to check it: it keeps no code of its own.
+      if (isClassFile(selected)) {
+        const outcome = await checkClass({ db, compiler }, selected.id, source);
+        if (outcome.markers) {
+          if (!model.isDisposed() && model.getValue() === source) setMarkers(model, outcome.markers);
+          setMarkerList(outcome.markers);
+        }
+        setCompileState(outcome.ok ? { kind: 'ok', message: outcome.message }
+          : { kind: 'error', message: outcome.message, ...(outcome.compileErrors && outcome.markers ? { markers: outcome.markers } : {}) });
+        return null;
+      }
       const reset = await run.discardIfUsing(selected.id);
       const outcome = await buildPlugin({ db, compiler, exec, watchdogMs: settings.watchdogMs }, selected.id, source);
       if (outcome.markers) {
@@ -396,6 +424,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     }
   };
 
+  const classFile = selected ? isClassFile(selected) : false;
   const canBuild = compilerReady && compileState.kind !== 'busy';
   buildShortcut.current = () => { if (canBuild) void compile(); };
 
@@ -411,7 +440,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     const source = () => models.current.get(plugin.id)?.getValue() ?? plugin.draft;
     setLineRun({ kind: 'busy', pluginId: plugin.id });
     let build = plugin.build ?? null;
-    if (!build || needsBuild(plugin, source())) {
+    clearTimeout(saveTimer.current);
+    await pendingSave.current?.();
+    const fresh = await db.get('plugins', plugin.id) ?? plugin;
+    if (!build || needsBuild(fresh, classSources(await db.all('plugins')), source())) {
       build = await compile();
       if (!build) {
         setLineRun({ kind: 'error', pluginId: plugin.id, message: 'コンパイルできなかったため、実行していません。「ビルド結果」タブを確認してください。' });
@@ -690,7 +722,8 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <span className="toolbar-end">
                     <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                     <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
-                      title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}><Icon name="build" />ビルド <kbd>{shortcutLabel}</kbd></button>
+                      title={classFile ? `一般クラスをコンパイルして、エラーがないか確かめます（${shortcutLabel}）。プラグインをビルドするときにも一緒にコンパイルされます。`
+                        : `ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}><Icon name="build" />ビルド <kbd>{shortcutLabel}</kbd></button>
                   </span>
                 </div>
                 <div className="editor-area">

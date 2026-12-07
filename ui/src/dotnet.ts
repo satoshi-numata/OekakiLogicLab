@@ -1,6 +1,6 @@
 // Clients for the two .NET Workers (same script, different role). Requests time out on a watchdog: the Worker is
 // terminated and a fresh one is booted, because a plugin stuck in a loop cannot be interrupted from inside.
-import type { DeductionUnit, LogEntry, PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
+import type { ClassSource, DeductionUnit, LogEntry, PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
 
 export type WorkerState = 'booting' | 'ready' | 'failed';
 
@@ -118,7 +118,8 @@ export interface Marker { id: string; message: string; severity: 'Error' | 'Warn
 export interface ApiSymbol { type: string; member?: string; variable?: string }
 export interface Completion { start: number; end: number; items: { label: string; kind: string; insertText: string; detail?: string; api?: ApiSymbol }[] }
 export type BuildResult =
-  | { status: 'compile'; markers: Marker[] }
+  /** `classErrors`: the general classes (file names) with compile errors. */
+  | { status: 'compile'; markers: Marker[]; classErrors: string[] }
   | { status: 'contract'; message: string; markers: Marker[] }
   | { status: 'ok'; role: PluginRole; unit: DeductionUnit | null; entryType: string; image: string; markers: Marker[] };
 
@@ -128,10 +129,17 @@ export interface TextChange { start: number; end: number; text: string }
 
 const COMPILER_TIMEOUT = 120_000;
 
+/** The general classes compiled with a source, as the compiler takes them (file names and sources). */
+const classesJson = (classes: ClassSource[]) => JSON.stringify(classes.map(c => ({ name: `${c.id}.cs`, source: c.source })));
+
+/**
+ * Language services and builds. `classes` are the general classes compiled with the source (without the source's own
+ * file): the plugin can use them, and the editor knows them. Problems are reported for the source only.
+ */
 export class CompilerClient {
   constructor(readonly worker: DotnetWorker) {}
-  async diagnose(source: string): Promise<Marker[]> {
-    return JSON.parse(await this.worker.call<string>('Diagnose', [source], COMPILER_TIMEOUT));
+  async diagnose(source: string, classes: ClassSource[] = []): Promise<Marker[]> {
+    return JSON.parse(await this.worker.call<string>('Diagnose', [source, classesJson(classes)], COMPILER_TIMEOUT));
   }
   /** The whole source formatted in the editor's style (where braces go, and whether case labels are indented). */
   format(source: string, style: FormatStyle): Promise<string> {
@@ -141,15 +149,22 @@ export class CompilerClient {
   async formatRange(source: string, start: number, end: number, style: FormatStyle): Promise<TextChange[]> {
     return JSON.parse(await this.worker.call<string>('FormatRange', [source, start, end, style.braceStyle, style.switchCaseIndent], COMPILER_TIMEOUT));
   }
-  async complete(source: string, offset: number): Promise<Completion> {
-    return JSON.parse(await this.worker.call<string>('Complete', [source, offset], COMPILER_TIMEOUT));
+  async complete(source: string, offset: number, classes: ClassSource[] = []): Promise<Completion> {
+    return JSON.parse(await this.worker.call<string>('Complete', [source, offset, classesJson(classes)], COMPILER_TIMEOUT));
   }
   /** The public API symbol at the caret (or just after an identifier), resolved by Roslyn; null elsewhere. */
-  async symbolAt(source: string, offset: number): Promise<ApiSymbol | null> {
-    return JSON.parse(await this.worker.call<string>('SymbolAt', [source, offset], COMPILER_TIMEOUT));
+  async symbolAt(source: string, offset: number, classes: ClassSource[] = []): Promise<ApiSymbol | null> {
+    return JSON.parse(await this.worker.call<string>('SymbolAt', [source, offset, classesJson(classes)], COMPILER_TIMEOUT));
   }
-  async build(source: string, assemblyName: string): Promise<BuildResult> {
-    return JSON.parse(await this.worker.call<string>('Build', [source, assemblyName], COMPILER_TIMEOUT));
+  /**
+   * Compiles a general class with the other general classes to check it; no code is kept. `classErrors` names the other
+   * general classes with errors, and `types` the types the file declares outside other types.
+   */
+  async checkClass(source: string, classes: ClassSource[] = []): Promise<{ ok: boolean; markers: Marker[]; classErrors: string[]; types: string[] }> {
+    return JSON.parse(await this.worker.call<string>('CheckClass', [source, classesJson(classes)], COMPILER_TIMEOUT));
+  }
+  async build(source: string, assemblyName: string, classes: ClassSource[] = []): Promise<BuildResult> {
+    return JSON.parse(await this.worker.call<string>('Build', [source, assemblyName, classesJson(classes)], COMPILER_TIMEOUT));
   }
   async validatePuzzle(json: string): Promise<{ ok: true; issues: PuzzleIssue[] } | { ok: false; message: string }> {
     return JSON.parse(await this.worker.call<string>('ValidatePuzzle', [json], COMPILER_TIMEOUT));

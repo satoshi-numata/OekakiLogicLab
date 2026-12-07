@@ -5,7 +5,7 @@ import {
   anchorOf, apiType, memberLabel, reference, search, typeNames,
   type ApiMember, type ApiType, type Resolved,
 } from '../reference/apiReference';
-import { kindLabels, type PluginKind } from '../types';
+import { kindLabels, type FileKind } from '../types';
 import { Icon } from './Icon';
 
 /** Where to scroll: changes of `seq` re-run the jump even to the same entry. */
@@ -13,7 +13,8 @@ export interface ReferenceTarget { type: string; member?: string; seq: number }
 export interface CursorSymbol { resolved: Resolved; variable?: string }
 
 interface Props {
-  kind: PluginKind;
+  /** The open file's kind: its role guide is shown (a general class has a guide of its own). */
+  kind: FileKind;
   cursor: CursorSymbol | null;
   target: ReferenceTarget | null;
   follow: boolean;
@@ -126,16 +127,16 @@ function Entry({ resolved, onInsert, onCopy, onJump }: { resolved: Resolved; onI
 
 export function ApiReference({ kind, cursor, target, follow, onFollowChange, onInsert, onCopy }: Props) {
   const [query, setQuery] = useState('');
-  const [open, setOpen] = useState<Set<string>>(() => new Set([reference.roles[kind].base]));
+  const guide = kind === 'class' ? null : reference.roles[kind];
+  const [open, setOpen] = useState<Set<string>>(() => new Set(guide ? [guide.base] : []));
   const [flash, setFlash] = useState<string | null>(null);
   const [history, setHistory] = useState<string[]>([]);
   const body = useRef<HTMLDivElement>(null);
   const searchBox = useRef<HTMLInputElement>(null);
-  const guide = reference.roles[kind];
   const results = useMemo(() => search(query), [query]);
 
   // Open the role's base class when the plugin changes.
-  useEffect(() => { setOpen(o => new Set(o).add(guide.base)); }, [guide.base]);
+  useEffect(() => { if (guide) setOpen(o => new Set(o).add(guide.base)); }, [guide?.base]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const jump = (type: string, member?: string, remember = true) => {
     if (!apiType(type)) return;
@@ -224,7 +225,8 @@ export function ApiReference({ kind, cursor, target, follow, onFollowChange, onI
               )}
             </section>
 
-            <details className="ref-guide" open>
+            {guide ? (
+<details className="ref-guide" open>
               <summary>{kindLabels[kind]} の書き方</summary>
               <p>{guide.summary}</p>
               <p>
@@ -234,13 +236,25 @@ export function ApiReference({ kind, cursor, target, follow, onFollowChange, onI
               </p>
               <ul>{guide.rules.map((rule, i) => <li key={i}>{rule}</li>)}</ul>
             </details>
+            ) : (
+              <details className="ref-guide" open>
+                <summary>{kindLabels.class} の書き方</summary>
+                <p>親クラスを持たないクラスです。ヘルパー関数（static メソッド）や、プラグインで使うデータの型などをまとめ、どのプラグインからも使えます。</p>
+                <ul>
+                  <li>「ビルド」でコンパイルして、エラーがないか確かめられます（実行用のコードは作りません）。プラグインをビルドするときに、すべての一般クラスが一緒にコンパイルされます。</li>
+                  <li>一般クラスを変えると、プラグインは次の実行やビルドの前にコンパイルし直されます。</li>
+                  <li>using はプラグインと同じもの（<code>System.Collections.Generic</code>・<code>System.Linq</code>・<code>OekakiLogic.Api</code> など）が使え、API の型を引数や戻り値にできます。</li>
+                  <li>static なフィールドは、プラグインごとに別々の値を持ちます（それぞれのプラグインと一緒にコンパイルされるため）。</li>
+                </ul>
+              </details>
+            )}
 
             <nav className="ref-toc" aria-label="型の目次">
               {reference.groups.map(group => (
                 <div key={group.title}>
                   <h3>{group.title}</h3>
                   <div className="ref-chips">
-                    {group.types.map(name => <button type="button" key={name} className={name === guide.base ? 'current' : undefined} onClick={() => jump(name)}>{name}</button>)}
+                    {group.types.map(name => <button type="button" key={name} className={name === guide?.base ? 'current' : undefined} onClick={() => jump(name)}>{name}</button>)}
                   </div>
                 </div>
               ))}

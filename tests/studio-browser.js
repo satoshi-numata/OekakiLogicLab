@@ -286,7 +286,7 @@ async page => {
     };
     const errorsFor = { same: await nameHelp('Reference'), cased: await nameHelp('reference'), keyword: await nameHelp('class'), dotted: await nameHelp('human.edge'), api: await nameHelp('IBoard') };
     check('the dialog asks for the parent class, shown by class name with its kind in parentheses',
-      kinds.join('|') === 'BoardDeductionPlugin（ボード単位の推論）|LineDeductionPlugin（ライン単位の推論）|CompletionPlugin（完成判定）|StrategyPlugin（選択戦略）'
+      kinds.join('|') === 'BoardDeductionPlugin（ボード単位の推論）|LineDeductionPlugin（ライン単位の推論）|CompletionPlugin（完成判定）|StrategyPlugin（選択戦略）|なし（一般クラス）'
         && await dialog.getByLabel('新しいプラグインの種類').count() === 0, kinds);
     check('the dialog has no name, author, method category or description fields, no placeholder in the class name, and starts in the chosen folder',
       folderChoice === 'rules/deep' && await dialog.locator('input, select, textarea').count() === 3

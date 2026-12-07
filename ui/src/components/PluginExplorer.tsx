@@ -48,6 +48,8 @@ const Chevron = () => <Icon name="keyboard_arrow_down" size={16} />;
 const FolderIcon = ({ open }: { open: boolean }) => <Icon name={open ? 'folder_open' : 'folder'} />;
 /** The C/C++ Playground's icon for .cpp files: Material Symbols Rounded "description". */
 const SourceFileIcon = () => <Icon name="description" />;
+/** A general class (no parent class): "data_object" ({ }). */
+const ClassFileIcon = () => <Icon name="data_object" />;
 const TrashIcon = () => <Icon name="delete" size={16} />;
 const RenameIcon = () => <Icon name="edit" size={16} />;
 
@@ -202,7 +204,7 @@ export function PluginExplorer(props: Props) {
             <li key={plugin.id} role="none" className="tree-file">
               <div className="tree-row is-file is-renaming" style={indent(depth)} aria-current={plugin.id === selectedId ? 'true' : undefined}>
                 <span className="tree-chevron" />
-                <span className="tree-file-icon"><SourceFileIcon /></span>
+                <span className={`tree-file-icon${kind === 'class' ? ' is-class' : ''}`}>{kind === 'class' ? <ClassFileIcon /> : <SourceFileIcon />}</span>
                 {/* The class name only: the file name is always the class name and .cs. */}
                 <RenameField initial={plugin.id} suffix=".cs" label={`${name} の新しいクラス名`}
                   error={value => props.fileNameError(plugin.id, value)}
@@ -219,10 +221,10 @@ export function PluginExplorer(props: Props) {
               onDoubleClick={() => setRenaming({ kind: 'file', id: plugin.id })} onKeyDown={renameKey({ kind: 'file', id: plugin.id })}
               draggable onDragStart={e => { e.dataTransfer.setData(DRAG_TYPE, plugin.id); e.dataTransfer.effectAllowed = 'move'; }}
               onDragEnd={() => setDropTarget(null)}
-              title={`${name}${description ? `\n${description}` : ''}\n${kindLabels[kind]} · ${plugin.build ? 'コンパイル済み' : '未コンパイル'}`}
+              title={`${name}${description ? `\n${description}` : ''}\n${kindLabels[kind]}${kind === 'class' ? '（プラグインと一緒にコンパイル）' : ` · ${plugin.build ? 'コンパイル済み' : '未コンパイル'}`}`}
             >
               <span className="tree-chevron" />
-              <span className="tree-file-icon"><SourceFileIcon /></span>
+              <span className={`tree-file-icon${kind === 'class' ? ' is-class' : ''}`}>{kind === 'class' ? <ClassFileIcon /> : <SourceFileIcon />}</span>
               <span className="tree-name">{name}</span>
             </button>
             {/* Shown while the row is hovered or has the keyboard focus. */}

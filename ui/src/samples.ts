@@ -1,7 +1,7 @@
-// Sample puzzles added to an empty database, and the skeleton for a new plugin.
+// Sample puzzles added to an empty database, and the skeleton for a new plugin or general class.
 // The skeleton deduces nothing: reasoning plugins are written by the person (see plugins/human/README.md).
 import { cluesFromPicture, now } from './model';
-import type { PluginKind, PuzzleRecord } from './types';
+import type { FileKind, PuzzleRecord } from './types';
 
 const picture = (rows: string[]) => cluesFromPicture(rows.map(r => [...r].map(c => c === '#')));
 
@@ -20,7 +20,20 @@ export const samplePuzzles = (): PuzzleRecord[] => [
 ];
 
 /** A new plugin's source. The class name must be the plugin's file name. */
-export function pluginTemplate(className = 'MyDeduction', kind: PluginKind = 'board') {
+export function pluginTemplate(className = 'MyDeduction', kind: FileKind = 'board') {
+  if (kind === 'class') return `using System;
+using System.Collections.Generic;
+using System.Linq;
+using OekakiLogic.Api;
+
+// 一般クラスのひな形。親クラスを持たないクラスで、ヘルパー関数などをまとめ、どのプラグインからも使える。
+// 「ビルド」でコンパイルしてエラーがないか確かめられる（実行用のコードは作らない）。プラグインをビルドするときに、すべての一般クラスが一緒にコンパイルされる。
+public static class ${className}
+{
+    // 例: プラグインから ${className}.Total(line.Clues) のように呼ぶ。
+    // public static int Total(IReadOnlyList<int> clues) => clues.Sum();
+}
+`;
   if (kind === 'completion') return `using OekakiLogic.Api;
 
 public class ${className} : CompletionPlugin
