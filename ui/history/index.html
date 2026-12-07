@@ -66,11 +66,33 @@
                     <p class="history-status" role="status" aria-live="polite"></p>
                 </div>
                 <p class="no-result" hidden>該当する履歴がありません。別のキーワードで検索してください。</p>
-                <section id="v1-2-2" class="release">
+                <section id="v1-2-3" class="release">
                     <details open>
                         <summary>
                             <h2>
-                                <span class="release-meta"><span class="release-version">1.2.2</span> <span class="latest-badge">最新</span><time datetime="2026-12-08">2026年12月8日</time></span>
+                                <span class="release-meta"><span class="release-version">1.2.3</span> <span class="latest-badge">最新</span><time datetime="2026-12-08">2026年12月8日</time></span>
+                                <span class="release-title">ファイルの種類がソースの親クラスに従うように</span>
+                            </h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>プラグインの開発</h3>
+                                <ul>
+                                    <li>ファイルの種類が、ソースに書いた親クラスに自動で従うようにしました。種類を変えたいときは、ソースの親クラスを書き換えるだけで済みます。そのため、1.2.2 で加えたエディターの上の「親クラス」の選択欄はなくしました。</li>
+                                    <li>ヘルパー関数をまとめたクラスをプラグインとして作ってしまった場合も、親クラスがなくエラーもなければ、自動で一般クラスになり、ほかのプラグインから使えます。</li>
+                                    <li>親クラスを書いている途中や、消して書き直している途中では種類を変えません。役割が変わったときは前回のビルドを削除し、合わなくなった実行の設定（推論の並び・完成判定・選択戦略）から外します。ボード単位とライン単位の切り替えだけなら、ビルドと推論の並びはそのまま残ります。</li>
+                                    <li>種類が変わったときは、そのことをメッセージで知らせます。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <section id="v1-2-2" class="release">
+                    <details>
+                        <summary>
+                            <h2>
+                                <span class="release-meta"><span class="release-version">1.2.2</span> <time datetime="2026-12-08">2026年12月8日</time></span>
                                 <span class="release-title">実行記録のクリアと、ファイルの種類の変更</span>
                             </h2>
                         </summary>
