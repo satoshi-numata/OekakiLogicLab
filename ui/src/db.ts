@@ -147,6 +147,13 @@ export class Database {
     await done(tx);
   }
 
+  /** Deletes every record of a store. */
+  async clear(store: StoreName): Promise<void> {
+    const tx = this.db.transaction(store, 'readwrite');
+    tx.objectStore(store).clear();
+    await done(tx);
+  }
+
   /** Atomic multi-store write: either every put/delete lands or none does. */
   async batch(work: (
     put: <S extends StoreName>(store: S, value: Stores[S]) => void,

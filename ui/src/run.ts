@@ -345,6 +345,11 @@ export class RunController {
     }
   }
 
+  /** The saved runs were cleared: the live run's record is gone (a finished run is not saved again). */
+  forgetSavedRun() {
+    if (this.state.savedRunId) this.set({ savedRunId: null });
+  }
+
   clearPreview() {
     this.set({ preview: null });
   }

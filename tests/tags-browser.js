@@ -1,6 +1,6 @@
 // Inference tags in Chrome (plugin API v7): a Deduction writes cells and tags into the board it is given, each call is
 // one step, tags stay on the board, the Solve page shows them by layer, a step can be played back one operation at a
-// time, a branch keeps the tags, and a plugin that toggles a tag stalls instead of looping. The fixtures write fixed
+// time, the saved runs can be cleared, and a plugin that toggles a tag stalls instead of looping. The fixtures write fixed
 // marks (bookkeeping, no reasoning). Run with `playwright-cli -s=<session> run-code --filename=tests/tags-browser.js`
 // on a page that has the locally served app (npm start) open. A fresh browser context (empty IndexedDB) is used.
 async page => {
@@ -129,20 +129,8 @@ async page => {
         && afterThree.tags === 6 && afterThree.filled === 1 && afterThree.clues === 1
         && before.tags === 4 && before.revision.includes('操作 0'), { afterOne, afterTwo, afterThree, before });
 
-    // ---- A branch keeps the tags ----------------------------------------------------------------
-    await tab.locator('.steps li').nth(2).getByRole('button').click();
-    await button('この盤面から分岐').click();
-    const branched = { tags: (await tags()).length, meta: await meta() };
-    await button('実行').click();
-    await waitStatus('STALLED');
-    const continued = await lastTrace();
-    check('a branch starts from the board with its tags, and the run goes on from them',
-      branched.tags === 4 && branched.meta.startsWith('0 手') && continued.initialTags.length === 4
-        && continued.steps.length === 3 && continued.steps[0].line.index === 2, { branched, steps: continued.steps.length });
-
     // ---- Try previews tags; toggling stalls; an invalid tag is INVALID_DEDUCTION -----------------
     await reset();
-    await button('問題の初期盤面に戻す').click();
     await tab.locator('.lineup li', { hasText: 'TagLine' }).getByRole('button', { name: '試す' }).click();
     await tab.locator('[aria-label=試行の結果]').waitFor({ timeout: 20000 });
     check('Try shows the tags a call would write without advancing the run',
@@ -163,6 +151,30 @@ async page => {
     await waitStatus('INVALID_DEDUCTION');
     const invalid = await tab.locator('.termination').innerText();
     check('a tag longer than Board.MaxTagLength ends the run as INVALID_DEDUCTION (tag.invalid)', invalid.includes('tag.invalid'), invalid);
+
+    // ---- 実行記録（クリア）: asks first; Cancel keeps the runs, クリア deletes them all -------------------
+    const savedRuns = () => tab.evaluate(() => window.__lab.db.all('runs').then(r => r.length));
+    const clear = tab.locator('.lab-list-title').getByRole('button', { name: 'クリア', exact: true });
+    const heading = await tab.locator('.lab-list-title').innerText();
+    const runCount = await savedRuns();
+    await clear.click();
+    const dialog = tab.getByRole('dialog', { name: '実行記録をクリア' });
+    await dialog.waitFor();
+    const asked = await dialog.innerText();
+    await dialog.getByRole('button', { name: 'キャンセル' }).click();
+    const kept = { runs: await savedRuns(), listed: await tab.locator('.lab-runs button').count() };
+    await clear.click();
+    await dialog.getByRole('button', { name: 'クリア', exact: true }).click();
+    await dialog.waitFor({ state: 'detached' });
+    await tab.waitForFunction(() => document.querySelectorAll('.lab-runs button').length === 0, null, { timeout: 5000 });
+    const cleared = { runs: await savedRuns(), disabled: await clear.isDisabled(), saved: await tab.locator('.status-panel .saved').count() };
+    check('実行記録（クリア）: the link sits in parentheses after the heading, asks first, and Cancel keeps every run',
+      heading.replace(/\s/g, '') === '実行記録（クリア）' && runCount > 0 && asked.includes(`${runCount} 件`) && kept.runs === runCount && kept.listed === runCount,
+      { heading, runCount, kept });
+    check('confirming deletes every saved run, and the link is disabled while there are none',
+      cleared.runs === 0 && cleared.disabled && cleared.saved === 0, cleared);
+    check('the solve page has no buttons to edit the start board or to branch',
+      await button('開始盤面を編集').count() === 0 && await button('この盤面から分岐').count() === 0, null);
     check('no page errors', errors.length === 0, errors);
     return { passed: checks.length, checks };
   } catch (error) {

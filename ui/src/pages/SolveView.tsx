@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData, useRun, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
 import { HistoryList, LogList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
-import { cellKey, countKnown, lineLabel, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
-import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
+import { cellKey, countKnown, lineLabel, linesOf, operationsOf, snapshotAt, statusLabels } from '../model';
+import { applyOperations, tagMapOf, usedLayers } from '../trace';
 import { puzzleKindOf, type CellState, type LineupEntry, type LineRef, type PluginRecord } from '../types';
 import { Icon } from '../components/Icon';
 
@@ -21,7 +21,6 @@ export function SolveView({ params }: { params: URLSearchParams }) {
   /** Writes of the selected step shown so far (undefined: the whole step). */
   const [viewOperation, setViewOperation] = useState<number | undefined>(undefined);
   const [tagView, setTagView] = useState<TagView>('all');
-  const [editing, setEditing] = useState(false);
   const workerReady = useWorker(executionWorker).state === 'ready';
 
   // Choose the puzzle: ?puzzle=id, the last one used, or the first. Refresh it from storage if no run holds it.
@@ -90,7 +89,6 @@ export function SolveView({ params }: { params: URLSearchParams }) {
     const next = puzzles.find(p => p.id === id);
     if (!next) return;
     if (active && trace!.steps.length > 0 && !confirm('実行中の推論（未保存）を破棄して問題を切り替えますか？')) return;
-    setEditing(false);
     run.setPuzzle(next);
     updateSettings({ lastPuzzleId: id });
     // Opened from a link to another puzzle (?puzzle=): drop it so a reload keeps this choice (no hashchange).
@@ -100,13 +98,6 @@ export function SolveView({ params }: { params: URLSearchParams }) {
       rest.delete('puzzle');
       history.replaceState(history.state, '', rest.size ? `${path}?${rest}` : path);
     }
-  };
-
-  const branch = () => {
-    if (!trace) return;
-    if (active && !confirm(`${revision} 手目の盤面を開始盤面にして、やり直します。実行中の推論（未保存）は破棄されます。`)) return;
-    const { rows: start, tags } = snapshotAt(trace, revision);
-    run.reset(start, tagEntries(tags));
   };
 
   return (
@@ -124,26 +115,17 @@ export function SolveView({ params }: { params: URLSearchParams }) {
       <div className="solve-layout">
         <div className="board-pane">
           <div className="toolbar" role="toolbar" aria-label="推論の操作">
-            <button onClick={() => { select(last); run.step(); }} disabled={busy || finished || editing || !workerReady}><Icon name="step_over" />1 手進める</button>
-            <button className="primary" onClick={() => { select(last); run.run(); }} disabled={busy || finished || editing || !workerReady}><Icon name="play_arrow" />実行</button>
+            <button onClick={() => { select(last); run.step(); }} disabled={busy || finished || !workerReady}><Icon name="step_over" />1 手進める</button>
+            <button className="primary" onClick={() => { select(last); run.run(); }} disabled={busy || finished || !workerReady}><Icon name="play_arrow" />実行</button>
             <button onClick={() => run.pause()} disabled={state.phase !== 'running'}><Icon name="pause" />一時停止</button>
             <button onClick={() => run.stop()} disabled={!active}><Icon name="stop" />停止</button>
-            <button onClick={() => { setEditing(false); run.reset(); }} disabled={busy || (!trace && !state.error)}><Icon name="restart_alt" />リセット</button>
-            <span className="sep" />
-            <button onClick={() => setEditing(e => !e)} disabled={busy || trace !== null} aria-pressed={editing}><Icon name={editing ? 'check' : 'edit'} />{editing ? '編集を終える' : '開始盤面を編集'}</button>
-            {state.startRows && !trace && <button onClick={() => run.reset(null)} disabled={busy}><Icon name="settings_backup_restore" />問題の初期盤面に戻す</button>}
-            {trace && revision > 0 && <button onClick={branch} disabled={busy}><Icon name="call_split" />この盤面から分岐</button>}
+            <button onClick={() => run.reset()} disabled={busy || (!trace && !state.error)}><Icon name="restart_alt" />リセット</button>
           </div>
-          {editing && <p className="note">マスをクリックすると 未確定 → 黒 → 白 と切り替わります（右クリック・Shift で白）。ドラッグで連続して塗れます。</p>}
           <div className="board-scroll">
             <BoardView
               width={puzzle.width} height={puzzle.height} rowClues={puzzle.rowClues} columnClues={puzzle.columnClues}
-              rows={rows} cellSize={settings.cellSize} highlights={editing ? {} : highlights}
+              rows={rows} cellSize={settings.cellSize} highlights={highlights}
               label={`${puzzle.title} の盤面（${revision} 手目${operation !== undefined ? `・操作 ${operation}` : ''}）`}
-              paint={editing ? {
-                next: (current, secondary) => secondary ? (current === 'white' ? 'unknown' : 'white') : current === 'unknown' ? 'black' : current === 'black' ? 'white' : 'unknown',
-                apply: (cell, s) => run.reset(setCell(run.startBoard()!, cell, s)),
-              } : undefined}
             />
           </div>
           {state.preview && revision === last
@@ -165,7 +147,6 @@ export function SolveView({ params }: { params: URLSearchParams }) {
             <p className="meta" data-testid="run-meta">
               {last} 手 · 確定 {countKnown(rows)} / {total} マス
               {state.computeMs !== null && trace ? ` · 計算 ${state.computeMs.toFixed(1)} ms` : ''}
-              {state.startRows ? ' · 開始盤面を編集済み' : ''}
             </p>
             {state.savedRunId && <p className="saved">記録を保存しました。<a href={`#/lab?run=${state.savedRunId}`}>記録を開く</a></p>}
             {state.notice && <p className="note run-notice" role="status">{state.notice}</p>}
@@ -196,7 +177,7 @@ export function SolveView({ params }: { params: URLSearchParams }) {
             lineup={lineup} pinned={pinned} catalog={catalog} disabled={busy || active}
             onChange={next => updateSettings({ lineup: next })}
             onTry={id => { select(last); run.tryPlugin(id); }}
-            canTry={!busy && !finished && !editing && workerReady}
+            canTry={!busy && !finished && workerReady}
             onOpen={id => navigate(`studio?id=${encodeURIComponent(id)}`)}
           />
 

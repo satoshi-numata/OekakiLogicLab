@@ -69,6 +69,9 @@ main { padding: 18px clamp(14px, 3vw, 40px) 48px; }
 .lab-list .lab-live small, .lab-runs > button small { color: var(--muted); font-size: 12px; }
 .lab-list .lab-live[aria-current="true"], .lab-runs > button[aria-current="true"] { border-color: var(--accent); box-shadow: inset 3px 0 0 var(--accent); background: #f6fbf9; }
 .lab-list-title { font-size: 13px; color: var(--muted); margin: 10px 0 0; }
+.lab-clear { font-weight: normal; font-feature-settings: "halt"; }
+.lab-clear button.link { font-size: 12px; }
+.lab-clear button.link:disabled { text-decoration: none; }
 .lab-runs { display: grid; gap: 4px; }
 .lab-puzzle { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
 .inline { display: flex; align-items: center; gap: 8px; }

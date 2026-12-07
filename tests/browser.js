@@ -364,17 +364,10 @@ async page => {
     await tab.locator('[aria-label=試行の結果]').waitFor({ timeout: 20000 });
     check('Try previews 5 cells and does not advance the run', (await tab.locator('.cell.preview').count()) === 5 && (await meta()).startsWith('0 手'), await meta());
 
-    // Manual start board and branch.
+    // A run that ends is saved (A12 below replays it).
     await reset();
-    await button('開始盤面を編集').click();
-    await tab.locator('.cell[data-x="0"][data-y="0"]').click({ button: 'right' });
-    await button('編集を終える').click();
     await button('実行').click();
     await waitStatus('SOLVED');
-    check('manual start board is used', (await meta()).includes('開始盤面を編集済み'), await meta());
-    await tab.locator('.steps li').nth(2).getByRole('button').click();
-    await button('この盤面から分岐').click();
-    check('branch makes the selected board the new start', (await meta()).startsWith('0 手 · 確定 10 / 25'), await meta());
 
     // ---- A12: saved runs survive a reload and replay without plugins --------------------------
     const runsBefore = await tab.evaluate(() => window.__lab.db.all('runs').then(r => r.length));
