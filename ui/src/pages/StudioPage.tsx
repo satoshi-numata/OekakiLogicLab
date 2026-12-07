@@ -12,14 +12,15 @@ import { LineRunView, type LineRun } from '../components/LineRunView';
 import { Divider } from '../components/Divider';
 import { PluginExplorer } from '../components/PluginExplorer';
 import { NewFolderDialog } from '../components/NewFolderDialog';
-import { allFolders, fileName, simpleName } from '../files';
+import { allFolders, baseName, classNameError, fileName, folderNameError, joinPath, movedPath, parentOf, renameClass, simpleName } from '../files';
+import { identifierRanges } from '../outline';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { JumpMenu } from '../components/JumpMenu';
 import { EditorSettingsMenu } from '../components/EditorSettingsMenu';
 import { Icon, type IconName } from '../components/Icon';
-import { resolve } from '../reference/apiReference';
+import { resolve, typeNames } from '../reference/apiReference';
 
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
 type BottomTab = 'diagnostics' | 'line';
@@ -186,8 +187,16 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   };
 
   const sorted = useMemo(() => [...(plugins ?? [])].sort((a, b) => a.id.localeCompare(b.id)), [plugins]);
-  const selected = sorted.find(p => p.id === selectedId) ?? null;
+  // An open plugin that was just renamed is found by its new ID as soon as the list is read again, so the editor (and
+  // the model's undo history) stays: it is made again whenever no plugin is open.
+  const renamedTo = useRef(new Map<string, string>());
+  const selected = sorted.find(p => p.id === selectedId) ?? sorted.find(p => p.id === renamedTo.current.get(selectedId ?? '')) ?? null;
   if (selected) creating.current = false;
+  useEffect(() => {
+    if (!selected || selected.id === selectedId) return;
+    renamedTo.current.clear();
+    setSelectedId(selected.id);
+  }, [selected, selectedId]);
 
   useEffect(() => {
     // Pick the first plugin when none is chosen, or when the chosen one no longer exists.
@@ -294,14 +303,21 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     if (!instance || !selected) return;
     let model = models.current.get(selected.id);
     if (!model) {
-      model = monaco.editor.createModel(selected.draft, 'csharp', monaco.Uri.parse(`file:///plugins/${encodeURIComponent(selected.id)}.cs`));
-      const id = selected.id;
+      // A renamed plugin keeps its model (and its undo history) under the old file name: a new plugin given that
+      // name gets a free one.
+      const path = (n: number) => monaco.Uri.parse(`file:///plugins/${encodeURIComponent(selected.id)}${n > 1 ? `-${n}` : ''}.cs`);
+      let n = 1;
+      while (monaco.editor.getModel(path(n))) n++;
+      model = monaco.editor.createModel(selected.draft, 'csharp', path(n));
       const target = model;
       model.onDidChangeContent(() => {
         clearTimeout(saveTimer.current);
         const save = async () => {
           pendingSave.current = null;
           const draft = target.getValue(); // read now: the model may be disposed before the write
+          // The plugin the model belongs to now (renaming the file changes its ID); none once it is deleted.
+          const id = [...models.current].find(([, m]) => m === target)?.[0];
+          if (!id) return;
           const current = await db.get('plugins', id);
           if (!current) return;
           await db.put('plugins', { ...current, draft, draftUpdatedAt: now() });
@@ -446,6 +462,86 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     dataChanged();
   };
 
+  // ---- Renaming (inline in the explorer, as in the C/C++ Playground) ------------------------------------------------
+  /** Why a plugin cannot be renamed to `name`, or null (the same name is no change). */
+  const fileNameError = (id: string, name: string) =>
+    name === id ? null : classNameError(name, sorted.filter(p => p.id !== id).map(p => p.id), typeNames);
+
+  /**
+   * Renames a plugin's file, which is its class name and ID. The class is renamed in the source too (as one edit in the
+   * editor, which Cmd/Ctrl+Z takes back), and the run settings follow the new ID. The build is dropped, since it was
+   * built from the old class name, so the next run or ビルド compiles it again; a live run in 実験広場 that uses the
+   * plugin is reset first. Past run records keep the old name. Returns whether it was renamed.
+   */
+  const renameFile = async (id: string, name: string): Promise<boolean> => {
+    if (name === id) return true;
+    const error = fileNameError(id, name);
+    if (error) {
+      notify(error, 'error');
+      return false;
+    }
+    const plugin = sorted.find(p => p.id === id);
+    if (!plugin) return false;
+    // Write the edits waiting to be saved, so the renamed draft starts from the latest text.
+    clearTimeout(saveTimer.current);
+    await pendingSave.current?.();
+    const reset = await run.discardIfUsing(id);
+    const model = models.current.get(id);
+    const source = model && !model.isDisposed() ? model.getValue() : (await db.get('plugins', id))?.draft ?? plugin.draft;
+    try {
+      await db.renamePlugin(id, name, renameClass(source, id, name));
+    } catch (e) {
+      notify(`名前を変更できませんでした: ${e instanceof Error ? e.message : String(e)}`, 'error');
+      return false;
+    }
+    if (model) {
+      models.current.delete(id);
+      models.current.set(name, model);
+      // The same rename in the editor, as one undoable step (the caret stays where it was). Its save writes the same text.
+      const edits = identifierRanges(model.getValue(), id).map(r => ({
+        range: monaco.Range.fromPositions(model.getPositionAt(r.from), model.getPositionAt(r.to)), text: name,
+      }));
+      const instance = editor.current;
+      if (edits.length && instance?.getModel() === model) {
+        instance.pushUndoStop();
+        instance.executeEdits('rename', edits);
+        instance.pushUndoStop();
+      } else if (edits.length) {
+        model.pushStackElement();
+        model.pushEditOperations(null, edits, () => null);
+        model.pushStackElement();
+      }
+    }
+    if (id === selected?.id) renamedTo.current.set(id, name);
+    if (lineRun?.pluginId === id) setLineRun(null);
+    await updateSettings(await db.settings());
+    reloadPlugins();
+    dataChanged();
+    notify(`${fileName(id)} の名前を ${fileName(name)} に変更しました。${reset ? '（このプラグインを使っていた実験広場の推論はリセットしました）' : ''}`);
+    return true;
+  };
+
+  /** Why the folder `path` cannot be renamed to `name`, or null (the same name is no change). */
+  const folderRenameError = (path: string, name: string) =>
+    name === baseName(path) ? null : folderNameError(name, parentOf(path), folders.filter(f => f !== path));
+
+  /** Renames a folder; its subfolders and plugins move with it (the plugins keep their IDs). Returns whether it was renamed. */
+  const renameFolder = async (path: string, name: string): Promise<boolean> => {
+    if (name === baseName(path)) return true;
+    const error = folderRenameError(path, name);
+    if (error) {
+      notify(error, 'error');
+      return false;
+    }
+    const to = joinPath(parentOf(path), name);
+    await db.renameFolder(path, to);
+    await updateSettings(await db.settings());
+    setTargetFolder(t => movedPath(t, path, to));
+    reloadPlugins();
+    dataChanged();
+    return true;
+  };
+
   /** Opens the confirmation for deleting a plugin (from the list's trash button). */
   const requestDelete = (id: string) => {
     const plugin = sorted.find(p => p.id === id);
@@ -561,6 +657,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
             plugins={plugins} folders={settings.folders} selectedId={selected?.id ?? null} targetFolder={targetFolder}
             onSelect={setSelectedId} onSelectFolder={setTargetFolder} onCreate={() => setCreatingOpen(true)} onCreateFolder={() => setCreatingFolder(true)}
             onDelete={requestDelete} onDeleteFolder={deleteFolder} onMove={move} style={{ height: listHeight }}
+            fileNameError={fileNameError} onRenameFile={renameFile} folderNameError={folderRenameError} onRenameFolder={renameFolder}
           />
           <Divider
             orientation="horizontal" label="プラグイン一覧と API リファレンスの境界" controls="studio-list" pane="before"

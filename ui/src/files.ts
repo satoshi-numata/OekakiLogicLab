@@ -1,8 +1,9 @@
 // Plugin files and folders in the studio's explorer. A plugin is one C# file: its ID is its class name and its file
-// name is `${id}.cs`, as in C#. Folders are made and named by the person; they only arrange the files (a plugin keeps
-// its ID when moved). Older data named plugins with dotted IDs ("human.edge-fill"); `upgradeIds` turns those into
-// class names and folders once. Pure functions with type-only imports, so Node can test them directly.
+// name is `${id}.cs`, as in C#. Renaming the file renames the plugin and its class (`renameClass`). Folders are made
+// and named by the person; they only arrange the files (a plugin keeps its ID when moved or when its folder is renamed). Older data named plugins with dotted IDs ("human.edge-fill"); `upgradeIds` turns those into
+// class names and folders once. Pure functions (importing only outline.ts at run time), so Node can test them directly.
 import type { PluginRecord, Settings } from './types';
+import { identifierRanges } from './outline.ts';
 
 // ---- Class names ----------------------------------------------------------------------------------
 
@@ -32,6 +33,16 @@ export function classNameError(name: string, existing: Iterable<string>, apiType
   return null;
 }
 
+/**
+ * The source with the class renamed: every use of the name `from` as code (its declaration, constructors, uses of the
+ * type) becomes `to`. Comments and string literals are left as they are.
+ */
+export function renameClass(source: string, from: string, to: string): string {
+  let result = source;
+  for (const { from: start, to: end } of identifierRanges(source, from).reverse()) result = result.slice(0, start) + to + result.slice(end);
+  return result;
+}
+
 /** The simple name of a compiled entry type ("Ns.Outer+EdgeFill" → "EdgeFill"). */
 export const simpleName = (entryType: string) => entryType.split(/[.+]/).pop() ?? entryType;
 
@@ -40,6 +51,10 @@ export const simpleName = (entryType: string) => entryType.split(/[.+]/).pop() ?
 export const joinPath = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
 export const parentOf = (path: string) => path.split('/').slice(0, -1).join('/');
 export const baseName = (path: string) => path.split('/').pop() ?? path;
+
+/** `path` after the folder `from` is renamed to `to`: paths in or under `from` move with it, others stay. */
+export const movedPath = (path: string, from: string, to: string) =>
+  path === from ? to : path.startsWith(from + '/') ? to + path.slice(from.length) : path;
 
 /** Why a folder name cannot be used in `parent`, or null. `folders` are all folder paths. */
 export function folderNameError(name: string, parent: string, folders: Iterable<string>): string | null {

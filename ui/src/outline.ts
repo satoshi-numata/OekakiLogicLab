@@ -139,6 +139,14 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
+/**
+ * Where the identifier `name` is written as code (not in comments, string or character literals), as offsets. A
+ * verbatim identifier (@name) is found too; the range then leaves out the @. Used to rename a plugin's class.
+ */
+export function identifierRanges(source: string, name: string): { from: number; to: number }[] {
+  return tokenize(source).filter(t => t.type === 'ident' && t.text === name).map(t => ({ from: t.to - name.length, to: t.to }));
+}
+
 // // TODO: text, /* FIXME(name): text */, // MARK: - section (upper-case keywords only), as the C/C++ Playground reads them.
 const TAGGED_COMMENT = /^(?:\/\/+|\/\*+)\s*(TODO|FIXME|MARK)\b(?:\([^)]*\))?\s*:?\s*(.*)$/;
 

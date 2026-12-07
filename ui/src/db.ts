@@ -8,7 +8,7 @@ import {
   BACKUP_FORMAT, buildsFromVersions, importWrites, planBackupImport, upgradeCellStates, upgradePlugin, upgradeSettings,
   type Backup, type ImportPlan, type LegacyVersion,
 } from './builds';
-import { renameInSettings, upgradeIds } from './files';
+import { movedPath, renameInSettings, upgradeIds } from './files';
 
 export const DB_NAME = 'oekaki-logic-lab';
 export const DB_VERSION = 9;
@@ -185,6 +185,39 @@ export class Database {
         completion: settings.completion === pluginId ? null : settings.completion,
         strategy: settings.strategy === pluginId ? null : settings.strategy,
         lineup: settings.lineup.filter(e => e.pluginId !== pluginId) });
+    });
+  }
+
+  /**
+   * Renames a plugin (its file and class) to `to`, with `draft` as its source (the class renamed in it). The run
+   * settings follow the new ID. Its build is dropped, as before a compile: it was built from the class's old name, so
+   * the next run or ビルド compiles it again. Its compiled code goes too, unless another plugin's build uses it. Run
+   * records keep the name the plugin had when they ran.
+   */
+  async renamePlugin(from: string, to: string, draft: string): Promise<void> {
+    const plugin = await this.get('plugins', from);
+    if (!plugin) throw new Error(`${from} が見つかりません。`);
+    const settings = await this.settings();
+    const { build, ...unbuilt } = plugin;
+    const shared = build && (await this.all('plugins')).some(p => p.id !== from && p.build?.artifactHash === build.artifactHash);
+    await this.batch((put, remove) => {
+      remove('plugins', from);
+      put('plugins', { ...unbuilt, id: to, draft, draftUpdatedAt: new Date().toISOString() });
+      if (build && !shared) remove('artifacts', build.artifactHash);
+      put('settings', renameInSettings(settings, new Map([[from, to]])));
+    });
+  }
+
+  /** Renames the folder `from` to `to`: its subfolders and the plugins in them move with it (the plugins keep their IDs). */
+  async renameFolder(from: string, to: string): Promise<void> {
+    const settings = await this.settings();
+    const plugins = await this.all('plugins');
+    await this.batch(put => {
+      for (const plugin of plugins) {
+        const folder = movedPath(plugin.folder, from, to);
+        if (folder !== plugin.folder) put('plugins', { ...plugin, folder });
+      }
+      put('settings', { ...settings, folders: [...new Set(settings.folders.map(f => movedPath(f, from, to)))] });
     });
   }
 

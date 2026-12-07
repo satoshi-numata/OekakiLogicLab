@@ -16,6 +16,7 @@ async page => {
     const tab = await context.newPage();
     const errors = [];
     tab.on('pageerror', e => errors.push(String(e)));
+
     await tab.goto(url + '#/studio');
     await tab.waitForFunction(() => document.documentElement.dataset.compiler === 'ready' && document.documentElement.dataset.execution === 'ready', null, { timeout: 90000 });
     const button = name => tab.getByRole('button', { name, exact: true });
@@ -341,6 +342,78 @@ async page => {
     await folderRow('rules/deep/scratch').waitFor({ state: 'detached', timeout: 5000 });
     check('an empty folder can be deleted from the list; folders with files cannot', trashes.rules === 0 && trashes.deep === 0 && trashes.scratch === 1
       && await folderRow('rules/deep').count() === 1, trashes);
+    // Renaming in place, as in the C/C++ Playground: the pencil button, a double click or F2 turns the name into a field.
+    // A file's name is its class: the class in the source is renamed with it.
+    const fileField = name => explorer.getByRole('textbox', { name: `${name}.cs の新しいクラス名`, exact: true });
+    await referenceRow.hover();
+    await explorer.getByRole('button', { name: 'Reference.cs の名前を変更', exact: true }).click();
+    const opened = { value: await fileField('Reference').inputValue(), selected: await fileField('Reference').evaluate(i => i.value.slice(i.selectionStart, i.selectionEnd)),
+      suffix: await explorer.locator('.tree-rename-suffix').innerText() };
+    await fileField('Reference').fill('deepone');
+    const takenError = await explorer.locator('.tree-rename-error').innerText();
+    await tab.keyboard.press('Enter');
+    const stillEditing = await fileField('Reference').count();
+    await tab.keyboard.press('Escape');
+    await referenceRow.waitFor();
+    check('the pencil button edits the class name (selected, .cs after it); a name in use is refused; Escape keeps the name',
+      opened.value === 'Reference' && opened.selected === 'Reference' && opened.suffix === '.cs' && takenError.includes('DeepOne')
+        && stillEditing === 1 && await referenceRow.count() === 1 && await pluginOf('Reference') !== null
+        && await tab.evaluate(() => document.activeElement?.dataset.pluginId) === 'Reference', { opened, takenError, stillEditing });
+    await referenceRow.dblclick();
+    await fileField('Reference').fill('Renamed');
+    await tab.keyboard.press('Enter');
+    const renamedRow = explorer.locator('[data-plugin-id="Renamed"]');
+    await renamedRow.waitFor({ timeout: 10000 });
+    await tab.waitForFunction(() => [...document.querySelectorAll('.view-line')].some(l => l.textContent.replace(/\u00a0/g, ' ').includes('class Renamed')), null, { timeout: 5000 });
+    const renamedRecord = await pluginOf('Renamed');
+    check('a double click renames the file and its class; it stays open, and the old ID is gone',
+      (await renamedRow.innerText()).trim() === 'Renamed.cs' && await renamedRow.getAttribute('aria-current') === 'true'
+        && renamedRecord?.draft.includes('public class Renamed : BoardDeductionPlugin') && !renamedRecord.draft.includes('class Reference')
+        && renamedRecord.folder === '' && await pluginOf('Reference') === null && await referenceRow.count() === 0
+        && (await tab.getByRole('textbox', { name: 'C# プラグインエディタ' }).getAttribute('aria-label')).includes('Renamed.cs'), renamedRecord);
+    // The class rename is one step in the editor's history: the editor stayed open through the rename.
+    const classLine = async expected => {
+      const read = () => tab.evaluate(() => [...document.querySelectorAll('.view-line')].map(l => l.textContent.replace(/\u00a0/g, ' ')).find(l => l.includes('public class ')));
+      for (let i = 0; i < 20 && !(await read())?.includes(expected); i++) await tab.waitForTimeout(100);
+      return read();
+    };
+    await tab.locator('.view-line').first().click();
+    await tab.keyboard.press(mod + '+z');
+    const undoneLine = await classLine('class Reference ');
+    await tab.keyboard.press(mod + '+Shift+z');
+    const redoneLine = await classLine('class Renamed ');
+    check('undo in the editor takes back the class rename, and redo makes it again',
+      undoneLine?.includes('class Reference ') && redoneLine?.includes('class Renamed '), { undoneLine, redoneLine });
+    await renamedRow.focus();
+    await tab.keyboard.press('F2');
+    await fileField('Renamed').fill('Reference');
+    await fileField('Renamed').blur();
+    await referenceRow.waitFor({ timeout: 10000 });
+    await tab.waitForFunction(() => [...document.querySelectorAll('.view-line')].some(l => l.textContent.replace(/\u00a0/g, ' ').includes('class Reference')), null, { timeout: 5000 });
+    check('F2 renames too, and leaving the field renames (back to Reference here)',
+      (await pluginOf('Reference'))?.draft.includes('public class Reference : BoardDeductionPlugin') && await pluginOf('Renamed') === null, null);
+
+    // A folder's subfolders and files move with it; the files keep their names.
+    await folderRow('rules/deep').hover();
+    await explorer.getByRole('button', { name: 'フォルダー rules/deep の名前を変更', exact: true }).click();
+    const folderField = explorer.getByRole('textbox', { name: 'フォルダー rules/deep の新しい名前', exact: true });
+    await folderField.fill('Rules');
+    const folderError = await explorer.locator('.tree-rename-error').count();
+    await folderField.fill('inner');
+    await tab.keyboard.press('Enter');
+    await folderRow('rules/inner').waitFor({ timeout: 10000 });
+    check('a folder is renamed in place; its files move with it and keep their IDs',
+      folderError === 0 && await folderRow('rules/deep').count() === 0 && (await pluginOf('DeepOne')).folder === 'rules/inner'
+        && await explorer.locator('li:has(> [data-folder="rules/inner"]) [data-plugin-id="DeepOne"]').count() === 1
+        && await tab.evaluate(() => document.activeElement?.dataset.folder) === 'rules/inner', { folderError, tree: await explorer.innerText() });
+    await folderRow('rules').dblclick();
+    const siblingField = explorer.getByRole('textbox', { name: 'フォルダー rules の新しい名前', exact: true });
+    await siblingField.fill('a/b');
+    const slashError = await explorer.locator('.tree-rename-error').innerText();
+    await tab.keyboard.press('Escape');
+    check('a folder name with a slash is refused; Escape keeps the name, and the folder is still open',
+      slashError.includes('/') && await folderRow('rules').getAttribute('aria-expanded') === 'true' && await folderRow('rules/inner').count() === 1, slashError);
+
     await nested.click();
     await tab.locator('[data-plugin-id="DeepOne"][aria-current=true]').waitFor({ timeout: 10000 });
 

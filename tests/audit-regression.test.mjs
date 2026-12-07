@@ -9,7 +9,7 @@ import { boardAt, countKnown, hostTermination, isTerminal } from '../ui/src/trac
 import {
   assemblyName, buildsFromVersions, importWrites, planBackupImport, refOf, upgradeCellStates, upgradePlugin, upgradeSettings,
 } from '../ui/src/builds.ts';
-import { allFolders, classNameError, declaredClass, folderNameError, renameInSettings, simpleName, upgradeIds } from '../ui/src/files.ts';
+import { allFolders, classNameError, declaredClass, folderNameError, movedPath, renameClass, renameInSettings, simpleName, upgradeIds } from '../ui/src/files.ts';
 
 // ---- One replay of the record ----------------------------------------------------------------
 
@@ -136,6 +136,37 @@ test('folder names: no slashes, no duplicates in the same parent; every parent o
   assert.match(folderNameError(' a', '', []), /空白/);
   assert.match(folderNameError('..', '', []), /使えません/);
   assert.deepEqual(allFolders(['made'], [{ folder: 'a/b/c' }, { folder: '' }]), ['a', 'a/b', 'a/b/c', 'made']);
+});
+
+test('renaming a file renames its class in the code, not in comments or strings', () => {
+  const source = `// EdgeFill: fills the edges
+public sealed class EdgeFill : LineDeductionPlugin
+{
+    private static readonly string Name = "EdgeFill";
+    private char c = 'E';
+    public EdgeFill() { }
+    public static EdgeFill Make() => new @EdgeFill();
+    private int EdgeFillCount = 0; /* EdgeFill */
+}`;
+  assert.equal(renameClass(source, 'EdgeFill', 'Edges'), `// EdgeFill: fills the edges
+public sealed class Edges : LineDeductionPlugin
+{
+    private static readonly string Name = "EdgeFill";
+    private char c = 'E';
+    public Edges() { }
+    public static Edges Make() => new @Edges();
+    private int EdgeFillCount = 0; /* EdgeFill */
+}`);
+  assert.equal(renameClass('class A { }', 'B', 'C'), 'class A { }');
+});
+
+test('renaming a folder moves the paths in and under it, and no others', () => {
+  assert.equal(movedPath('rules', 'rules', 'lines'), 'lines');
+  assert.equal(movedPath('rules/deep', 'rules', 'lines'), 'lines/deep');
+  assert.equal(movedPath('rules2', 'rules', 'lines'), 'rules2');
+  assert.equal(movedPath('other/rules', 'rules', 'lines'), 'other/rules');
+  assert.equal(movedPath('a/b/c', 'a/b', 'a/x'), 'a/x/c');
+  assert.equal(movedPath('', 'rules', 'lines'), '');
 });
 
 test('dotted IDs become class names and folders once; plugins that have a folder are kept', () => {
