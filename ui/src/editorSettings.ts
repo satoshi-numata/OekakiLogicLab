@@ -3,6 +3,7 @@
 // (components/EditorSettingsMenu.tsx) and the editor (monaco.ts applyEditorSettings) read these definitions.
 import { useSyncExternalStore } from 'react';
 import type { FormatStyle } from './dotnet';
+import type { IconName } from './components/Icon';
 
 const STORAGE_KEY = 'oekaki-logic-lab.editor-settings';
 
@@ -23,16 +24,16 @@ export const FONT_STACKS: Record<EditorFontFamily, string> = {
 export const FONT_FAMILIES: readonly EditorFontFamily[] = isWindows ? ['Consolas', 'Cascadia Mono', 'Courier New'] : ['Menlo', 'Courier New'];
 
 /** What the panel shows for a setting: its name and an icon (named as in Material Symbols, drawn by the panel). */
-type Shown = { label: string; icon: string };
+type Shown = { label: string; icon: IconName };
 type Choice<T extends string> = Shown & { kind: 'select'; default: T; options: readonly { value: T; label: string }[] };
 type Toggle = Shown & { kind: 'checkbox'; default: boolean };
 /** A number from min to max; while typing only values in range apply, and leaving the field clamps it. */
 type NumberSetting = Shown & { kind: 'number'; default: number; min: number; max: number; step: number; decimals: number; unit: string };
 
-const choice = <const T extends string>(label: string, icon: string, defaultValue: T, options: readonly { value: T; label: string }[]): Choice<T> =>
+const choice = <const T extends string>(label: string, icon: IconName, defaultValue: T, options: readonly { value: T; label: string }[]): Choice<T> =>
   ({ label, icon, kind: 'select', default: defaultValue, options });
-const toggle = (label: string, icon: string, defaultValue: boolean): Toggle => ({ label, icon, kind: 'checkbox', default: defaultValue });
-const numeric = (label: string, icon: string, defaultValue: number, range: Omit<NumberSetting, keyof Shown | 'kind' | 'default'>): NumberSetting =>
+const toggle = (label: string, icon: IconName, defaultValue: boolean): Toggle => ({ label, icon, kind: 'checkbox', default: defaultValue });
+const numeric = (label: string, icon: IconName, defaultValue: number, range: Omit<NumberSetting, keyof Shown | 'kind' | 'default'>): NumberSetting =>
   ({ label, icon, kind: 'number', default: defaultValue, ...range });
 
 /** The settings in the panel's order. `label` and `icon` are what the panel shows. */

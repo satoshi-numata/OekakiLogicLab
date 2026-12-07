@@ -7,6 +7,7 @@ import {
   puzzleJson, setCell,
 } from '../model';
 import { puzzleKindLabels, puzzleKindOf, type Assignment, type PuzzleIssue, type PuzzleKind, type PuzzleRecord } from '../types';
+import { Icon } from '../components/Icon';
 
 const MAX = 100;
 
@@ -147,8 +148,8 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
     <section className="page puzzles">
       <div className="page-head">
         <h1>問題</h1>
-        <button onClick={() => confirmLeave() && open(blank('board'))}>ボードの問題を作成</button>
-        <button onClick={() => confirmLeave() && open(blank('line'))} title="1 本のラインとそのヒントだけの問題。スタジオでライン単位の Deduction を試すのに使います">ラインの問題を作成</button>
+        <button onClick={() => confirmLeave() && open(blank('board'))}><Icon name="grid_on" />ボードの問題を作成</button>
+        <button onClick={() => confirmLeave() && open(blank('line'))} title="1 本のラインとそのヒントだけの問題。スタジオでライン単位の Deduction を試すのに使います"><Icon name="table_rows" />ラインの問題を作成</button>
       </div>
       <div className="split">
         <nav className="list" aria-label="問題の一覧">
@@ -205,8 +206,8 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
                 <button onClick={() => {
                   const { rowClues, columnClues } = cluesFromPicture(picture.map(r => [...r].map(c => c === '#')));
                   change(isLine ? { rowText: clueText(rowClues) } : { rowText: clueText(rowClues), columnText: clueText(columnClues) });
-                }}>絵からヒントを作る</button>
-                <button onClick={() => setPicture(emptyRows(draft.width, draft.height))}>絵を消す</button>
+                }}><Icon name="wand_stars" />絵からヒントを作る</button>
+                <button onClick={() => setPicture(emptyRows(draft.width, draft.height))}><Icon name="ink_eraser" />絵を消す</button>
               </div>
               <div className="board-scroll">
                 <BoardView
@@ -254,10 +255,10 @@ export function PuzzlesPage({ params }: { params: URLSearchParams }) {
             </div>
 
             <div className="toolbar">
-              <button className="primary" onClick={save} disabled={parseErrors.length > 0 || !dirty}>保存</button>
-              {!isLine && <button onClick={() => confirmLeave() && navigate(`lab?puzzle=${encodeURIComponent(draft.id)}`)} disabled={draft.isNew}>推論で開く</button>}
-              <button onClick={() => { if (confirmLeave()) open({ ...toDraft(record(draft)), id: newId('puzzle'), title: draft.title + ' のコピー', isNew: true, createdAt: now() }); }} disabled={parseErrors.length > 0}>複製</button>
-              <button className="danger" onClick={remove} disabled={draft.isNew}>削除</button>
+              <button className="primary" onClick={save} disabled={parseErrors.length > 0 || !dirty}><Icon name="save" />保存</button>
+              {!isLine && <button onClick={() => confirmLeave() && navigate(`lab?puzzle=${encodeURIComponent(draft.id)}`)} disabled={draft.isNew}><Icon name="science" />推論で開く</button>}
+              <button onClick={() => { if (confirmLeave()) open({ ...toDraft(record(draft)), id: newId('puzzle'), title: draft.title + ' のコピー', isNew: true, createdAt: now() }); }} disabled={parseErrors.length > 0}><Icon name="content_copy" />複製</button>
+              <button className="danger" onClick={remove} disabled={draft.isNew}><Icon name="delete" />削除</button>
               {dirty && <span className="muted">未保存の変更があります</span>}
             </div>
 

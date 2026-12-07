@@ -5,6 +5,7 @@ import { HistoryList, LogList, StatisticsTable, StepDetail, TagLayerPicker, Term
 import { cellKey, countKnown, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
 import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
 import { puzzleKindOf, type CellState, type LineupEntry, type PluginRecord } from '../types';
+import { Icon } from '../components/Icon';
 
 export const phaseLabels = { idle: '未開始', starting: '準備中', ready: '開始済み', running: '実行中', paused: '一時停止中', done: '終了' };
 
@@ -121,15 +122,15 @@ export function SolveView({ params }: { params: URLSearchParams }) {
       <div className="solve-layout">
         <div className="board-pane">
           <div className="toolbar" role="toolbar" aria-label="推論の操作">
-            <button onClick={() => { select(last); run.step(); }} disabled={busy || finished || editing || !workerReady}>1 手進める</button>
-            <button className="primary" onClick={() => { select(last); run.run(); }} disabled={busy || finished || editing || !workerReady}>実行</button>
-            <button onClick={() => run.pause()} disabled={state.phase !== 'running'}>一時停止</button>
-            <button onClick={() => run.stop()} disabled={!active}>停止</button>
-            <button onClick={() => { setEditing(false); run.reset(); }} disabled={busy || (!trace && !state.error)}>リセット</button>
+            <button onClick={() => { select(last); run.step(); }} disabled={busy || finished || editing || !workerReady}><Icon name="step_over" />1 手進める</button>
+            <button className="primary" onClick={() => { select(last); run.run(); }} disabled={busy || finished || editing || !workerReady}><Icon name="play_arrow" />実行</button>
+            <button onClick={() => run.pause()} disabled={state.phase !== 'running'}><Icon name="pause" />一時停止</button>
+            <button onClick={() => run.stop()} disabled={!active}><Icon name="stop" />停止</button>
+            <button onClick={() => { setEditing(false); run.reset(); }} disabled={busy || (!trace && !state.error)}><Icon name="restart_alt" />リセット</button>
             <span className="sep" />
-            <button onClick={() => setEditing(e => !e)} disabled={busy || trace !== null} aria-pressed={editing}>{editing ? '編集を終える' : '開始盤面を編集'}</button>
-            {state.startRows && !trace && <button onClick={() => run.reset(null)} disabled={busy}>問題の初期盤面に戻す</button>}
-            {trace && revision > 0 && <button onClick={branch} disabled={busy}>この盤面から分岐</button>}
+            <button onClick={() => setEditing(e => !e)} disabled={busy || trace !== null} aria-pressed={editing}><Icon name={editing ? 'check' : 'edit'} />{editing ? '編集を終える' : '開始盤面を編集'}</button>
+            {state.startRows && !trace && <button onClick={() => run.reset(null)} disabled={busy}><Icon name="settings_backup_restore" />問題の初期盤面に戻す</button>}
+            {trace && revision > 0 && <button onClick={branch} disabled={busy}><Icon name="call_split" />この盤面から分岐</button>}
           </div>
           {editing && <p className="note">マスをクリックすると 未確定 → 黒 → 白 と切り替わります（右クリック・Shift で白）。ドラッグで連続して塗れます。</p>}
           <div className="board-scroll">
@@ -195,7 +196,7 @@ export function SolveView({ params }: { params: URLSearchParams }) {
 
           {state.preview && (
             <section className="panel preview-panel" aria-label="試行の結果">
-              <div className="panel-head"><h2>試行: {state.preview.pluginId}</h2><button onClick={() => run.clearPreview()}>閉じる</button></div>
+              <div className="panel-head"><h2>試行: {state.preview.pluginId}</h2><button onClick={() => run.clearPreview()}><Icon name="close" />閉じる</button></div>
               {state.preview.step ? <StepDetail step={state.preview.step} title="この盤面で最初に採用される一手" />
                 : state.preview.failure ? <TerminationView termination={state.preview.failure} />
                 : <p>盤面を変える書込みはありませんでした（新しく確定するマスも、新しいタグもありません）。</p>}
@@ -258,10 +259,10 @@ function LineupPanel({ lineup, pinned, catalog, disabled, canTry, onChange, onTr
               </label>
               <button className="link" onClick={() => onOpen(entry.pluginId)} title="プラグインを開く">{entry.pluginId}</button>
               <span className="order">
-                <button onClick={() => move(index, -1)} disabled={disabled || index === 0} aria-label={`${entry.pluginId} を上へ`}>↑</button>
-                <button onClick={() => move(index, 1)} disabled={disabled || index === lineup.length - 1} aria-label={`${entry.pluginId} を下へ`}>↓</button>
+                <button onClick={() => move(index, -1)} disabled={disabled || index === 0} aria-label={`${entry.pluginId} を上へ`} title="上へ"><Icon name="arrow_upward" size={16} /></button>
+                <button onClick={() => move(index, 1)} disabled={disabled || index === lineup.length - 1} aria-label={`${entry.pluginId} を下へ`} title="下へ"><Icon name="arrow_downward" size={16} /></button>
               </span>
-              <button onClick={() => onTry(entry.pluginId)} disabled={!canTry || !entry.enabled || (pinned !== null && !pinnedIds.has(entry.pluginId))} title="現在の盤面でこのプラグインだけを試します（盤面は変わりません）">試す</button>
+              <button onClick={() => onTry(entry.pluginId)} disabled={!canTry || !entry.enabled || (pinned !== null && !pinnedIds.has(entry.pluginId))} title="現在の盤面でこのプラグインだけを試します（盤面は変わりません）"><Icon name="experiment" size={16} />試す</button>
             </li>
           ))}
         </ol>

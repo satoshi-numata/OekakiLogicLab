@@ -6,6 +6,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { monaco } from '../monaco';
 import { outline, type OutlineItem } from '../outline';
+import { Icon } from './Icon';
 
 const TITLE = '定義へ移動';
 
@@ -153,9 +154,7 @@ export function JumpMenu({ editor }: { editor: monaco.editor.IStandaloneCodeEdit
         onClick={() => (open ? close() : show())}
         onKeyDown={event => { if (event.key === 'ArrowDown' || event.key === 'ArrowUp') { event.preventDefault(); show(); } }}>
         <span className="jump-menu-label">{label}</span>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="m7 10 5 5 5-5" />
-        </svg>
+        <Icon name="keyboard_arrow_down" />
       </button>
       {open && (
         <div id="jump-menu-popup" className="jump-menu-popup">

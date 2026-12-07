@@ -5,6 +5,7 @@ import { boardAt, cellKey, countKnown } from '../model';
 import { decisionMap } from '../trace';
 import type { Trace } from '../types';
 import { BoardView } from './BoardView';
+import { Icon } from './Icon';
 import { Legend, ProgressChart, pluginColor, sequential } from './Charts';
 import { stepHighlights } from './TraceView';
 
@@ -48,15 +49,15 @@ export function ReasoningInsight({ trace, pluginOrder, cellSize, title = '推論
       <div className="panel-head">
         <h2>{title}</h2>
         <div className="mode-tabs" role="tablist" aria-label="色分け">
-          {([['plugin', 'プラグイン別'], ['order', '確定した順'], ['none', '色分けなし']] as const).map(([m, label]) => (
-            <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}>{label}</button>
+          {([['plugin', 'プラグイン別', 'extension'], ['order', '確定した順', 'format_list_numbered'], ['none', '色分けなし', 'format_color_reset']] as const).map(([m, label, icon]) => (
+            <button key={m} role="tab" aria-selected={mode === m} onClick={() => setMode(m)}><Icon name={icon} size={16} />{label}</button>
           ))}
         </div>
       </div>
       <div className="history-controls">
-        <button onClick={() => setRevision(0)} disabled={shown === 0} aria-label="可視化を最初の手へ">⏮</button>
+        <button onClick={() => setRevision(0)} disabled={shown === 0} aria-label="可視化を最初の手へ"><Icon name="first_page" /></button>
         <input type="range" min={0} max={last} value={shown} onChange={e => setRevision(Number(e.target.value))} aria-label="可視化する手" />
-        <button onClick={() => setRevision(last)} disabled={shown === last} aria-label="可視化を最後の手へ">⏭</button>
+        <button onClick={() => setRevision(last)} disabled={shown === last} aria-label="可視化を最後の手へ"><Icon name="last_page" /></button>
         <span className="revision">{shown} / {last} 手 · 確定 {countKnown(rows)} / {total}</span>
       </div>
       <div className="board-scroll">

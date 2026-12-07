@@ -8,3 +8,9 @@ declare module 'monaco-editor/esm/vs/basic-languages/csharp/csharp.js' {
   import type { languages } from 'monaco-editor';
   export const conf: languages.LanguageConfiguration;
 }
+
+/** A Material Symbols icon, bundled as its SVG text (ui/build.mjs loads .svg files as text; see components/Icon.tsx). */
+declare module '*.svg' {
+  const svg: string;
+  export default svg;
+}

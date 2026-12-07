@@ -3,6 +3,7 @@ import { useApp } from '../app';
 import { boardAt, cellLabel, download, initialRows, puzzleBody } from '../model';
 import { puzzleKindOf, type PuzzleRecord, type RunRecord, type ValidationReport } from '../types';
 import { BoardView } from './BoardView';
+import { Icon } from './Icon';
 
 const multiplicityLabel = { NONE: '解なし', UNIQUE: '一意解', MULTIPLE: '複数解', UNKNOWN: '未判定', NOT_CHECKED: '未検証' };
 const verdictLabel = { SAT: '適合解あり', PROVEN: 'すべての解で成立', REFUTED: '反例あり', UNSAT_PRESTATE: '前提盤面が矛盾', UNKNOWN: '判定不能', NOT_CHECKED: '未検証' };
@@ -88,8 +89,8 @@ export function ValidationPanel(props: Target) {
       {run && <label>探索時間 <select value={timeMs} disabled={busy} onChange={e => setTimeMs(Number(e.target.value))}>
         <option value={0}>0 秒（打ち切り）</option><option value={500}>0.5 秒</option><option value={2000}>2 秒</option><option value={10000}>10 秒</option>
       </select></label>}
-      <button onClick={check} disabled={busy || (!!run && !run.trace.initialBoard)}>{target}を検証</button>
-      {busy && <button onClick={() => { stopWorker(); setBusy(false); setError('検証を中止しました。'); }}>中止</button>}
+      <button onClick={check} disabled={busy || (!!run && !run.trace.initialBoard)}><Icon name="fact_check" />{target}を検証</button>
+      {busy && <button onClick={() => { stopWorker(); setBusy(false); setError('検証を中止しました。'); }}><Icon name="cancel" />中止</button>}
     </div>
     <p role="status">{busy ? '検証中…' : (report ? verdictLabel[report.status] + '（' + report.status + '）' : '未検証（NOT_CHECKED）')}</p>
     {error && <p role="alert">{error}</p>}
@@ -120,7 +121,7 @@ export function ValidationPanel(props: Target) {
       {report.cells.length > 0 && <ul>{report.cells.map((c, i) => <li key={i}>
         {cellLabel(c)}を{c.state === 'black' ? '黒' : '白'}　{verdictLabel[c.status]}（{c.status}）
         {c.witness !== null && <button onClick={() => setOpenWitness(openWitness === c.witness ? null : c.witness)}>
-          {openWitness === c.witness ? '反例を閉じる' : '反例を見る'}</button>}
+          <Icon name={openWitness === c.witness ? 'visibility_off' : 'visibility'} />{openWitness === c.witness ? '反例を閉じる' : '反例を見る'}</button>}
       </li>)}</ul>}
       {openWitness !== null && report.witnesses[openWitness] && <div className="board-scroll">
         <BoardView {...puzzle} rows={report.witnesses[openWitness]} cellSize={settings.cellSize} label="反例の盤面" />
@@ -129,7 +130,7 @@ export function ValidationPanel(props: Target) {
         runId: run?.id ?? null, puzzleId, puzzle: puzzleBody(puzzle),
         prestate: run ? boardAt(run.trace, Math.max(0, revision - 1)) : initialRows(puzzle),
         step: run && revision ? run.trace.steps[revision - 1] : null, report,
-      }, null, 2))}>検証レポートを書き出す</button>
+      }, null, 2))}><Icon name="download" />検証レポートを書き出す</button>
     </>}
   </section>;
 }

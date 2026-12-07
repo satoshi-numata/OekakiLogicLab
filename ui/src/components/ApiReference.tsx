@@ -6,6 +6,7 @@ import {
   type ApiMember, type ApiType, type Resolved,
 } from '../reference/apiReference';
 import { kindLabels, type PluginKind } from '../types';
+import { Icon } from './Icon';
 
 /** Where to scroll: changes of `seq` re-run the jump even to the same entry. */
 export interface ReferenceTarget { type: string; member?: string; seq: number }
@@ -52,8 +53,8 @@ function Example({ code, onInsert, onCopy }: { code: string; onInsert?: (code: s
     <div className="ref-example">
       <Code code={code} block />
       <div className="ref-example-actions">
-        {onInsert && <button type="button" onClick={() => onInsert(code)} title="エディタのカーソル位置に挿入します">挿入</button>}
-        <button type="button" onClick={() => onCopy(code)}>コピー</button>
+        {onInsert && <button type="button" onClick={() => onInsert(code)} title="エディタのカーソル位置に挿入します"><Icon name="input" size={16} />挿入</button>}
+        <button type="button" onClick={() => onCopy(code)}><Icon name="content_copy" size={16} />コピー</button>
       </div>
     </div>
   );
@@ -197,7 +198,7 @@ export function ApiReference({ kind, cursor, target, follow, onFollowChange, onI
           placeholder="型・メンバー・説明を検索" aria-label="API リファレンスを検索" spellCheck={false}
           onKeyDown={e => { if (e.key === 'Escape') setQuery(''); }}
         />
-        <button type="button" onClick={back} disabled={!history.length} title="ジャンプする前の位置に戻る" aria-label="戻る">←</button>
+        <button type="button" onClick={back} disabled={!history.length} title="ジャンプする前の位置に戻る" aria-label="戻る"><Icon name="arrow_back" /></button>
       </div>
 
       <div className="ref-body" ref={body} data-testid="api-reference">

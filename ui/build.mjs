@@ -14,7 +14,7 @@ await mkdir(directory, { recursive: true });
 const options = {
   bundle: true, outdir: directory, format: 'esm', minify: true, target: 'es2022',
   entryNames: '[name]-[hash]', metafile: true,
-  loader: { '.ttf': 'file' }, legalComments: 'eof', logLevel: 'warning',
+  loader: { '.ttf': 'file', '.svg': 'text' }, legalComments: 'eof', logLevel: 'warning',
 };
 const worker = await build({ ...options, entryPoints: { 'editor-worker': 'monaco-editor/esm/vs/editor/editor.worker.js' } });
 const entry = result => Object.entries(result.metafile.outputs).find(([path, output]) => output.entryPoint && path.endsWith('.js'));
@@ -28,6 +28,8 @@ const [appPath, appOutput] = entry(app);
 if (!appOutput.cssBundle) throw new Error('The app stylesheet was not emitted.');
 await copyFile('node_modules/monaco-editor/LICENSE', directory + '/Monaco-LICENSE.txt');
 await copyFile('node_modules/monaco-editor/ThirdPartyNotices.txt', directory + '/Monaco-ThirdPartyNotices.txt');
+// The icons (ui/src/components/Icon.tsx) are Google's Material Symbols, bundled as inline SVG.
+await copyFile('node_modules/@material-symbols/svg-400/LICENSE', directory + '/MaterialSymbols-LICENSE.txt');
 await cp('src/Runtime/wwwroot', 'dist/wwwroot', { recursive: true });
 // The release notes (改訂履歴), opened in another tab from the link next to the version.
 await rm('dist/wwwroot/history', { recursive: true, force: true });

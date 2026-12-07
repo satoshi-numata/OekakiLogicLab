@@ -9,6 +9,7 @@
     "check": "tsc -p tsconfig.json"
   },
   "devDependencies": {
+    "@material-symbols/svg-400": "0.50.0",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",
     "esbuild": "0.25.12",

@@ -1,5 +1,6 @@
 // The dialog behind the explorer's "new folder" icon: a name, made inside the folder chosen in the explorer.
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Icon } from './Icon';
 import { folderNameError, joinPath } from '../files';
 
 interface Props {
@@ -38,7 +39,7 @@ export function NewFolderDialog({ parent: initialParent, folders, onCreate, onCl
       <form method="dialog" onSubmit={submit} noValidate>
         <header>
           <h2 id="new-folder-title">新しいフォルダー</h2>
-          <button type="button" className="icon-button" aria-label="閉じる" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="閉じる" onClick={onClose}><Icon name="close" /></button>
         </header>
         <div className="modal-body">
           <label className="field">
@@ -59,8 +60,8 @@ export function NewFolderDialog({ parent: initialParent, folders, onCreate, onCl
           </label>
         </div>
         <footer>
-          <button type="button" onClick={onClose}>キャンセル</button>
-          <button type="submit" className="primary" disabled={touched && error !== null}>作成</button>
+          <button type="button" onClick={onClose}><Icon name="close" />キャンセル</button>
+          <button type="submit" className="primary" disabled={touched && error !== null}><Icon name="add" />作成</button>
         </footer>
       </form>
     </dialog>

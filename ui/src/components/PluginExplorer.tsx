@@ -4,6 +4,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react';
 import { allFolders, baseName, fileName } from '../files';
 import { kindLabels, kindOf, type PluginRecord } from '../types';
+import { Icon } from './Icon';
 
 const FOLDED_KEY = 'oekaki-logic-lab.studio-explorer-folded';
 const DRAG_TYPE = 'application/x-oekaki-plugin';
@@ -38,24 +39,14 @@ function loadFolded(): Set<string> {
   }
 }
 
-// ---- Icons (inline SVG: the app makes no requests to other origins) ------------------------------
-const svg = { width: 16, height: 16, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round' as const, strokeLinejoin: 'round' as const, 'aria-hidden': true };
-export const NewFileIcon = () => <svg {...svg}><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z" /><path d="M14 3v5h5" /><path d="M12 11v6M9 14h6" /></svg>;
-const NewFolderIcon = () => <svg {...svg}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /><path d="M12 10.5v5M9.5 13h5" /></svg>;
-const Chevron = () => <svg {...svg} width={14} height={14}><path d="m6 9 6 6 6-6" /></svg>;
-const FolderIcon = ({ open }: { open: boolean }) => open
-  ? <svg {...svg}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v1H7.5a2 2 0 0 0-1.9 1.4L3 19z" /><path d="M3 19 5.6 11.4A2 2 0 0 1 7.5 10H22l-2.6 7.6A2 2 0 0 1 17.5 19z" /></svg>
-  : <svg {...svg}><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" /></svg>;
-/**
- * The C/C++ Playground's icon for .cpp files: Material Symbols Rounded "description" (outlined, weight 400; Apache
- * License 2.0), drawn inline from its glyph outline instead of loading the icon font.
- */
-const SourceFileIcon = () => (
-  <svg width={18} height={18} viewBox="0 -960 960 960" fill="currentColor" aria-hidden>
-    <path d="M360-240h240q17 0 28.5-11.5T640-280q0-17-11.5-28.5T600-320H360q-17 0-28.5 11.5T320-280q0 17 11.5 28.5T360-240Zm0-160h240q17 0 28.5-11.5T640-440q0-17-11.5-28.5T600-480H360q-17 0-28.5 11.5T320-440q0 17 11.5 28.5T360-400ZM240-80q-33 0-56.5-23.5T160-160v-640q0-33 23.5-56.5T240-880h287q16 0 30.5 6t25.5 17l194 194q11 11 17 25.5t6 30.5v447q0 33-23.5 56.5T720-80H240Zm280-560v-160H240v640h480v-440H560q-17 0-28.5-11.5T520-640ZM240-800v200-200 640-640Z" />
-  </svg>
-);
-const TrashIcon = () => <svg {...svg} width={15} height={15}><path d="M4 7h16" /><path d="M10 11v6M14 11v6" /><path d="M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12" /><path d="M9 7V4h6v3" /></svg>;
+// ---- Icons (Material Symbols, bundled inline: the app makes no requests to other origins) ----------------------
+export const NewFileIcon = () => <Icon name="note_add" />;
+const NewFolderIcon = () => <Icon name="create_new_folder" />;
+const Chevron = () => <Icon name="keyboard_arrow_down" size={16} />;
+const FolderIcon = ({ open }: { open: boolean }) => <Icon name={open ? 'folder_open' : 'folder'} />;
+/** The C/C++ Playground's icon for .cpp files: Material Symbols Rounded "description". */
+const SourceFileIcon = () => <Icon name="description" />;
+const TrashIcon = () => <Icon name="delete" size={16} />;
 
 interface Props {
   plugins: PluginRecord[] | undefined;

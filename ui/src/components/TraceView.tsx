@@ -3,6 +3,7 @@ import { cellKey, cellLabel, describeOperation, describeStep, explanationOf, lin
 import type { TagMap } from '../trace';
 import { LAYER_COUNT, type LogEntry, type Operation, type PluginStatistics, type StepEvent, type Termination, type Trace } from '../types';
 import type { Highlights } from './BoardView';
+import { Icon } from './Icon';
 
 /** Which tags the board shows: one layer, every layer, or none. */
 export type TagView = number | 'all' | 'none';
@@ -110,16 +111,16 @@ export function HistoryList({ trace, revision, operation, onSelect }: HistoryPro
   return (
     <div className="history">
       <div className="history-controls">
-        <button onClick={() => onSelect(0)} disabled={revision === 0} aria-label="最初へ">⏮</button>
-        <button onClick={() => onSelect(revision - 1)} disabled={revision === 0} aria-label="1 手戻る">◀</button>
-        <button onClick={previousOperation} disabled={revision === 0} aria-label="1 操作戻る" title="1 マスの操作ずつ戻る">‹</button>
+        <button onClick={() => onSelect(0)} disabled={revision === 0} aria-label="最初へ" title="最初へ"><Icon name="first_page" /></button>
+        <button onClick={() => onSelect(revision - 1)} disabled={revision === 0} aria-label="1 手戻る" title="1 手戻る"><Icon name="keyboard_double_arrow_left" /></button>
+        <button onClick={previousOperation} disabled={revision === 0} aria-label="1 操作戻る" title="1 マスの操作ずつ戻る"><Icon name="chevron_left" /></button>
         <input
           type="range" min={0} max={last} value={revision} aria-label="表示する手"
           onChange={e => onSelect(Number(e.target.value))}
         />
-        <button onClick={nextOperation} disabled={revision >= last && at >= ops} aria-label="1 操作進む" title="1 マスの操作ずつ進む">›</button>
-        <button onClick={() => onSelect(revision + 1)} disabled={revision >= last} aria-label="1 手進む">▶</button>
-        <button onClick={() => onSelect(last)} disabled={revision >= last && operation === undefined} aria-label="最新へ">⏭</button>
+        <button onClick={nextOperation} disabled={revision >= last && at >= ops} aria-label="1 操作進む" title="1 マスの操作ずつ進む"><Icon name="chevron_right" /></button>
+        <button onClick={() => onSelect(revision + 1)} disabled={revision >= last} aria-label="1 手進む" title="1 手進む"><Icon name="keyboard_double_arrow_right" /></button>
+        <button onClick={() => onSelect(last)} disabled={revision >= last && operation === undefined} aria-label="最新へ" title="最新へ"><Icon name="last_page" /></button>
         <span className="revision">{revision} / {last} 手{operation !== undefined ? `（操作 ${operation} / ${ops}）` : ''}</span>
       </div>
       <ol className="steps" ref={list} aria-label="推論の履歴">

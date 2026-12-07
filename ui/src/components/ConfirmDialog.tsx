@@ -1,6 +1,7 @@
 // A modal question with Cancel and one action (e.g. deleting a plugin). Render it only while it is open: it opens as a
 // modal when mounted. Cancel has the focus first, so Enter or Esc right away never confirms a destructive action.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Icon } from './Icon';
 
 interface Props {
   title: string;
@@ -41,8 +42,8 @@ export function ConfirmDialog({ title, children, confirmLabel, danger, onConfirm
       </header>
       <div className="modal-body" id="confirm-body">{children}</div>
       <footer>
-        <button ref={cancel} type="button" onClick={onCancel} disabled={busy}>キャンセル</button>
-        <button type="button" className={danger ? 'danger-solid' : 'primary'} onClick={confirm} disabled={busy}>{confirmLabel}</button>
+        <button ref={cancel} type="button" onClick={onCancel} disabled={busy}><Icon name="close" />キャンセル</button>
+        <button type="button" className={danger ? 'danger-solid' : 'primary'} onClick={confirm} disabled={busy}><Icon name={danger ? 'delete' : 'check'} />{confirmLabel}</button>
       </footer>
     </dialog>
   );

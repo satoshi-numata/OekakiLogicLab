@@ -17,6 +17,7 @@ import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { JumpMenu } from '../components/JumpMenu';
 import { EditorSettingsMenu } from '../components/EditorSettingsMenu';
+import { Icon, type IconName } from '../components/Icon';
 import { resolve } from '../reference/apiReference';
 
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
@@ -528,10 +529,10 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   // The line-run tab belongs to a line-unit Deduction; the result shown is this plugin's.
   const shownLineRun = lineRun && lineRun.pluginId === selected?.id ? lineRun : null;
   const lineStatus = shownLineRun?.kind === 'done' ? shownLineRun.run.result.status : undefined;
-  const tabs: { id: BottomTab; label: string; badge?: string; tone?: string }[] = [
-    { id: 'diagnostics', label: 'ビルド結果', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
+  const tabs: { id: BottomTab; label: string; icon: IconName; badge?: string; tone?: string }[] = [
+    { id: 'diagnostics', label: 'ビルド結果', icon: 'build', badge: markers === null ? '…' : String(errors + warnings), tone: errors ? 'error' : warnings ? 'warn' : 'ok' },
     ...(kind === 'line' ? [{
-      id: 'line' as const, label: '実行結果',
+      id: 'line' as const, label: '実行結果', icon: 'play_circle' as const,
       badge: shownLineRun?.kind === 'busy' ? '…' : shownLineRun?.kind === 'error' ? '失敗' : lineStatus,
       tone: shownLineRun?.kind === 'error' ? 'error' : lineStatus === 'SOLVED' ? 'ok' : lineStatus === 'STALLED' ? 'warn' : lineStatus ? 'error' : undefined,
     }] : []),
@@ -589,16 +590,14 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <span className="toolbar-end">
                     <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                     <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
-                      title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}>ビルド <kbd>{shortcutLabel}</kbd></button>
+                      title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}><Icon name="build" />ビルド <kbd>{shortcutLabel}</kbd></button>
                   </span>
                 </div>
                 <div className="editor-area">
                   <div ref={host} className="monaco" />
                   {savedNotice > 0 && (
                     <div key={savedNotice} className="save-notice" role="status" aria-live="polite" onAnimationEnd={() => setSavedNotice(0)}>
-                      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <circle cx="12" cy="12" r="9" /><path d="m8 12.5 2.8 2.8L16.5 9.5" />
-                      </svg>
+                      <Icon name="check_circle" size={16} />
                       <span>下書きは自動保存されています</span>
                     </div>
                   )}
@@ -618,7 +617,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                     {tabs.map(item => (
                       <button key={item.id} type="button" role="tab" id={`tab-${item.id}`} aria-controls="studio-bottom-panel"
                         aria-selected={tab === item.id && !layout.bottomCollapsed} onClick={() => selectTab(item.id)}>
-                        {item.label}{item.badge !== undefined && <span className={`count ${item.tone ?? ''}`}>{item.badge}</span>}
+                        <Icon name={item.icon} size={16} />{item.label}{item.badge !== undefined && <span className={`count ${item.tone ?? ''}`}>{item.badge}</span>}
                       </button>
                     ))}
                   </div>
@@ -635,13 +634,13 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                       <button type="button" className="primary line-run-button" onClick={runLine} disabled={!canRun}
                         aria-label="実行" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby={lineBlocked && tab === 'line' && !layout.bottomCollapsed ? 'line-run-hint' : undefined}
                         title={lineBlocked || `実行（${runShortcutLabel}）— ソースが変わっていれば、ビルドしてから解きます。`}>
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" /></svg>
+                        <Icon name="play_arrow" size={22} />
                       </button>
                     </div>
                   )}
                   <button type="button" className="fold" onClick={() => patchLayout({ bottomCollapsed: !layout.bottomCollapsed })}
                     aria-label={layout.bottomCollapsed ? '下の欄を開く' : '下の欄を折りたたむ'} title={layout.bottomCollapsed ? '開く' : '折りたたむ'}>
-                    {layout.bottomCollapsed ? '▴' : '▾'}
+                    <Icon name={layout.bottomCollapsed ? 'keyboard_arrow_up' : 'keyboard_arrow_down'} />
                   </button>
                 </div>
                 {!layout.bottomCollapsed && (

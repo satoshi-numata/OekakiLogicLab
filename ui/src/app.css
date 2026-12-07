@@ -24,6 +24,11 @@ button.danger { color: var(--danger); border-color: #dbb0a6; }
 button.danger-solid { background: var(--danger); color: #fff; border-color: var(--danger); }
 button.link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: normal; font-size: 12px; text-decoration: underline; }
 button[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); }
+/* Material Symbols icons (components/Icon.tsx) at the left of a button's or a tab's label. :where() keeps the layout
+   below the button's own rules (lists, tree rows, menus). The negative margin keeps a button as tall as one without. */
+.icon { flex: none; }
+:where(button:has(> .icon)) { display: inline-flex; align-items: center; justify-content: center; gap: 5px; }
+button > .icon { margin-block: -2px; }
 :focus-visible { outline: 3px solid #328a78; outline-offset: 2px; }
 input, select, textarea { border: 1px solid #b9cac5; border-radius: 5px; padding: 6px 8px; background: #fff; color: var(--ink); min-width: 0; }
 textarea { font: 13.5px/1.55 ui-monospace, Menlo, monospace; width: 100%; resize: vertical; }
@@ -45,7 +50,7 @@ header { background: var(--head); color: #fff; border-bottom: 4px solid #61c8ad;
 .app-history a:hover::after, .app-history a:focus-visible::after { transform: scaleX(1); }
 .app-history a:focus-visible { outline: 2px solid #8fd9c4; outline-offset: 2px; border-radius: 3px; }
 nav[aria-label="ページ"] { display: flex; gap: 4px; margin-left: 18px; }
-nav[aria-label="ページ"] a { color: #d2e4df; text-decoration: none; padding: 7px 12px; border-radius: 5px; font-weight: 600; }
+nav[aria-label="ページ"] a { display: inline-flex; align-items: center; gap: 6px; color: #d2e4df; text-decoration: none; padding: 7px 12px; border-radius: 5px; font-weight: 600; white-space: nowrap; }
 nav[aria-label="ページ"] a:hover { background: #ffffff14; }
 nav[aria-label="ページ"] a[aria-current="page"] { background: #61c8ad; color: var(--head); }
 .workers { margin-left: auto; display: flex; gap: 8px; }
@@ -258,7 +263,7 @@ main:has(.studio-workspace) { padding: 0; height: calc(100vh - 60px); min-height
 .tree-row:hover:enabled { background: #e8f0ed; filter: none; }
 .tree-row.is-file[aria-current="true"] { background: var(--accent-soft); border-left-color: var(--accent); }
 .tree-row.is-folder { font-weight: 600; }
-.tree-chevron { display: inline-grid; place-items: center; width: 14px; flex: none; color: var(--muted); transition: transform .12s; }
+.tree-chevron { display: inline-grid; place-items: center; width: 16px; flex: none; color: var(--muted); transition: transform .12s; }
 .tree-chevron.folded { transform: rotate(-90deg); }
 .tree-folder-icon { display: inline-grid; place-items: center; color: #c08a1e; flex: none; }
 .tree-file-icon { display: inline-grid; place-items: center; color: #bc85ff; flex: none; }

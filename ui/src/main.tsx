@@ -1,6 +1,7 @@
 import { StrictMode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { AppContext, useWorker, type Services } from './app';
+import { Icon } from './components/Icon';
 import { Database } from './db';
 import { CompilerClient, DotnetWorker, ExecutionClient } from './dotnet';
 import { setupMonaco } from './monaco';
@@ -15,10 +16,10 @@ import './app.css';
 
 /** The page tabs. 実験広場 (lab) runs the reasoning and shows the saved runs on one screen. */
 const routes = [
-  { path: 'puzzles', label: '問題の作成' },
-  { path: 'studio', label: 'プラグインの開発' },
-  { path: 'lab', label: '実験広場' },
-  { path: 'settings', label: '設定' },
+  { path: 'puzzles', label: '問題の作成', icon: 'grid_on' },
+  { path: 'studio', label: 'プラグインの開発', icon: 'code' },
+  { path: 'lab', label: '実験広場', icon: 'science' },
+  { path: 'settings', label: '設定', icon: 'settings' },
 ] as const;
 type PagePath = typeof routes[number]['path'];
 
@@ -91,7 +92,7 @@ function App({ services, initialSettings }: { services: Services; initialSetting
           <span className="app-history">（<a href="history/index.html" target="oekaki-logic-lab-history" title="改訂履歴を別タブで開く">改訂履歴</a>）</span>
           <nav aria-label="ページ">
             {routes.map(r => (
-              <a key={r.path} href={`#/${r.path}`} aria-current={route.path === r.path ? 'page' : undefined}>{r.label}</a>
+              <a key={r.path} href={`#/${r.path}`} aria-current={route.path === r.path ? 'page' : undefined}><Icon name={r.icon} />{r.label}</a>
             ))}
           </nav>
           <div className="workers">

@@ -4,6 +4,7 @@ import { applyImport, exportBackup, planImport, type ImportPlan } from '../db';
 import { download, readFile } from '../model';
 import { samplePuzzles } from '../samples';
 import type { Limits } from '../types';
+import { Icon } from '../components/Icon';
 
 const optionalNumber = (text: string) => (text.trim() === '' ? null : Math.max(1, Math.round(Number(text)) || 1));
 
@@ -114,9 +115,9 @@ export function SettingsPage() {
             </dl>
           )}
           <div className="toolbar">
-            <button className="primary" onClick={exportAll}>バックアップを書き出す</button>
-            <button onClick={chooseImport}>バックアップを読み込む</button>
-            {!counts?.persisted && navigator.storage?.persist && <button onClick={async () => { await navigator.storage.persist(); reload(); }}>永続化を要求</button>}
+            <button className="primary" onClick={exportAll}><Icon name="download" />バックアップを書き出す</button>
+            <button onClick={chooseImport}><Icon name="upload" />バックアップを読み込む</button>
+            {!counts?.persisted && navigator.storage?.persist && <button onClick={async () => { await navigator.storage.persist(); reload(); }}><Icon name="database" />永続化を要求</button>}
           </div>
           <p className="note">バックアップには問題・プラグインのソース・実行記録・設定が入ります。コンパイル済み成果物は含めず、読み込み後に自動でコンパイル・実行することもありません。</p>
           {plan && (
@@ -130,9 +131,9 @@ export function SettingsPage() {
               {plan.conflicts.length > 0 ? <p className="warn">既存と ID が重なるものが {plan.conflicts.length} 件あります（例: {plan.conflicts.slice(0, 3).map(c => c.key).join('、')}）。</p> : <p>既存のデータとの重複はありません。</p>}
               {plan.backup.settings && <label className="check"><input type="checkbox" checked={withSettings} onChange={e => setWithSettings(e.target.checked)} /> 実行の制限・表示設定も取り込む</label>}
               <div className="toolbar">
-                <button className="primary" onClick={() => confirmImport(false)}>{plan.conflicts.length ? '重複は既存を残して取り込む' : '取り込む'}</button>
-                {plan.conflicts.length > 0 && <button className="danger" onClick={() => confirmImport(true)}>重複を上書きして取り込む</button>}
-                <button onClick={() => setPlan(null)}>やめる</button>
+                <button className="primary" onClick={() => confirmImport(false)}><Icon name="input" />{plan.conflicts.length ? '重複は既存を残して取り込む' : '取り込む'}</button>
+                {plan.conflicts.length > 0 && <button className="danger" onClick={() => confirmImport(true)}><Icon name="published_with_changes" />重複を上書きして取り込む</button>}
+                <button onClick={() => setPlan(null)}><Icon name="close" />やめる</button>
               </div>
             </div>
           )}
@@ -148,7 +149,7 @@ export function SettingsPage() {
             <Field label="マスの大きさ (px)"><input type="number" min={12} max={48} value={cellSize} onChange={e => setCellSize(Number(e.target.value))} /></Field>
           </div>
           <div className="toolbar">
-            <button className="primary" onClick={saveLimits}>設定を保存</button>
+            <button className="primary" onClick={saveLimits}><Icon name="save" />設定を保存</button>
             {run.active && <span className="muted">実行中の推論には開始時の制限が使われます。</span>}
           </div>
         </section>
@@ -156,8 +157,8 @@ export function SettingsPage() {
         <section className="panel">
           <h2>保守</h2>
           <div className="toolbar">
-            <button onClick={addSamples}>サンプル問題を追加</button>
-            <button onClick={clearArtifacts}>成果物キャッシュを削除</button>
+            <button onClick={addSamples}><Icon name="library_add" />サンプル問題を追加</button>
+            <button onClick={clearArtifacts}><Icon name="delete_sweep" />成果物キャッシュを削除</button>
           </div>
         </section>
       </div>

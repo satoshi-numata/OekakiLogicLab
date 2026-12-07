@@ -6,6 +6,7 @@ import { boardAt, countKnown, download, fileSafe, formatTime, statusLabels } fro
 import { ValidationPanel } from '../components/ValidationPanel';
 import { ReasoningInsight } from '../components/ReasoningInsight';
 import type { RunRecord } from '../types';
+import { Icon } from '../components/Icon';
 
 /**
  * A saved run in 実験広場. Replay applies the recorded steps to the recorded start board; no plugin is loaded or run.
@@ -71,8 +72,8 @@ export function RunView({ run: selected, reload, onDeleted }: { run: RunRecord; 
             {trace.termination && revision === trace.steps.length && <TerminationView termination={trace.termination} />}
             {revision === trace.steps.length && <LogList logs={trace.logs} title={trace.steps.length > 0 ? '最後の手のあとのログ' : 'ログ'} />}
             <div className="toolbar">
-              <button onClick={() => download(`run-${fileSafe(selected.puzzleTitle)}-${selected.id}.json`, JSON.stringify(trace, null, 2))}>実行記録 JSON を書き出す</button>
-              <button className="danger" onClick={remove}>削除</button>
+              <button onClick={() => download(`run-${fileSafe(selected.puzzleTitle)}-${selected.id}.json`, JSON.stringify(trace, null, 2))}><Icon name="download" />実行記録 JSON を書き出す</button>
+              <button className="danger" onClick={remove}><Icon name="delete" />削除</button>
             </div>
           </section>
           <section className="panel">
@@ -85,7 +86,7 @@ export function RunView({ run: selected, reload, onDeleted }: { run: RunRecord; 
           <section className="panel">
             <h2>メモ</h2>
             <textarea rows={3} value={note} onChange={e => setNote(e.target.value)} aria-label="記録のメモ" />
-            <div className="toolbar"><button onClick={saveNote} disabled={note === selected.note}>メモを保存</button></div>
+            <div className="toolbar"><button onClick={saveNote} disabled={note === selected.note}><Icon name="save" />メモを保存</button></div>
           </section>
         </div>
       </div>

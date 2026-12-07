@@ -1,6 +1,7 @@
 // The dialog behind the explorer's "new plugin" icon: the parent class, the class name (which is also the file name,
 // as in C#) and the folder. What the plugin does is written in the plugin itself (Describe()).
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Icon } from './Icon';
 import { classNameError, fileName, joinPath } from '../files';
 import { typeNames } from '../reference/apiReference';
 import type { PluginKind } from '../types';
@@ -70,7 +71,7 @@ export function NewPluginDialog({ folder: initialFolder, folders, existing, onCr
       <form method="dialog" onSubmit={submit} noValidate>
         <header>
           <h2 id="new-plugin-title">新しいプラグイン</h2>
-          <button type="button" className="icon-button" aria-label="閉じる" onClick={onClose}>×</button>
+          <button type="button" className="icon-button" aria-label="閉じる" onClick={onClose}><Icon name="close" /></button>
         </header>
         <div className="modal-body">
           <label className="field">
@@ -100,8 +101,8 @@ export function NewPluginDialog({ folder: initialFolder, folders, existing, onCr
           </label>
         </div>
         <footer>
-          <button type="button" onClick={onClose}>キャンセル</button>
-          <button type="submit" className="primary" disabled={busy || (touched && error !== null)}>作成</button>
+          <button type="button" onClick={onClose}><Icon name="close" />キャンセル</button>
+          <button type="submit" className="primary" disabled={busy || (touched && error !== null)}><Icon name="add" />作成</button>
         </footer>
       </form>
     </dialog>
