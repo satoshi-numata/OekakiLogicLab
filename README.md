@@ -119,11 +119,40 @@ node --test tests/trace.test.mjs tests/audit-regression.test.mjs tests/outline.t
 | src/ValidatorBrowser | 検証専用の .NET WASM Worker。検証要求を受け取ってレポートを返す |
 | src/Cli | 問題検証、履歴検証、推論のネイティブ実行 |
 | ui/src | React ＋ TypeScript の画面、IndexedDB、Worker クライアント、Monaco の設定 |
-| ui/build.mjs | esbuild による配布用ビルド。`package.json` のバージョンを画面に埋め込み、改訂履歴を `dist/wwwroot/history/` に置く |
+| ui/build.mjs | esbuild による配布用ビルド。`package.json` のバージョンを画面に埋め込み、改訂履歴を `dist/wwwroot/history/` に、ライセンス文を `dist/wwwroot/licenses/` に置く |
+| .github/workflows | `verification.yml`（ネイティブテスト）と `pages.yml`（GitHub Pages へのデプロイ） |
 | ui/history | 改訂履歴のページ（`index.html`・`history.css`・`history.js`。C/C++ Playground の改訂履歴と同じ作り） |
 | tests/Engine.Tests | ネイティブの単体・受入テスト（フィクスチャのみ使用） |
 | tests/*.js | Chrome 上の操作試験と計測 |
 | plugins/human, plugins/ai | 人間・AI の推論プラグインの置き場所（現在は空） |
+
+## GitHub Pages で公開する
+
+`main` に push すると、`.github/workflows/pages.yml` がまっさらな環境で `npm ci` と `npm run build` を行い、`dist/wwwroot` を GitHub Pages に公開します（<https://satoshi-numata.github.io/OekakiLogicLab/>）。ほかのブランチでは、Actions の画面から手動で実行するとビルドだけを確かめられます（公開はしません）。リポジトリの Settings → Pages の Source は「GitHub Actions」にしておきます。
+
+- `dist/` はコミットしません。.NET は内容に応じたファイル名を作るので、手元の `dist/` に上書きでビルドすると古いファイルが残ります。公開するのはワークフローのビルドだけです。
+- Jekyll は通しません（`_framework/` は Jekyll では公開されないため）。
+- アプリの URL はすべて相対パスなので、`/OekakiLogicLab/` の下でそのまま動きます。
+- GitHub Pages の応答は `Cache-Control: max-age=600` で、変えられません。デプロイの直後は、固定名のファイル（`index.html`、`dotnet-worker.js`、`_framework/dotnet.js` など）が最大 10 分ほど前の版のままになることがあります。
+- 保存先の IndexedDB と localStorage は、閲覧した人のブラウザの `satoshi-numata.github.io` に属します。データは人ごとに別で、共有されません。
+
+## ライセンス
+
+Oekaki Logic Lab のソースコードは [MIT License](LICENSE) で公開しています（Copyright (c) 2026 Satoshi Numata）。
+
+配布物（`dist/wwwroot`、GitHub Pages のサイト）には、次の第三者のソフトウェアが含まれます。それぞれの著作権表示とライセンスの全文は [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) にまとめ、`npm run build` で配布物の `licenses/` にも置きます。
+
+| ソフトウェア | ライセンス | 配布物での使われ方 |
+| --- | --- | --- |
+| .NET Runtime 10.0.8 | MIT | WebAssembly の実行環境と基本ライブラリ（`_framework/`） |
+| Roslyn（Microsoft.CodeAnalysis 5.0.0） | MIT | ブラウザ内での C# プラグインのコンパイル・補完・診断 |
+| System.Composition 9.0.0、Humanizer.Core 2.14.1 | MIT | Roslyn の Workspaces が使う |
+| React・React DOM 19.3.1 | MIT | 画面 |
+| Monaco Editor 0.55.1 | MIT | コードエディタ（同梱の DOMPurify は Apache-2.0 または MPL-2.0） |
+| Codicons | CC BY 4.0 | Monaco Editor のアイコンフォント（© Microsoft Corporation、改変なし） |
+| Material Symbols 0.50.0 | Apache-2.0 | タブとボタンのアイコン（© Google） |
+
+ビルドにだけ使うもの（esbuild・TypeScript・xUnit など）は配布物に含まれません。依存の正確な版は `package-lock.json` と各プロジェクトの `packages.lock.json` にあります。
 
 ## バージョンを上げる
 

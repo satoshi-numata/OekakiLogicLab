@@ -25,4 +25,15 @@
     <Copy SourceFiles="@(PluginReference)" DestinationFolder="$(PublishDir)/wwwroot/refs" />
     <WriteLinesToFile File="$(PublishDir)/wwwroot/refs/list.txt" Lines="@(PluginReference->'%(Filename)%(Extension)')" Overwrite="true" />
   </Target>
+  <!-- License texts of the .NET runtime and Roslyn shipped in _framework/ (THIRD-PARTY-NOTICES.md lists them all). -->
+  <Target Name="PublishLicenseNotices" AfterTargets="Publish">
+    <ItemGroup>
+      <RuntimePackNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE.TXT" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" TargetName="dotnet-runtime-LICENSE.txt" />
+      <RuntimePackNotice Include="%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES.TXT" Condition="'%(ResolvedRuntimePack.FrameworkName)' == 'Microsoft.NETCore.App'" TargetName="dotnet-runtime-THIRD-PARTY-NOTICES.txt" />
+      <RuntimePackNotice Include="$(NuGetPackageRoot)microsoft.codeanalysis.common/%(ReferencePath.NuGetPackageVersion)/ThirdPartyNotices.rtf" Condition="'%(ReferencePath.NuGetPackageId)' == 'Microsoft.CodeAnalysis.Common'" TargetName="roslyn-ThirdPartyNotices.rtf" />
+    </ItemGroup>
+    <Error Condition="'@(RuntimePackNotice->Count())' != '3'" Text="Expected 3 license notices of the .NET runtime and Roslyn: @(RuntimePackNotice)" />
+    <Error Condition="!Exists('%(RuntimePackNotice.FullPath)')" Text="License notice not found: %(RuntimePackNotice.FullPath)" />
+    <Copy SourceFiles="@(RuntimePackNotice)" DestinationFiles="@(RuntimePackNotice->'$(PublishDir)/wwwroot/licenses/%(TargetName)')" />
+  </Target>
 </Project>

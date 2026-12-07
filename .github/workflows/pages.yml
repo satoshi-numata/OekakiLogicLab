@@ -1,0 +1,43 @@
+name: Deploy to GitHub Pages
+# Builds dist/wwwroot from a clean checkout and publishes it with GitHub Pages.
+# Pushes to main deploy; a manual run on another branch only checks that the site builds.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      # The artifact action does not run Jekyll, so _framework/ is published as is.
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist/wwwroot
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5

@@ -26,10 +26,21 @@ const app = await build({
 });
 const [appPath, appOutput] = entry(app);
 if (!appOutput.cssBundle) throw new Error('The app stylesheet was not emitted.');
-await copyFile('node_modules/monaco-editor/LICENSE', directory + '/Monaco-LICENSE.txt');
-await copyFile('node_modules/monaco-editor/ThirdPartyNotices.txt', directory + '/Monaco-ThirdPartyNotices.txt');
-// The icons (ui/src/components/Icon.tsx) are Google's Material Symbols, bundled as inline SVG.
-await copyFile('node_modules/@material-symbols/svg-400/LICENSE', directory + '/MaterialSymbols-LICENSE.txt');
+// License texts for the published site (THIRD-PARTY-NOTICES.md lists every bundled component).
+// The .NET runtime's and Roslyn's notices are already there (Runtime.csproj, PublishLicenseNotices).
+// Every npm package that went into a bundle gets its LICENSE copied, e.g. the icons of
+// ui/src/components/Icon.tsx (Google's Material Symbols, bundled as inline SVG).
+const licenses = 'dist/wwwroot/licenses';
+await mkdir(licenses, { recursive: true });
+await copyFile('LICENSE', licenses + '/OekakiLogicLab-LICENSE.txt');
+await copyFile('THIRD-PARTY-NOTICES.md', licenses + '/THIRD-PARTY-NOTICES.md');
+const bundledPackages = new Set([worker, app].flatMap(result => Object.keys(result.metafile.inputs))
+  .map(path => path.match(/^node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1]).filter(Boolean));
+for (const name of bundledPackages) {
+  const file = name.replace(/^@/, '').replace('/', '-');
+  await copyFile(`node_modules/${name}/LICENSE`, `${licenses}/${file}-LICENSE.txt`);
+}
+await copyFile('node_modules/monaco-editor/ThirdPartyNotices.txt', licenses + '/monaco-editor-ThirdPartyNotices.txt');
 await cp('src/Runtime/wwwroot', 'dist/wwwroot', { recursive: true });
 // The release notes (改訂履歴), opened in another tab from the link next to the version.
 await rm('dist/wwwroot/history', { recursive: true, force: true });
