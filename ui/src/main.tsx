@@ -6,6 +6,7 @@ import { Database } from './db';
 import { CompilerClient, DotnetWorker, ExecutionClient } from './dotnet';
 import { setupMonaco } from './monaco';
 import { SettingsPage } from './pages/SettingsPage';
+import { HomePage } from './pages/HomePage';
 import { PuzzlesPage } from './pages/PuzzlesPage';
 import { LabPage } from './pages/LabPage';
 import { StudioPage } from './pages/StudioPage';
@@ -21,11 +22,12 @@ const routes = [
   { path: 'lab', label: '実験広場', icon: 'science' },
   { path: 'settings', label: '設定', icon: 'settings' },
 ] as const;
-type PagePath = typeof routes[number]['path'];
+/** The top page (#/) is not a tab: the app's name at the top left links to it. */
+type PagePath = typeof routes[number]['path'] | 'home';
 
 function parseHash(): { path: PagePath; params: URLSearchParams } {
   const [path, query = ''] = location.hash.replace(/^#\/?/, '').split('?');
-  return { path: routes.find(r => r.path === path)?.path ?? 'lab', params: new URLSearchParams(query) };
+  return { path: routes.find(r => r.path === path)?.path ?? 'home', params: new URLSearchParams(query) };
 }
 
 /**
@@ -76,6 +78,7 @@ function App({ services, initialSettings }: { services: Services; initialSetting
   useEffect(() => { getSettings = () => settingsRef.current; }, []);
 
   const page = {
+    home: <HomePage />,
     puzzles: <PuzzlesPage params={route.params} />,
     studio: <StudioPage params={route.params} />,
     lab: <LabPage params={route.params} />,
@@ -86,8 +89,10 @@ function App({ services, initialSettings }: { services: Services; initialSetting
     <AppContext.Provider value={value}>
       <header>
         <div className="bar">
-          <span className="mark" aria-hidden="true" />
-          <strong>Oekaki Logic Lab</strong>
+          <a className="brand" href="#/" aria-current={route.path === 'home' ? 'page' : undefined} title="トップページへ">
+            <span className="mark" aria-hidden="true" />
+            <strong>Oekaki Logic Lab</strong>
+          </a>
           <span className="app-version" title={`バージョン ${__APP_VERSION__}`}>{__APP_VERSION__}</span>
           <span className="app-history">（<a href="history/index.html" target="oekaki-logic-lab-history" title="改訂履歴を別タブで開く">改訂履歴</a>）</span>
           <nav aria-label="ページ">

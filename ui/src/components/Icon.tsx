@@ -40,6 +40,7 @@ import formatLineSpacingSvg from '@material-symbols/svg-400/rounded/format_line_
 import formatListNumberedSvg from '@material-symbols/svg-400/rounded/format_list_numbered.svg';
 import formatSizeSvg from '@material-symbols/svg-400/rounded/format_size.svg';
 import gridOnSvg from '@material-symbols/svg-400/rounded/grid_on.svg';
+import historySvg from '@material-symbols/svg-400/rounded/history.svg';
 import inkEraserSvg from '@material-symbols/svg-400/rounded/ink_eraser.svg';
 import inputSvg from '@material-symbols/svg-400/rounded/input.svg';
 import keyboardArrowDownSvg from '@material-symbols/svg-400/rounded/keyboard_arrow_down.svg';
@@ -79,7 +80,7 @@ const SOURCES = {
   experiment: experimentSvg, extension: extensionSvg, fact_check: factCheckSvg, first_page: firstPageSvg,
   folder: folderSvg, folder_open: folderOpenSvg, format_color_reset: formatColorResetSvg,
   format_indent_increase: formatIndentIncreaseSvg, format_line_spacing: formatLineSpacingSvg,
-  format_list_numbered: formatListNumberedSvg, format_size: formatSizeSvg, grid_on: gridOnSvg,
+  format_list_numbered: formatListNumberedSvg, format_size: formatSizeSvg, grid_on: gridOnSvg, history: historySvg,
   ink_eraser: inkEraserSvg, input: inputSvg, keyboard_arrow_down: keyboardArrowDownSvg,
   keyboard_arrow_up: keyboardArrowUpSvg, keyboard_double_arrow_left: keyboardDoubleArrowLeftSvg,
   keyboard_double_arrow_right: keyboardDoubleArrowRightSvg, keyboard_return: keyboardReturnSvg,

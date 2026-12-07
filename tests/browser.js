@@ -68,6 +68,18 @@ async page => {
     const pages = await tab.locator('nav[aria-label=ページ] a').allTextContents();
     check('the page tabs are 問題の作成, プラグインの開発, 実験広場 and 設定 (推論 and 記録 are one tab)',
       JSON.stringify(pages) === JSON.stringify(['問題の作成', 'プラグインの開発', '実験広場', '設定']), pages);
+    // The top page is not a tab: the app's name links to it, and it is what an address without a page shows.
+    const brand = tab.locator('header a.brand');
+    await brand.click();
+    await tab.locator('.home-hero').waitFor({ timeout: 5000 });
+    const home = { hash: await tab.evaluate(() => location.hash), current: await brand.getAttribute('aria-current'),
+      tabs: await tab.locator('nav[aria-label=ページ] a[aria-current=page]').count(), samples: await tab.locator('pre.home-code').count(),
+      studio: await tab.locator('.home-hero a[href="#/studio"]').count() };
+    await go('nowhere');
+    const unknown = await tab.locator('.home-hero').count();
+    await go('lab');
+    check('the app name links to the top page, which explains the app and how to write a plugin; an unknown page shows it too',
+      home.hash === '#/' && home.current === 'page' && home.tabs === 0 && home.samples === 3 && home.studio === 1 && unknown === 1, { home, unknown });
     // The version (package.json's) at the right of the app's name, and the link to the release notes in another tab,
     // whose newest entry is that version.
     const version = (await tab.locator('header .app-version').innerText()).trim();
