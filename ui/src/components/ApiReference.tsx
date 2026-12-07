@@ -243,7 +243,7 @@ export function ApiReference({ kind, cursor, target, follow, onFollowChange, onI
                 <ul>
                   <li>「ビルド」でコンパイルして、エラーがないか確かめられます（実行用のコードは作りません）。プラグインをビルドするときに、すべての一般クラスが一緒にコンパイルされます。</li>
                   <li>一般クラスを変えると、プラグインは次の実行やビルドの前にコンパイルし直されます。</li>
-                  <li>プラグインとして作ったファイルも、エディタの上の「親クラス」で「なし（一般クラス）」に変えられます。</li>
+                  <li>ファイルの種類はソースの親クラスに従います。プラグインとして作ったファイルも、親クラスを消してエラーがなくなると一般クラスになります。</li>
                   <li>using はプラグインと同じもの（<code>System.Collections.Generic</code>・<code>System.Linq</code>・<code>OekakiLogic.Api</code> など）が使え、API の型を引数や戻り値にできます。</li>
                   <li>static なフィールドは、プラグインごとに別々の値を持ちます（それぞれのプラグインと一緒にコンパイルされるため）。</li>
                 </ul>

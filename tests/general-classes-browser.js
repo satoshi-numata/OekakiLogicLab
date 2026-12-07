@@ -76,40 +76,46 @@ async page => {
     built = await read('UsesHelper');
     assert(built.build?.description === 'changed', 'the plugin build kept the old helper: ' + built.build?.description);
 
-    // A helper made as a plugin by mistake is not compiled with the others; its build says to choose 「なし（一般クラス）」.
-    const kindSelect = tab.getByLabel('このファイルの親クラス（種類）');
+    // The kind follows the source. A helper made as a plugin by mistake becomes a general class once its source has no
+    // parent class and no errors, and other plugins can use it at once; there is no control for the kind.
+    const kindOfFile = id => tab.evaluate(id => window.__lab.db.get('plugins', id).then(p => p.role === 'deduction' ? p.unit : p.role), id);
+    const waitKind = (id, kind) => tab.waitForFunction(([id, kind]) => window.__lab.db.get('plugins', id)
+      .then(p => (p.role === 'deduction' ? p.unit : p.role) === kind), [id, kind], { timeout: 10000 });
     await create('board', 'MadeAsPlugin');
-    assert(await kindSelect.inputValue() === 'board', 'the toolbar does not show the kind');
+    assert(await tab.getByLabel(/親クラス/).count() === 0, 'the editor still has a control for the kind');
     await setSource('public static class MadeAsPlugin\n{\n    public static string Name() => "made";\n}\n');
-    assert((await build()).includes('「親クラス」で「なし（一般クラス）」を選んでください'), 'the build of a helper made as a plugin does not point to the kind');
+    await waitKind('MadeAsPlugin', 'class');
+    const changed = await read('MadeAsPlugin');
+    assert(changed.role === 'class' && !('unit' in changed) && !changed.build && changed.draft.includes('"made"'), 'the helper is not saved as a general class: ' + JSON.stringify(changed));
+    assert(await explorer.locator('[data-plugin-id="MadeAsPlugin"] .tree-file-icon.is-class').waitFor({ timeout: 5000 }).then(() => true, () => false), 'no general-class icon after the change');
+    assert((await tab.locator('.ref-guide summary').innerText()).includes('一般クラス'), 'the reference does not follow the kind');
+    assert((await build()).includes('コンパイルしました。エラーはありません'), 'the helper is not checked as a general class');
     await open('UsesHelper');
     const usesHelper = (await read('UsesHelper')).draft;
     await setSource(usesHelper.replace('return Helpers.Name();', 'return MadeAsPlugin.Name();'));
-    assert(/CS0103/.test(await diagnostics()), 'a plugin sees a helper made as a plugin');
+    assert(!/CS\d{4}/.test(await diagnostics()), 'the plugin does not see the helper made general');
+    assert((await build()).includes('コンパイルしました') && (await read('UsesHelper')).build?.description === 'made', 'the plugin does not build with the helper made general');
 
-    // Changing its kind to a general class: the source stays, the build goes, and other plugins can use it at once.
-    await open('MadeAsPlugin');
-    await kindSelect.selectOption('class');
-    await tab.waitForFunction(() => window.__lab.db.get('plugins', 'MadeAsPlugin').then(p => p.role === 'class'));
-    const changed = await read('MadeAsPlugin');
-    assert(changed.role === 'class' && !('unit' in changed) && !changed.build && changed.draft.includes('"made"'), 'the kind change is not saved as a general class: ' + JSON.stringify(changed));
-    assert(await explorer.locator('[data-plugin-id="MadeAsPlugin"] .tree-file-icon.is-class').waitFor({ timeout: 5000 }).then(() => true, () => false), 'no general-class icon after the change');
-    assert((await tab.locator('.ref-guide summary').innerText()).includes('一般クラス'), 'the reference does not follow the kind');
-    assert((await build()).includes('コンパイルしました。エラーはありません'), 'the changed file is not checked as a general class');
-    await open('UsesHelper');
-    assert(!/CS\d{4}/.test(await diagnostics()), 'the plugin does not see the class made general');
-    assert((await build()).includes('コンパイルしました') && (await read('UsesHelper')).build?.description === 'made', 'the plugin does not build with the class made general');
+    // Taking away a plugin's parent class to write another one does not make it a general class on the way.
+    const lineupHas = id => tab.evaluate(id => window.__lab.db.settings().then(s => s.lineup.some(e => e.pluginId === id)), id);
+    assert(await lineupHas('UsesHelper'), 'the built Deduction is not in the lineup');
+    const usesMade = (await read('UsesHelper')).draft;
+    assert(usesMade.includes(': BoardDeductionPlugin'), 'the board template has no BoardDeductionPlugin base');
+    await setSource(usesMade.replace(': BoardDeductionPlugin', ''));
+    await diagnostics();
+    assert(await kindOfFile('UsesHelper') === 'board' && await lineupHas('UsesHelper'), 'a plugin without its parent class (and with errors) changed kind');
 
-    // A kind that differs from the source: the build says so and where to change it; a role that no longer fits leaves the lineup.
-    assert((await tab.evaluate(() => window.__lab.db.settings())).lineup.some(e => e.pluginId === 'UsesHelper'), 'the built Deduction is not in the lineup');
-    await kindSelect.selectOption('completion');
-    await tab.waitForFunction(() => window.__lab.db.get('plugins', 'UsesHelper').then(p => p.role === 'completion' && !p.build));
-    assert(!(await tab.evaluate(() => window.__lab.db.settings())).lineup.some(e => e.pluginId === 'UsesHelper'), 'a plugin that is no longer a Deduction stays in the lineup');
-    const mismatch = await build();
-    assert(mismatch.includes('Completion（完成判定） ですが、ソースは Deduction（ボード単位） です') && mismatch.includes('「親クラス」で種類を変えてください'), 'the role mismatch does not point to the kind: ' + mismatch);
-    await kindSelect.selectOption('board');
-    await tab.waitForFunction(() => window.__lab.db.get('plugins', 'UsesHelper').then(p => p.role === 'deduction' && p.unit === 'board'));
-    assert((await build()).includes('コンパイルしました'), 'the plugin does not build after its kind is changed back');
+    // Writing another parent class changes the kind, even while the rest does not compile yet; a role that no longer
+    // fits leaves the lineup. Writing the old one back changes it back, and its build joins the lineup again.
+    await setSource(usesMade.replace(': BoardDeductionPlugin', ': CompletionPlugin'));
+    await waitKind('UsesHelper', 'completion');
+    assert(!(await lineupHas('UsesHelper')) && !(await read('UsesHelper')).build, 'a plugin that is no longer a Deduction stays in the lineup or keeps its build');
+    await setSource(usesMade.replace(': BoardDeductionPlugin', ': LineDeductionPlugin'));
+    await waitKind('UsesHelper', 'line');
+    assert(await tab.getByRole('tab', { name: /実行結果/ }).count() === 1, 'a line Deduction has no 実行結果 tab');
+    await setSource(usesMade);
+    await waitKind('UsesHelper', 'board');
+    assert((await build()).includes('コンパイルしました') && await lineupHas('UsesHelper'), 'the plugin does not build again as a board Deduction');
     await setSource(usesHelper);
 
     // A broken class shows its error in its own editor; the plugin's editor stays clean and its build names the class.
@@ -123,6 +129,6 @@ async page => {
     assert((await build()).includes('一般クラス Helpers.cs にコンパイルエラーがあります'), 'the build does not name the broken general class');
 
     assert(errors.length === 0, errors.join('\n'));
-    return `${checks} checks: general classes (dialog, template, icon, guide, checked by ビルド without keeping code), compiled with every plugin, rebuilt when they change, kind changed after creation, errors kept in their own file.`;
+    return `${checks} checks: general classes (dialog, template, icon, guide, checked by ビルド without keeping code), compiled with every plugin, rebuilt when they change, kind following the source, errors kept in their own file.`;
   } finally { await ctx.close(); }
 }

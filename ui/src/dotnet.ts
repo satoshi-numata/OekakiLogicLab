@@ -1,6 +1,6 @@
 // Clients for the two .NET Workers (same script, different role). Requests time out on a watchdog: the Worker is
 // terminated and a fresh one is booted, because a plugin stuck in a loop cannot be interrupted from inside.
-import type { ClassSource, DeductionUnit, LogEntry, PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
+import type { ClassSource, DeductionUnit, FileKind, LogEntry, PluginRole, PluginStatistics, PuzzleIssue, RunStatus, StepEvent, Termination, Trace } from './types';
 
 export type WorkerState = 'booting' | 'ready' | 'failed';
 
@@ -138,8 +138,13 @@ const classesJson = (classes: ClassSource[]) => JSON.stringify(classes.map(c => 
  */
 export class CompilerClient {
   constructor(readonly worker: DotnetWorker) {}
-  async diagnose(source: string, classes: ClassSource[] = []): Promise<Marker[]> {
-    return JSON.parse(await this.worker.call<string>('Diagnose', [source, classesJson(classes)], COMPILER_TIMEOUT));
+  /**
+   * The source's problems, and the kind its parent class gives the file named `name` (its class name): a plugin kind,
+   * 'class' for a general class, or null while the source does not say yet (no such class, a parent class being typed,
+   * or errors in what would be a general class).
+   */
+  async diagnose(source: string, classes: ClassSource[] = [], name = ''): Promise<{ markers: Marker[]; kind: FileKind | null }> {
+    return JSON.parse(await this.worker.call<string>('Diagnose', [source, classesJson(classes), name], COMPILER_TIMEOUT));
   }
   /** The whole source formatted in the editor's style (where braces go, and whether case labels are indented). */
   format(source: string, style: FormatStyle): Promise<string> {

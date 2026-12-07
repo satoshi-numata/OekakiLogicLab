@@ -546,10 +546,6 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 .jump-menu-item[aria-selected="true"]::before { content: "✓"; position: absolute; left: 0.55rem; color: var(--accent); }
 /* The toolbar: the jump menu at the left, the build and run buttons at the right. */
 .actions .toolbar-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-/* The open file's kind (its parent class), which can be changed after the file is made. */
-.file-kind { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.file-kind span { flex: none; font-size: 12px; color: var(--muted); }
-.file-kind select { height: 30px; max-width: 360px; font-size: 13px; text-overflow: ellipsis; }
 
 /* The editor's scrollbars as in the C/C++ Playground: 8px, a rounded slider, shown only while the text does not fit
    (Monaco options in monaco.ts; the slider colours come from the editor themes there). */

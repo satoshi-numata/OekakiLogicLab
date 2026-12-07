@@ -147,11 +147,41 @@ public static partial class CompilerService
     [System.Text.RegularExpressions.GeneratedRegex(@"\.(Infer|InferLine|Deduce|DeduceLine|Check|SelectNext)\([^)]*CancellationToken\)")]
     private static partial System.Text.RegularExpressions.Regex InferWithToken();
 
+    /// <summary>
+    /// The source's problems as markers, and the kind its parent class gives the file named <paramref name="name"/>
+    /// (see <see cref="KindOf"/>): the studio follows the source, so a file changes kind when its parent class does.
+    /// </summary>
     [JSExport]
-    public static async Task<string> Diagnose(string source, string classes)
+    public static async Task<string> Diagnose(string source, string classes, string name)
     {
         var (compilation, tree) = await Compile(source, classes);
-        return JsonSerializer.Serialize(Markers(InFile(compilation.GetDiagnostics(), tree)));
+        var diagnostics = InFile(compilation.GetDiagnostics(), tree).ToArray();
+        return JsonSerializer.Serialize(new { markers = Markers(diagnostics), kind = KindOf(compilation, tree, name, diagnostics) });
+    }
+
+    /// <summary>
+    /// The kind of the file named <paramref name="name"/>, from the parent class of the type it declares with that name
+    /// (outside other types): "board" or "line" for a Deduction (by its base class), "completion" or "strategy", or
+    /// "class" for a general class, which implements no plugin contract. Null when the source does not say yet: no
+    /// such type, a parent class or interface that does not resolve (being typed), or a Deduction that inherits
+    /// DeductionPlugin directly. A file becomes a general class only when it has no errors, so that taking away a plugin's
+    /// parent class to write another one does not make it a general class on the way (its overrides fail to compile).
+    /// </summary>
+    private static string? KindOf(Compilation compilation, SyntaxTree tree, string name, IEnumerable<Diagnostic> diagnostics)
+    {
+        if (string.IsNullOrEmpty(name)) return null;
+        var declarations = tree.GetRoot().DescendantNodes(n => n is CompilationUnitSyntax or BaseNamespaceDeclarationSyntax)
+            .OfType<TypeDeclarationSyntax>().Where(d => d.Identifier.ValueText == name).ToArray();
+        if (declarations.Length != 1 || compilation.GetSemanticModel(tree).GetDeclaredSymbol(declarations[0]) is not INamedTypeSymbol type)
+            return null;
+        for (var t = type.BaseType; t is not null; t = t.BaseType)
+            if (t.TypeKind == TypeKind.Error) return null;
+        if (type.Interfaces.Any(i => i.TypeKind == TypeKind.Error)) return null;
+        var role = Contracts.Select(c => (Type: compilation.GetTypeByMetadataName(c.Type), c.Role))
+            .FirstOrDefault(c => c.Type is not null && type.AllInterfaces.Contains(c.Type, SymbolEqualityComparer.Default)).Role;
+        if (role == "deduction") return UnitOf(type);
+        if (role is not null) return role;
+        return diagnostics.Any(d => d.Severity == DiagnosticSeverity.Error) ? null : "class";
     }
 
     /// <summary>Formats the whole source in the editor's style (see <see cref="FormattingOptions"/>).</summary>
@@ -366,7 +396,7 @@ public static partial class CompilerService
             {
                 status = "contract",
                 message = entries.Length == 0
-                    ? "Deduction・Completion・Strategy のいずれかを実装した、引数なしで生成できる public クラスを1つ定義してください。ヘルパー関数などをまとめるだけのクラスなら、エディタの上の「親クラス」で「なし（一般クラス）」を選んでください（ほかのプラグインから使えるようになります）。"
+                    ? "Deduction・Completion・Strategy のいずれかを実装した、引数なしで生成できる public クラスを1つ定義してください。ヘルパー関数などをまとめる一般クラスにするなら、ファイル名と同じ名前のクラスを親クラスなしで宣言してください（エラーがなくなると一般クラスになり、ほかのプラグインから使えます）。"
                     : "1 つの版に指定できる実装クラスと役割は各 1 つです。",
                 markers = Markers(InFile(emit.Diagnostics, tree)),
             });

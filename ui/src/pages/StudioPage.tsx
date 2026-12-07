@@ -15,7 +15,7 @@ import { NewFolderDialog } from '../components/NewFolderDialog';
 import { allFolders, baseName, classNameError, fileName, folderNameError, joinPath, movedPath, parentOf, renameClass, simpleName } from '../files';
 import { identifierRanges } from '../outline';
 import { ConfirmDialog } from '../components/ConfirmDialog';
-import { NewPluginDialog, parentClasses, type NewPlugin } from '../components/NewPluginDialog';
+import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { JumpMenu } from '../components/JumpMenu';
 import { EditorSettingsMenu } from '../components/EditorSettingsMenu';
@@ -213,6 +213,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     classSources(sorted.map(p => ({ ...p, draft: models.current.get(p.id)?.getValue() ?? p.draft })), id);
   const classesForRef = useRef(classesFor);
   classesForRef.current = classesFor;
+  /** Gives a file the kind its source says (set below, where it is defined); the files whose kind is being changed. */
+  const applyKindRef = useRef<(id: string, kind: FileKind) => Promise<void>>(async () => {});
+  const applyingKind = useRef(new Set<string>());
   useEffect(() => {
     setClassesProvider(model => classesForRef.current([...models.current].find(([, m]) => m === model)?.[0]));
     return () => setClassesProvider(() => []);
@@ -301,10 +304,12 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     diagnoseTimer.current = window.setTimeout(async () => {
       try {
         const id = [...models.current].find(([, m]) => m === model)?.[0];
-        const result = await compiler.diagnose(model.getValue(), classesForRef.current(id));
+        const result = await compiler.diagnose(model.getValue(), classesForRef.current(id), id ?? '');
         if (model.isDisposed() || version !== model.getVersionId()) return;
-        setMarkers(model, result);
-        if (editor.current?.getModel() === model) setMarkerList(result);
+        setMarkers(model, result.markers);
+        if (editor.current?.getModel() === model) setMarkerList(result.markers);
+        // The kind follows the source's parent class.
+        if (id && result.kind) void applyKindRef.current(id, result.kind);
       } catch (error) {
         if (editor.current?.getModel() === model) setMarkerList([{ id: 'worker', message: String(error), severity: 'Error', line: 1, column: 1, endLine: 1, endColumn: 1 }]);
       }
@@ -346,13 +351,17 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       pendingSave.current?.();
       instance.setModel(model);
     }
-    // The explorer shows which file is open; screen readers hear it from the editor itself.
-    instance.updateOptions({ ariaLabel: `C# プラグインエディタ（${selected.id}.cs・${kindLabels[kindOf(selected)]}）` });
     setMarkerList(null);
     diagnose(model);
   }, [selected?.id, diagnose]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const currentModel = () => (selected ? models.current.get(selected.id) ?? null : null);
+
+  // The explorer shows which file is open; screen readers hear it, and its kind (which follows the source), from the editor itself.
+  const selectedKind = selected ? kindOf(selected) : null;
+  useEffect(() => {
+    if (selected && selectedKind) editor.current?.updateOptions({ ariaLabel: `C# プラグインエディタ（${selected.id}.cs・${kindLabels[selectedKind]}）` });
+  }, [selected?.id, selectedKind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The open file is checked again when the general classes come or go (a file made one, or one changed to or from
   // one), since they are compiled with it: a name they declare is found, or no longer found.
@@ -397,8 +406,11 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
     setCompileState({ kind: 'busy', message: 'コンパイル中…' });
     const source = model.getValue();
     try {
+      // The kind follows the source: take the one its parent class says before building.
+      const { kind: sourceKind } = await compiler.diagnose(source, classesFor(selected.id), selected.id);
+      if (sourceKind) await applyKind(selected.id, sourceKind);
       // A general class is compiled only to check it: it keeps no code of its own.
-      if (isClassFile(selected)) {
+      if (isClassFile(await db.get('plugins', selected.id) ?? selected)) {
         const outcome = await checkClass({ db, compiler }, selected.id, source);
         if (outcome.markers) {
           if (!model.isDisposed() && model.getValue() === source) setMarkers(model, outcome.markers);
@@ -422,8 +434,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
         return null;
       }
       // A Deduction built for the first time joins the end of the lineup.
-      if (outcome.build.role === 'deduction' && !settings.lineup.some(e => e.pluginId === selected.id))
-        await updateSettings({ lineup: [...settings.lineup, { pluginId: selected.id, enabled: true }] });
+      const { lineup } = await db.settings();
+      if (outcome.build.role === 'deduction' && !lineup.some(e => e.pluginId === selected.id))
+        await updateSettings({ lineup: [...lineup, { pluginId: selected.id, enabled: true }] });
       setCompileState({ kind: 'ok', message: `コンパイルしました。${resetNote}${outcome.describeError}` });
       return outcome.build;
     } catch (error) {
@@ -562,32 +575,39 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
   };
 
   /**
-   * Changes the open file's kind (its parent class), for a file made as the wrong kind: a helper made as a plugin, say,
-   * which no other plugin can use until it is a general class. The source stays as it is. The build is dropped (a live
-   * run in 実験広場 that uses the plugin is reset first), so the next run or ビルド compiles it as the new kind.
+   * Gives the file `id` the kind its source's parent class says, as Roslyn finds it while checking the source and
+   * before a build: the kind follows the code, so writing another parent class (or none, for a general class) changes
+   * it. The source is not touched. A file that changes role loses its build (a live run in 実験広場 that uses the plugin
+   * is reset first), and run settings the new kind does not fit let it go. Edits waiting to be saved are written first.
    */
-  const changeKind = async (kind: FileKind) => {
-    const plugin = selected;
-    if (!plugin || kindOf(plugin) === kind) return;
-    clearTimeout(saveTimer.current);
-    await pendingSave.current?.();
-    const reset = await run.discardIfUsing(plugin.id);
+  const applyKind = async (id: string, kind: FileKind) => {
+    if (applyingKind.current.has(id)) return;
+    applyingKind.current.add(id);
     try {
-      await db.changeKind(plugin.id, kind);
+      if (id === selected?.id) {
+        clearTimeout(saveTimer.current);
+        await pendingSave.current?.();
+      }
+      const plugin = await db.get('plugins', id);
+      if (!plugin || kindOf(plugin) === kind) return;
+      // A file that changes role loses its build, so a live run that uses it is reset; a Deduction that only changes
+      // its unit keeps its build until the next one.
+      const reset = roleOfKind(kind) !== (plugin.role ?? 'deduction') && await run.discardIfUsing(id);
+      await db.changeKind(id, kind);
+      setLineRun(current => (current?.pluginId === id ? null : current));
+      await updateSettings(await db.settings());
+      reloadPlugins();
+      dataChanged();
+      notify(`${fileName(id)} の親クラスに合わせて、種類を ${kindLabels[kind]} にしました。`
+        + (kind === 'class' ? 'ほかのプラグインから使えます。' : '')
+        + (reset ? '（このプラグインを使っていた実験広場の推論はリセットしました）' : ''));
     } catch (e) {
       notify(`種類を変更できませんでした: ${e instanceof Error ? e.message : String(e)}`, 'error');
-      return;
+    } finally {
+      applyingKind.current.delete(id);
     }
-    if (lineRun?.pluginId === plugin.id) setLineRun(null);
-    setCompileState({ kind: 'idle' });
-    await updateSettings(await db.settings());
-    reloadPlugins();
-    dataChanged();
-    const parent = parentClasses[kind];
-    notify(`${fileName(plugin.id)} の種類を ${parent.label} に変更しました。`
-      + (kind === 'class' ? 'ほかのプラグインから使えます（ビルドで一緒にコンパイルされます）。' : `ソースの親クラスを ${parent.name} にしてください。`)
-      + (reset ? '（このプラグインを使っていた実験広場の推論はリセットしました）' : ''));
   };
+  applyKindRef.current = applyKind;
 
   /** Why the folder `path` cannot be renamed to `name`, or null (the same name is no change). */
   const folderRenameError = (path: string, name: string) =>
@@ -755,13 +775,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                 <div className="actions">
                   <JumpMenu editor={editorInstance} />
                   <EditorSettingsMenu />
-                  <label className="file-kind" title="このファイルの種類。作った後でも変えられます（ソースはそのまま、ビルドはやり直し）。ヘルパーをまとめたクラスは「なし（一般クラス）」にすると、ほかのプラグインから使えます。">
-                    <span>親クラス</span>
-                    <select aria-label="このファイルの親クラス（種類）" value={kind} onChange={e => void changeKind(e.target.value as FileKind)}
-                      disabled={compileState.kind === 'busy' || shownLineRun?.kind === 'busy'}>
-                      {(Object.keys(parentClasses) as FileKind[]).map(k => <option key={k} value={k}>{parentClasses[k].name}（{parentClasses[k].label}）</option>)}
-                    </select>
-                  </label>
                   <span className="toolbar-end">
                     <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                     <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"

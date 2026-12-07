@@ -8,7 +8,7 @@ import type { Database } from './db';
 import { decodeBase64, type CompilerClient, type ExecutionClient, type Marker } from './dotnet';
 import { fileName, simpleName } from './files';
 import { now, sha256 } from './model';
-import { COMPILER, isClassFile, kindLabels, kindOf, PLUGIN_API_VERSION, type ClassSource, type PluginBuild, type PluginRecord, type PluginRole } from './types';
+import { COMPILER, isClassFile, PLUGIN_API_VERSION, type ClassSource, type PluginBuild, type PluginRecord } from './types';
 
 export interface BuildServices {
   db: Database;
@@ -52,9 +52,9 @@ export async function dropBuild(db: Database, id: string) {
 
 /**
  * Builds `source` as the plugin's code, even when it has not changed since the last build: the previous build is
- * deleted first, then the source is compiled with the general classes as stored, checked (role, class name) and asked
- * for its Describe() in the execution Worker. On success the source becomes the plugin's draft and build, and the
- * compiled code is stored.
+ * deleted first, then the source is compiled with the general classes as stored, checked (its class name) and asked
+ * for its Describe() in the execution Worker. On success the source becomes the plugin's draft and build, the file
+ * takes the role and unit of the source's parent class, and the compiled code is stored.
  */
 export async function buildPlugin({ db, compiler, exec, watchdogMs }: BuildServices, id: string, source: string): Promise<BuildOutcome> {
   await dropBuild(db, id);
@@ -71,13 +71,6 @@ export async function buildPlugin({ db, compiler, exec, watchdogMs }: BuildServi
     return { ok: false, message: own + inClasses, markers: result.markers, compileErrors: true };
   }
   if (result.status === 'contract') return { ok: false, message: result.message, markers: result.markers };
-  const role = (plugin.role ?? 'deduction') as PluginRole;
-  if (result.role !== role)
-    return {
-      ok: false, markers: result.markers,
-      message: `このファイルの種類は ${kindLabels[kindOf(plugin)]} ですが、ソースは ${kindLabels[kindOf({ role: result.role, unit: result.unit ?? undefined })]} です。`
-        + 'ソースのほうが正しければ、エディタの上の「親クラス」で種類を変えてください。',
-    };
   // As in C#, the class is named after its file.
   if (simpleName(result.entryType) !== id)
     return { ok: false, message: `クラス名 ${simpleName(result.entryType)} を、ファイル名 ${fileName(id)} と同じ ${id} にしてください。`, markers: result.markers };
@@ -97,7 +90,9 @@ export async function buildPlugin({ db, compiler, exec, watchdogMs }: BuildServi
     entryType: result.entryType, apiVersion: PLUGIN_API_VERSION, compiler: COMPILER, compiledAt: now(), description,
     ...(classes.length ? { classes } : {}),
   };
-  const stored: PluginRecord = { ...plugin, ...(result.unit ? { unit: result.unit } : {}), draft: source, draftUpdatedAt: now(), build };
+  // The file's kind follows its source: a plugin whose parent class was changed takes the role and unit of the new one.
+  const { unit: _unit, ...rest } = plugin;
+  const stored: PluginRecord = { ...rest, role: result.role, ...(result.unit ? { unit: result.unit } : {}), draft: source, draftUpdatedAt: now(), build };
   await db.batch(put => {
     put('artifacts', { hash: artifactHash, image, entryType: result.entryType });
     put('plugins', stored);

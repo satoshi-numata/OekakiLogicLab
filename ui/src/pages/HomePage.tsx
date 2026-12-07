@@ -125,7 +125,7 @@ export function HomePage() {
 
       <section className="home-section" aria-labelledby="home-kinds">
         <h2 id="home-kinds">プラグインの種類</h2>
-        <p>プラグインは 1 つの C# のクラスで、次のどれか 1 つを親クラスにします。ファイル名がクラス名になります。推論を書くのは最初の 2 つ（Deduction）です。</p>
+        <p>プラグインは 1 つの C# のクラスで、次のどれか 1 つを親クラスにします。ファイル名がクラス名になります。推論を書くのは最初の 2 つ（Deduction）です。親クラスを書き換えると、ファイルの種類もそれに合わせて変わります。</p>
         <div className="home-table-wrap">
           <table className="home-table">
             <thead><tr><th>親クラス</th><th>書くメソッド</th><th>役割</th></tr></thead>

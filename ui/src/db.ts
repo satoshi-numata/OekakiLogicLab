@@ -216,20 +216,29 @@ export class Database {
   }
 
   /**
-   * Changes a file's kind (its parent class): a plugin of another role, or a general class. The source is kept as it
-   * is. Its build is dropped, as before a compile, since it was checked against the old kind; its compiled code goes
-   * too, unless another plugin's build uses it. The run settings drop it where its new role no longer fits (the lineup
-   * holds Deductions; the completion and strategy slots their own roles). Run records keep the role it had when they ran.
+   * Gives a file the kind its source's parent class says (the studio follows the source): a plugin of another role,
+   * a general class, or a Deduction of the other unit. The source is not touched. A file that changes role loses its
+   * build, which was made as the old role, and its compiled code too, unless another plugin's build uses it; the run
+   * settings drop it where its new role no longer fits (the lineup holds Deductions; the completion and strategy slots
+   * their own roles). Run records keep the role it had when they ran.
    */
   async changeKind(id: string, kind: FileKind): Promise<void> {
     const plugin = await this.get('plugins', id);
     if (!plugin) throw new Error(`${id} が見つかりません。`);
+    const role = roleOfKind(kind);
+    const unit = kind === 'board' || kind === 'line' ? { unit: kind } : {};
+    // A Deduction that only changes its unit keeps its role, its build and its place: the next run or ビルド sees
+    // that its source changed and builds it again.
+    if (role === (plugin.role ?? 'deduction')) {
+      const { unit: _old, ...same } = plugin;
+      await this.put('plugins', { ...same, role, ...unit });
+      return;
+    }
     const settings = await this.settings();
     const { build, unit: _unit, ...rest } = plugin;
-    const role = roleOfKind(kind);
     const shared = build && (await this.all('plugins')).some(p => p.id !== id && p.build?.artifactHash === build.artifactHash);
     await this.batch((put, remove) => {
-      put('plugins', { ...rest, role, ...(kind === 'board' || kind === 'line' ? { unit: kind } : {}) });
+      put('plugins', { ...rest, role, ...unit });
       if (build && !shared) remove('artifacts', build.artifactHash);
       put('settings', { ...settings,
         completion: settings.completion === id && role !== 'completion' ? null : settings.completion,
