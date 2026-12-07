@@ -92,7 +92,6 @@ export function Divider(props: DividerProps) {
       aria-valuemax={Math.round(max)}
       aria-valuenow={collapsed ? 0 : Math.round(size)}
       tabIndex={0}
-      title={`${label}（ドラッグで変更・ダブルクリックで元の大きさ${fold ? '・端まで寄せると折りたたみ・Enter で開閉' : ''}）`}
       onPointerDown={startDrag}
       onDoubleClick={() => { props.fold?.onCollapse(false); props.onResize(clamp(props.defaultSize, min, max)); }}
       onKeyDown={onKeyDown}

@@ -150,6 +150,10 @@ async page => {
     const width = async selector => (await box(selector))?.width ?? 0;
     const height = async selector => (await box(selector))?.height ?? 0;
 
+    // The bars show no popup on hover (their names are for screen readers only).
+    const titled = await tab.locator('[role=separator][title]').count();
+    check('the pane dividers have no hover popup', titled === 0 && (await tab.locator('[role=separator]').count()) >= 3, titled);
+
     // The workspace touches the left, right and bottom edges of the window, and the page does not scroll.
     const edges = await tab.evaluate(() => {
       const r = document.querySelector('.studio-workspace').getBoundingClientRect();
