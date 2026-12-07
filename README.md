@@ -128,7 +128,14 @@ node --test tests/trace.test.mjs tests/audit-regression.test.mjs tests/outline.t
 
 ## GitHub Pages で公開する
 
-`main` に push すると、`.github/workflows/pages.yml` がまっさらな環境で `npm ci` と `npm run build` を行い、`dist/wwwroot` を GitHub Pages に公開します（<https://satoshi-numata.github.io/OekakiLogicLab/>）。ほかのブランチへの push では、ビルドできることだけを確かめます（公開はしません）。リポジトリの Settings → Pages の Source は「GitHub Actions」にしておきます。
+`v1.2.0` のようなバージョンのタグ（`v` と 3 つの数字）を push したときだけ、`.github/workflows/pages.yml` がそのタグのコミットをまっさらな環境で `npm ci` と `npm run build` し、`dist/wwwroot` を GitHub Pages に公開します（<https://satoshi-numata.github.io/OekakiLogicLab/>）。ブランチへの push では、`main` も含めてビルドできることだけを確かめ、公開はしません。リポジトリの Settings → Pages の Source は「GitHub Actions」にし、Settings → Environments → `github-pages` の Deployment branches and tags はタグ `v*.*.*` だけを許可しておきます。
+
+```sh
+git tag v1.2.0
+git push origin v1.2.0
+```
+
+タグはワークフロー（`pages.yml`）を含むコミットに付けます。それより前のコミットのタグ（`v1.0.0`・`v1.1.0`）を push しても公開されません。
 
 - `dist/` はコミットしません。.NET は内容に応じたファイル名を作るので、手元の `dist/` に上書きでビルドすると古いファイルが残ります。公開するのはワークフローのビルドだけです。
 - Jekyll は通しません（`_framework/` は Jekyll では公開されないため）。
@@ -159,6 +166,7 @@ Oekaki Logic Lab のソースコードは [MIT License](LICENSE) で公開して
 1. `package.json` と `package-lock.json` の `version` を上げます（修正は 3 桁目、機能の追加は 2 桁目）。
 2. `ui/history/index.html` の先頭（「1.0.0 より前の開発」より上）に、そのバージョンの `<section class="release">` を追加し、前のバージョンから「最新」の印と `open` を外します。
 3. `npm run build` でビルドし直すと、画面上部の番号が変わります。
+4. コミットしたら、そのコミットに `v` を付けたバージョンのタグ（例 `v1.2.0`）を付けて push すると、GitHub Pages に公開されます（「GitHub Pages で公開する」）。
 
 ## ブラウザ試験
 
