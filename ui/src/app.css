@@ -578,3 +578,10 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
   background: none; color: var(--muted); font-weight: normal; font-size: 13px; text-align: left; transition: background-color .15s, color .15s;
 }
 .panel-menu-btn:hover:enabled { filter: none; background: var(--soft); color: var(--ink); }
+
+/* 実験広場: the plugin whose step the board shows, right under the board. */
+.current-plugin { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin: 0 0 8px; font-size: 13.5px; min-height: 1.5em; }
+.current-plugin .label { font-size: 12px; color: var(--muted); }
+.current-plugin strong { font-weight: 700; }
+.current-plugin .line { color: var(--muted); }
+.current-plugin .none { color: var(--muted); }

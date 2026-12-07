@@ -2,9 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { Empty, useApp, useData, useRun, useWorker } from '../app';
 import { BoardView } from '../components/BoardView';
 import { HistoryList, LogList, StatisticsTable, StepDetail, TagLayerPicker, TerminationView, stepHighlights, tagHighlights, type TagView } from '../components/TraceView';
-import { cellKey, countKnown, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
+import { cellKey, countKnown, lineLabel, linesOf, operationsOf, setCell, snapshotAt, statusLabels } from '../model';
 import { applyOperations, tagEntries, tagMapOf, usedLayers } from '../trace';
-import { puzzleKindOf, type CellState, type LineupEntry, type PluginRecord } from '../types';
+import { puzzleKindOf, type CellState, type LineupEntry, type LineRef, type PluginRecord } from '../types';
 import { Icon } from '../components/Icon';
 
 export const phaseLabels = { idle: '未開始', starting: '準備中', ready: '開始済み', running: '実行中', paused: '一時停止中', done: '終了' };
@@ -146,6 +146,10 @@ export function SolveView({ params }: { params: URLSearchParams }) {
               } : undefined}
             />
           </div>
+          {state.preview && revision === last
+            ? <CurrentPlugin label="試行中のプラグイン" pluginId={state.preview.pluginId} line={state.preview.step?.line} />
+            : <CurrentPlugin label={state.phase === 'running' && revision === last ? '実行中のプラグイン' : 'この手のプラグイン'}
+                pluginId={selectedStep?.pluginId ?? null} line={selectedStep?.line} empty={trace ? 'なし（開始盤面）' : 'なし（未開始）'} />}
           <p className="legend"><span className="sw black" />黒 <span className="sw white" />白（×） <span className="sw changed" />この手で確定 <span className="sw tag-changed" />この手でタグを変更 <span className="sw preview" />試行プレビュー</p>
           <TagLayerPicker view={tagView} used={layersInUse} onChange={setTagView} />
         </div>
@@ -217,6 +221,18 @@ export function SolveView({ params }: { params: URLSearchParams }) {
         </aside>
       </div>
     </div>
+  );
+}
+
+/** Under the board: the plugin whose step the board shows (while 実行 runs, the newest step), and its line. */
+function CurrentPlugin({ label, pluginId, line, empty = '' }: { label: string; pluginId: string | null; line?: LineRef | null; empty?: string }) {
+  return (
+    <p className="current-plugin" data-testid="current-plugin">
+      <span className="label">{label}</span>
+      {pluginId
+        ? <><strong>{pluginId}</strong>{line && <span className="line">{lineLabel(line)}</span>}</>
+        : <span className="none">{empty}</span>}
+    </p>
   );
 }
 
