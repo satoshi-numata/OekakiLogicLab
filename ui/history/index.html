@@ -66,11 +66,51 @@
                     <p class="history-status" role="status" aria-live="polite"></p>
                 </div>
                 <p class="no-result" hidden>該当する履歴がありません。別のキーワードで検索してください。</p>
-                <section id="v1-0-0" class="release">
+                <section id="v1-1-0" class="release">
                     <details open>
                         <summary>
                             <h2>
-                                <span class="release-meta"><span class="release-version">1.0.0</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-meta"><span class="release-version">1.1.0</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-title">アイコンとエディターの設定、常に最新のビルドでの実行</span>
+                            </h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>全体</h3>
+                                <ul>
+                                    <li>ページのタブ、タブの切り替え、操作のボタンに、Google の Material Symbols のアイコンを付けました。アイコンはアプリに同梱しているので、外部への通信はありません。</li>
+                                    <li>再読み込みしても、「プラグインの開発」で開いていたプラグインと、実行に選んだ問題（ラインの問題・実験広場の問題）を選んだままにするようにしました。</li>
+                                    <li>新しいバージョンを公開したあと、ふつうの再読み込みで以前の画面やエディターの部品が使われ続けることがないようにしました。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>プラグインの開発</h3>
+                                <ul>
+                                    <li>ジャンプメニューの右に、エディターの設定（⚙）を置きました。テーマ・フォント・文字サイズ・行間隔・改行記号の表示・末尾の余白・switch 文の case の位置・整形での括弧の位置・貼り付けたコードを整形する・自動的に括弧を閉じる、を変えられます。設定はこのブラウザーに保存されます。</li>
+                                    <li>整形（Shift+Alt+F）が、設定した括弧の位置と case の位置に従うようにしました。選んだ範囲だけを整形することもできます。</li>
+                                    <li>エディターのスクロールバーを細くし、文字が収まっているときは表示しないようにしました。上位の開き括弧の行を上端に残す表示（スティッキースクロール）はオフにしました。</li>
+                                    <li>ライン単位の Deduction を試すときの、ラインの問題の選択と実行（▶）のボタンを、エディターの上から下の欄のタブの並びに移しました。</li>
+                                    <li>欄の境界のバーにマウスを重ねたときに出ていた説明をなくしました。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>実験広場</h3>
+                                <ul>
+                                    <li>推論を始めるとき（「1 手進める」「実行」「試す」）、ソースが前回のビルドから変わったプラグインや、まだビルドしていないプラグインを、ビルドし直してから使うようにしました。ビルドに失敗したときは実行せず、理由を表示します。</li>
+                                    <li>実行中や一時停止中の推論が使っているプラグインを「プラグインの開発」でビルドし直すと、その推論をリセットするようにしました。リセットした推論は記録に残りません。</li>
+                                    <li>実行には常に最新のビルドが使われるので、「実行結果」タブの「コード」（ビルドの識別子）の表示と、実行記録に残していたコードの識別子をなくしました。</li>
+                                    <li>プラグインを編集した直後に別の画面へ移ると、エラーが報告されることがある問題を修正しました。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <section id="v1-0-0" class="release">
+                    <details>
+                        <summary>
+                            <h2>
+                                <span class="release-meta"><span class="release-version">1.0.0</span> <time datetime="2026-12-07">2026年12月7日</time></span>
                                 <span class="release-title">最初のバージョン</span>
                             </h2>
                         </summary>
