@@ -69,6 +69,20 @@ async page => {
     const radius = await tab.evaluate(() => getComputedStyle(document.querySelector('.monaco-editor .scrollbar.vertical .slider')).borderRadius);
     check('the slider is rounded', radius === '4px', radius);
 
+    // No sticky scroll: scrolled into a long method, the lines opening the class and method do not stay at the top.
+    await setSource('class A\n{\nvoid M()\n{\n' + Array.from({ length: 150 }, (_, i) => `// line ${i}`).join('\n') + '\n}\n}');
+    {
+      const box = await tab.locator('.code .monaco').boundingBox();
+      await tab.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      for (let i = 0; i < 4; i++) {
+        await tab.mouse.wheel(0, 600);
+        await tab.waitForTimeout(50);
+      }
+      await tab.waitForTimeout(300);
+    }
+    const sticky = await tab.evaluate(() => document.querySelectorAll('.monaco-editor .sticky-widget .sticky-line-content').length);
+    check('no enclosing lines stick to the top while scrolling', sticky === 0, sticky);
+
     // ---- The panel ------------------------------------------------------------------------------------------------------
     await openPanel();
     const labels = await panel.locator('.settings-field label').allInnerTexts();

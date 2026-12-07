@@ -159,6 +159,8 @@ export const editorOptions: monaco.editor.IStandaloneEditorConstructionOptions =
   tabSize: 4, overviewRulerBorder: false, hideCursorInOverviewRuler: true,
   scrollbar: { vertical: 'visible', horizontal: 'visible', verticalScrollbarSize: 8, horizontalScrollbarSize: 8, useShadows: false },
   lineNumbersMinChars: 3, wordBasedSuggestions: 'off', fixedOverflowWidgets: true, formatOnType: true,
+  // No sticky scroll: the lines that open the enclosing blocks are not kept at the top while scrolling.
+  stickyScroll: { enabled: false },
 };
 
 /**
