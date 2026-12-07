@@ -91,8 +91,17 @@ interface HistoryProps {
 
 export function HistoryList({ trace, revision, operation, onSelect }: HistoryProps) {
   const list = useRef<HTMLOListElement>(null);
+  // Keeps the current step in view by scrolling the list alone. scrollIntoView would also scroll the page,
+  // which moves the run status out of sight while the run adds steps.
   useEffect(() => {
-    list.current?.querySelector('[aria-current="step"]')?.scrollIntoView({ block: 'nearest' });
+    const box = list.current;
+    const item = box?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!box || !item) return;
+    const top = box.getBoundingClientRect().top + box.clientTop;
+    const bottom = top + box.clientHeight;
+    const itemRect = item.getBoundingClientRect();
+    if (itemRect.top < top) box.scrollTop += itemRect.top - top;
+    else if (itemRect.bottom > bottom) box.scrollTop += itemRect.bottom - bottom;
   }, [revision]);
   const last = trace.steps.length;
   const ops = revision > 0 ? operationsOf(trace.steps[revision - 1]).length : 0;
