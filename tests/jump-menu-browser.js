@@ -40,10 +40,10 @@ async page => {
     const bar = await tab.locator('.code .actions').boundingBox();
     const menuBox = await menu.boundingBox();
     const buildBox = await button('ビルド').boundingBox();
-    const runBox = await tab.getByRole('button', { name: '実行', exact: true }).boundingBox();
-    check('the jump menu sits at the left of the bar, ビルド at its right with 実行 just before it',
-      menuBox.x - bar.x < 20 && bar.x + bar.width - (buildBox.x + buildBox.width) < 20 && runBox.x < buildBox.x && menuBox.x + menuBox.width < runBox.x,
-      { bar, menuBox, buildBox, runBox });
+    check('the jump menu sits at the left of the bar and ビルド at its right, with line controls in the result tab',
+      menuBox.x - bar.x < 20 && bar.x + bar.width - (buildBox.x + buildBox.width) < 20 && menuBox.x + menuBox.width < buildBox.x
+        && await tab.locator('.code .actions').getByRole('button', { name: '実行', exact: true }).count() === 0,
+      { bar, menuBox, buildBox });
 
     const editor = tab.getByRole('textbox', { name: 'C# プラグインエディタ' });
     await editor.focus();

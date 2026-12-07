@@ -1,20 +1,31 @@
 import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { copyFile, cp, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
+import { join, relative } from 'node:path';
+import { copyFile, cp, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 
 // The version shown at the right of the app's name (package.json's version).
 const { version } = JSON.parse(await readFile('package.json', 'utf8'));
 const directory = 'dist/wwwroot/assets';
 await rm(directory, { recursive: true, force: true });
 await mkdir(directory, { recursive: true });
-await build({
-  entryPoints: { app: 'ui/src/main.tsx', 'editor-worker': 'monaco-editor/esm/vs/editor/editor.worker.js' },
+// Content-addressed URLs prevent a normal reload from reusing an earlier UI or editor Worker.
+// Build the Worker first so its actual URL becomes part of the app bundle (and therefore its hash).
+const options = {
   bundle: true, outdir: directory, format: 'esm', minify: true, target: 'es2022',
-  jsx: 'automatic', define: { 'process.env.NODE_ENV': '"production"', __APP_VERSION__: JSON.stringify(version) },
+  entryNames: '[name]-[hash]', metafile: true,
   loader: { '.ttf': 'file' }, legalComments: 'eof', logLevel: 'warning',
+};
+const worker = await build({ ...options, entryPoints: { 'editor-worker': 'monaco-editor/esm/vs/editor/editor.worker.js' } });
+const entry = result => Object.entries(result.metafile.outputs).find(([path, output]) => output.entryPoint && path.endsWith('.js'));
+const assetUrl = path => './' + relative('dist/wwwroot', path).split('\\').join('/');
+const [workerPath] = entry(worker);
+const app = await build({
+  ...options, entryPoints: { app: 'ui/src/main.tsx' }, jsx: 'automatic',
+  define: { 'process.env.NODE_ENV': '"production"', __APP_VERSION__: JSON.stringify(version), __EDITOR_WORKER_URL__: JSON.stringify(assetUrl(workerPath)) },
 });
+const [appPath, appOutput] = entry(app);
+if (!appOutput.cssBundle) throw new Error('The app stylesheet was not emitted.');
 await copyFile('node_modules/monaco-editor/LICENSE', directory + '/Monaco-LICENSE.txt');
 await copyFile('node_modules/monaco-editor/ThirdPartyNotices.txt', directory + '/Monaco-ThirdPartyNotices.txt');
 await cp('src/Runtime/wwwroot', 'dist/wwwroot', { recursive: true });
@@ -32,3 +43,8 @@ try {
 } finally {
   await rm(staging, { recursive: true, force: true });
 }
+// Publish the HTML links only after all of their targets have been built.
+const html = (await readFile('src/Runtime/wwwroot/index.html', 'utf8'))
+  .replace('./assets/app.js', assetUrl(appPath))
+  .replace('./assets/app.css', assetUrl(appOutput.cssBundle));
+await writeFile('dist/wwwroot/index.html', html);

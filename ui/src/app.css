@@ -314,12 +314,13 @@ dialog.modal footer { display: flex; justify-content: flex-end; gap: 8px; paddin
 @media (prefers-reduced-motion: reduce) { .save-notice { animation-name: save-notice-fade; } }
 @keyframes save-notice-fade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
 kbd { font: 600 11px ui-monospace, Menlo, monospace; border: 1px solid #b9cac5; border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; background: #f8fbfa; color: var(--muted); }
-.studio-bottom { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); overflow: hidden; }
-.bottom-tabs { display: flex; align-items: stretch; border-bottom: 1px solid #d8e3df; background: #f8fbfa; flex: none; }
-.studio-bottom.collapsed .bottom-tabs { border-bottom: 0; }
+.studio-bottom { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--panel); overflow: hidden; container-type: inline-size; }
+.bottom-heading { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: stretch; flex: none; border-bottom: 1px solid #d8e3df; background: #f8fbfa; }
+.bottom-tabs { display: flex; align-items: stretch; }
+.studio-bottom.collapsed .bottom-heading { border-bottom: 0; }
 .bottom-tabs button { border: 0; border-radius: 0; background: none; padding: 7px 14px; font-size: 13px; color: var(--muted); border-bottom: 2px solid transparent; display: flex; align-items: center; gap: 6px; }
 .bottom-tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); background: #fff; }
-.bottom-tabs .fold { margin-left: auto; padding-inline: 12px; }
+.bottom-heading .fold { grid-column: 3; border: 0; border-radius: 0; background: none; padding-inline: 12px; color: var(--muted); }
 .count { font-size: 11px; font-weight: 600; padding: 0 6px; border-radius: 8px; background: var(--soft); color: var(--muted); font-variant-numeric: tabular-nums; }
 .count.error { background: #fbe1da; color: var(--danger); }
 .count.warn { background: #fbecc8; color: var(--warn); }
@@ -452,8 +453,15 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 }
 
 /* Studio: running a line-unit Deduction on a line puzzle. */
-.line-run { display: inline-flex; align-items: center; gap: 6px; }
-.line-run select { max-width: 280px; }
+.line-run { display: flex; align-items: center; gap: 8px; padding: 4px 8px; margin-left: auto; width: 100%; max-width: 600px; min-width: 0; }
+.line-run label { flex: none; font-size: 12px; color: var(--muted); }
+.line-run select { flex: 1 1 auto; width: 0; max-width: 520px; height: 34px; font-size: 13px; text-overflow: ellipsis; }
+.line-run-button { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 34px; height: 34px; padding: 0; }
+@container (max-width: 640px) {
+  .bottom-heading { grid-template-columns: minmax(0, 1fr) auto; }
+  .bottom-heading .fold { grid-column: 2; grid-row: 1; }
+  .line-run { grid-column: 1 / -1; grid-row: 2; max-width: none; padding: 6px 14px; border-top: 1px solid var(--line); }
+}
 .line-run-result { display: grid; gap: 6px; }
 .line-run-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0; }
 .line-run-head .muted { margin: 0; }

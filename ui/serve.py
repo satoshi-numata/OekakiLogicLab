@@ -1,7 +1,7 @@
 # The local static server behind `npm start`: serves dist/wwwroot on 127.0.0.1 only.
 # Every response carries `Cache-Control: no-cache`, so the browser revalidates (a cheap 304 when unchanged) instead of
 # reusing a stored copy by heuristic freshness. Without it, a rebuild could leave the browser with old files whose
-# names do not change between builds (refs/*.dll, dotnet-worker.js, assets/app.js), e.g. compiling plugins against
+# names do not change between builds (index.html, refs/*.dll, dotnet-worker.js, _framework/dotnet.js), e.g. compiling plugins against
 # the previous plugin API while the page is the new one.
 import functools
 import http.server

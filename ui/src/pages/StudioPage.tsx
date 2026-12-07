@@ -588,19 +588,6 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                   <EditorSettingsMenu />
                   <span className="toolbar-end">
                     <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
-                    {kind === 'line' && (
-                      <span className="line-run" role="group" aria-label="ラインの問題で実行">
-                        <select aria-label="ラインの問題" value={chosenLine?.id ?? ''} onChange={e => chooseLinePuzzle(e.target.value)} disabled={!linePuzzles?.length}>
-                          {linePuzzles?.length
-                            ? linePuzzles.map(p => <option key={p.id} value={p.id}>{p.title}（長さ {p.width} · ヒント {p.rowClues[0]?.join(' ') || '0'}）</option>)
-                            : <option value="">ラインの問題がありません</option>}
-                        </select>
-                        <button onClick={runLine} disabled={!canRun} aria-label="実行" aria-keyshortcuts="Meta+Enter Control+Enter"
-                          title={lineBlocked || `選んだラインの問題を解きます。ソースが前回のビルドから変わっていれば、ビルドしてから解きます（コンパイルエラーがあれば実行しません）。結果は下の「実行結果」タブに出ます（${runShortcutLabel}）`}>
-                          実行 <kbd>{runShortcutLabel}</kbd>
-                        </button>
-                      </span>
-                    )}
                     <button className="primary" onClick={compile} disabled={!canBuild} aria-label="ビルド" aria-keyshortcuts="Meta+B Control+B"
                       title={`ソースをコンパイルし、実行に使うコードにします（${shortcutLabel}）`}>ビルド <kbd>{shortcutLabel}</kbd></button>
                   </span>
@@ -626,13 +613,32 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
               />
 
               <section id="studio-bottom" className={`studio-bottom${layout.bottomCollapsed ? ' collapsed' : ''}`} style={layout.bottomCollapsed ? undefined : { height: bottomHeight }}>
-                <div className="bottom-tabs" role="tablist" aria-label="エディタの下の欄">
-                  {tabs.map(item => (
-                    <button key={item.id} type="button" role="tab" id={`tab-${item.id}`} aria-controls="studio-bottom-panel"
-                      aria-selected={tab === item.id && !layout.bottomCollapsed} onClick={() => selectTab(item.id)}>
-                      {item.label}{item.badge !== undefined && <span className={`count ${item.tone ?? ''}`}>{item.badge}</span>}
-                    </button>
-                  ))}
+                <div className="bottom-heading">
+                  <div className="bottom-tabs" role="tablist" aria-label="エディタの下の欄">
+                    {tabs.map(item => (
+                      <button key={item.id} type="button" role="tab" id={`tab-${item.id}`} aria-controls="studio-bottom-panel"
+                        aria-selected={tab === item.id && !layout.bottomCollapsed} onClick={() => selectTab(item.id)}>
+                        {item.label}{item.badge !== undefined && <span className={`count ${item.tone ?? ''}`}>{item.badge}</span>}
+                      </button>
+                    ))}
+                  </div>
+                  {kind === 'line' && (
+                    <div className="line-run" role="group" aria-label="ラインの問題で実行">
+                      <label htmlFor="studio-line-puzzle">ラインの問題</label>
+                      <select id="studio-line-puzzle" aria-label="ラインの問題" value={chosenLine?.id ?? ''}
+                        title={chosenLine ? `${chosenLine.title}（長さ ${chosenLine.width} · ヒント ${chosenLine.rowClues[0]?.join(' ') || '0'}）` : undefined}
+                        onChange={e => chooseLinePuzzle(e.target.value)} disabled={!linePuzzles?.length || shownLineRun?.kind === 'busy'}>
+                        {linePuzzles?.length
+                          ? linePuzzles.map(p => <option key={p.id} value={p.id}>{p.title}（長さ {p.width} · ヒント {p.rowClues[0]?.join(' ') || '0'}）</option>)
+                          : <option value="">ラインの問題がありません</option>}
+                      </select>
+                      <button type="button" className="primary line-run-button" onClick={runLine} disabled={!canRun}
+                        aria-label="実行" aria-keyshortcuts="Meta+Enter Control+Enter" aria-describedby={lineBlocked && tab === 'line' && !layout.bottomCollapsed ? 'line-run-hint' : undefined}
+                        title={lineBlocked || `実行（${runShortcutLabel}）— ソースが変わっていれば、ビルドしてから解きます。`}>
+                        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M7 4.5v15l13-7.5z" /></svg>
+                      </button>
+                    </div>
+                  )}
                   <button type="button" className="fold" onClick={() => patchLayout({ bottomCollapsed: !layout.bottomCollapsed })}
                     aria-label={layout.bottomCollapsed ? '下の欄を開く' : '下の欄を折りたたむ'} title={layout.bottomCollapsed ? '開く' : '折りたたむ'}>
                     {layout.bottomCollapsed ? '▴' : '▾'}
@@ -660,10 +666,13 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
                     )}
 
                     {tab === 'line' && (
-                      shownLineRun?.kind === 'done' ? <LineRunView run={shownLineRun.run} cellSize={Math.max(settings.cellSize, 24)} />
-                        : shownLineRun?.kind === 'busy' ? <p className="muted" role="status">実行中…</p>
-                        : shownLineRun?.kind === 'error' ? <p className="error" role="alert" data-testid="line-run-error">実行できませんでした: {shownLineRun.message}</p>
-                        : <p className="muted">エディタの上でラインの問題を選んで「実行」を押すと、そのラインを解き、手ごとの書込みと理由をここに表示します。ソースが前回のビルドから変わっていれば、ビルドしてから解きます。</p>
+                      <>
+                        {lineBlocked && <p id="line-run-hint" className="muted" role="status">{!chosenLine ? <><a href="#/puzzles">問題</a>でラインの問題を作成してください。</> : lineBlocked}</p>}
+                        {shownLineRun?.kind === 'done' ? <LineRunView run={shownLineRun.run} cellSize={Math.max(settings.cellSize, 24)} />
+                          : shownLineRun?.kind === 'busy' ? <p className="muted" role="status">実行中…</p>
+                          : shownLineRun?.kind === 'error' ? <p className="error" role="alert" data-testid="line-run-error">実行できませんでした: {shownLineRun.message}</p>
+                          : chosenLine && <p className="muted">ラインの問題を選び、▶ 実行（{runShortcutLabel}）で試せます。手ごとの書込みと理由をここに表示します。ソースが変わっていれば、自動でビルドします。</p>}
+                      </>
                     )}
                   </div>
                 )}

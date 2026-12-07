@@ -158,12 +158,19 @@ public sealed class ${id} : LineDeductionPlugin
       disabled: await runGroup.getByRole('button', { name: '実行', exact: true }).isDisabled(),
       title: await runGroup.getByRole('button', { name: '実行', exact: true }).getAttribute('title'),
     };
-    check('next to ビルド, a line-unit Deduction offers the line puzzles and a Run button that builds first when the source changed',
+    check('the result tab offers the line puzzles and a Run button that builds first when the source changed',
       before.options.some(o => o.startsWith('L5（長さ 5 · ヒント 3）')) && !before.disabled && before.title.includes('ビルドしてから'), before);
     const runBox = await runGroup.getByRole('button', { name: '実行', exact: true }).boundingBox();
-    const editorTop = (await tab.locator('.code .monaco').boundingBox()).y;
-    check('the line puzzle and 実行 sit with ビルド in the bar above the editor', runBox.y + runBox.height <= editorTop, { runBox, editorTop });
+    const resultPanel = await tab.locator('.bottom-heading').boundingBox();
+    check('the icon-only 実行 and line picker sit beside the result tabs, leaving the editor toolbar clear',
+      runBox.y >= resultPanel.y && runBox.y + runBox.height <= resultPanel.y + resultPanel.height
+        && await tab.locator('.code .actions select').count() === 0
+        && await tab.locator('.code .actions').getByRole('button', { name: '実行', exact: true }).count() === 0
+        && (await button('実行').innerText()).trim() === '', { runBox, resultPanel });
     await compile();
+    check('after building, the picker and 実行 are available without switching away from ビルド結果',
+      await tab.getByRole('tab', { name: /^ビルド結果/ }).getAttribute('aria-selected') === 'true'
+        && await runGroup.getByLabel('ラインの問題').isVisible() && await button('実行').isEnabled(), null);
     await runGroup.getByLabel('ラインの問題').selectOption({ label: 'L5（長さ 5 · ヒント 3）' });
     await runLine();
     const solved = {

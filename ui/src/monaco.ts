@@ -29,7 +29,7 @@ export function setupMonaco(getCompiler: () => CompilerClient | null) {
     if (reason instanceof Error && reason.name === 'Canceled' && reason.message === 'Canceled') event.preventDefault();
   });
   (self as unknown as { MonacoEnvironment: unknown }).MonacoEnvironment = {
-    getWorker: () => new Worker('./assets/editor-worker.js', { type: 'module' }),
+    getWorker: () => new Worker(__EDITOR_WORKER_URL__, { type: 'module' }),
   };
   monaco.languages.registerCompletionItemProvider('csharp', {
     triggerCharacters: ['.'],
