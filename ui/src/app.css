@@ -593,6 +593,9 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 /* The top page (pages/HomePage.tsx). */
 .home { max-width: 1080px; margin: 0 auto; display: grid; gap: 20px; line-height: 1.75; }
 .home p { margin: 0 0 10px; }
+.home-source { display: flex; align-items: center; gap: 8px; margin: 0 !important; padding: 10px 16px; border: 1px solid #b7dccf;
+  border-radius: 8px; background: var(--accent-soft); color: var(--head); font-size: 14px; line-height: 1.5; }
+.home-source a { font-weight: 600; word-break: break-all; }
 .home-hero { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: clamp(20px, 4vw, 40px);
   background-image: linear-gradient(135deg, #fff 60%, var(--accent-soft)); }
 .home-hero h1 { font-size: clamp(22px, 3vw, 30px); line-height: 1.4; margin-bottom: 14px; color: var(--head); }

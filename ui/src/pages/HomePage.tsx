@@ -3,6 +3,8 @@ import { Icon, type IconName } from '../components/Icon';
 // The top page (#/): what Oekaki Logic Lab is for, how to get going, and how to write a plugin. The code samples show
 // how to read and write through the plugin API only; they hold no reasoning (the reasoning is the user's to devise).
 
+const SOURCE_URL = 'https://github.com/satoshi-numata/OekakiLogicLab';
+
 const lineSample = `using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -92,6 +94,10 @@ const endings: [string, string][] = [
 export function HomePage() {
   return (
     <div className="home">
+      <p className="home-source">
+        <Icon name="code" />
+        <span>このアプリのソースコードは GitHub で公開しています（MIT ライセンス）：<a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">{SOURCE_URL}</a></span>
+      </p>
       <section className="home-hero">
         <h1>人が考えた推論で、お絵描きロジックを解く実験室</h1>
         <p>Oekaki Logic Lab は、紙とペンで行うお絵描きロジック（Nonogram）の推論を C# のプラグインとして書き、その組合せで何が解け、どこで手詰まりになるかを 1 手ずつ観察するための実験環境です。速く解く自動ソルバーを作ることが目的ではありません。アプリが自分でマスを決めることはなく、盤面を進めるのはあなたの書いた推論だけです。</p>

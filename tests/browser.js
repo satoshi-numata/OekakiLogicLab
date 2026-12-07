@@ -74,12 +74,13 @@ async page => {
     await tab.locator('.home-hero').waitFor({ timeout: 5000 });
     const home = { hash: await tab.evaluate(() => location.hash), current: await brand.getAttribute('aria-current'),
       tabs: await tab.locator('nav[aria-label=ページ] a[aria-current=page]').count(), samples: await tab.locator('pre.home-code').count(),
-      studio: await tab.locator('.home-hero a[href="#/studio"]').count() };
+      studio: await tab.locator('.home-hero a[href="#/studio"]').count(),
+      source: await tab.locator('.home > :first-child a').getAttribute('href') };
     await go('nowhere');
     const unknown = await tab.locator('.home-hero').count();
     await go('lab');
-    check('the app name links to the top page, which explains the app and how to write a plugin; an unknown page shows it too',
-      home.hash === '#/' && home.current === 'page' && home.tabs === 0 && home.samples === 3 && home.studio === 1 && unknown === 1, { home, unknown });
+    check('the app name links to the top page, which starts with the link to the source on GitHub and explains how to write a plugin; an unknown page shows it too',
+      home.hash === '#/' && home.current === 'page' && home.tabs === 0 && home.samples === 3 && home.studio === 1 && home.source === 'https://github.com/satoshi-numata/OekakiLogicLab' && unknown === 1, { home, unknown });
     // The version (package.json's) at the right of the app's name, and the link to the release notes in another tab,
     // whose newest entry is that version.
     const version = (await tab.locator('header .app-version').innerText()).trim();
