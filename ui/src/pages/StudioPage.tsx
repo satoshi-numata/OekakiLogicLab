@@ -3,7 +3,8 @@ import { Empty, useApp, useData, useWorker } from '../app';
 import type { Marker } from '../dotnet';
 import { now, puzzleJson } from '../model';
 import { buildPlugin, needsBuild } from '../pluginBuild';
-import { editorOptions, monaco, setMarkers } from '../monaco';
+import { applyEditorSettings, editorOptions, formatOnPaste, monaco, setMarkers } from '../monaco';
+import { useEditorSettings } from '../editorSettings';
 import { pluginTemplate } from '../samples';
 import { kindLabels, kindOf, puzzleKindOf, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
 import { LineRunView, type LineRun } from '../components/LineRunView';
@@ -15,6 +16,7 @@ import { ConfirmDialog } from '../components/ConfirmDialog';
 import { NewPluginDialog, type NewPlugin } from '../components/NewPluginDialog';
 import { ApiReference, type CursorSymbol, type ReferenceTarget } from '../components/ApiReference';
 import { JumpMenu } from '../components/JumpMenu';
+import { EditorSettingsMenu } from '../components/EditorSettingsMenu';
 import { resolve } from '../reference/apiReference';
 
 // ---- Pane layout (per viewer, kept in localStorage) ----------------------------------------------
@@ -195,6 +197,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       clearTimeout(cursorTimer);
       cursorTimer = window.setTimeout(() => lookup.current(false), 250);
     });
+    formatOnPaste(instance);
     return () => {
       clearTimeout(cursorTimer);
       clearTimeout(saveTimer.current);
@@ -207,6 +210,14 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       setEditorInstance(null);
     };
   }, [selected !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // The editor settings (the ⚙ button right of the jump menu) apply at once, to this editor and the next.
+  const editorSettings = useEditorSettings();
+  useEffect(() => {
+    if (!editorInstance) return;
+    const applied = applyEditorSettings(editorInstance, editorSettings);
+    return () => applied.dispose();
+  }, [editorInstance, editorSettings]);
 
   // Cmd/Ctrl+S: drafts save themselves, so instead of the browser's "save page" write any pending draft now and
   // briefly say so at the editor's bottom right (as the C/C++ Playground does). Pressing again restarts the notice.
@@ -555,6 +566,7 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
               <div className="code">
                 <div className="actions">
                   <JumpMenu editor={editorInstance} />
+                  <EditorSettingsMenu />
                   <span className="toolbar-end">
                     <span className="muted">{compilerReady ? '' : 'コンパイラを準備中…'}</span>
                     {kind === 'line' && (

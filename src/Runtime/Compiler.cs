@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.JavaScript;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Formatting;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.FindSymbols;
 using Microsoft.CodeAnalysis.Formatting;
@@ -122,11 +123,55 @@ public static partial class CompilerService
     public static async Task<string> Diagnose(string source) =>
         JsonSerializer.Serialize(Markers((await Compile(source)).GetDiagnostics()));
 
+    /// <summary>Formats the whole source in the editor's style (see <see cref="FormattingOptions"/>).</summary>
     [JSExport]
-    public static async Task<string> Format(string source)
+    public static async Task<string> Format(string source, string braceStyle, string switchCase)
     {
-        var formatted = await Formatter.FormatAsync(GetDocument(source));
+        var doc = GetDocument(source);
+        var formatted = await Formatter.FormatAsync(doc, FormattingOptions(doc, braceStyle, switchCase));
         return (await formatted.GetTextAsync()).ToString();
+    }
+
+    /// <summary>
+    /// Formats the text between <paramref name="start"/> and <paramref name="end"/> (pasted code, a typed case label or a
+    /// selection) and returns the changes as JSON [{ start, end, text }] in offsets of the given source.
+    /// </summary>
+    [JSExport]
+    public static async Task<string> FormatRange(string source, int start, int end, string braceStyle, string switchCase)
+    {
+        var doc = GetDocument(source);
+        var root = await doc.GetSyntaxRootAsync() ?? throw new InvalidOperationException("Roslyn could not parse the source.");
+        start = Math.Clamp(start, 0, source.Length);
+        end = Math.Clamp(end, start, source.Length);
+        var changes = Formatter.GetFormattedTextChanges(root, TextSpan.FromBounds(start, end), doc.Project.Solution.Workspace,
+            FormattingOptions(doc, braceStyle, switchCase));
+        return JsonSerializer.Serialize(changes.Select(c => new { start = c.Span.Start, end = c.Span.End, text = c.NewText ?? "" }));
+    }
+
+    /// <summary>
+    /// The editor's formatting settings. <paramref name="braceStyle"/>: "allman" puts every { on its own line (the C#
+    /// default), "kr" only those of types, methods, properties and accessors (K&amp;R; blocks and lambdas keep theirs on the
+    /// line, and else / catch / finally follow the }), "attach" none (1TBS / Java style). <paramref name="switchCase"/>:
+    /// "indented" indents case labels one level from the switch, "flush" lines them up with it.
+    /// </summary>
+    private static Microsoft.CodeAnalysis.Options.OptionSet FormattingOptions(Document doc, string braceStyle, string switchCase)
+    {
+        var declarations = braceStyle != "attach";
+        var blocks = braceStyle == "allman";
+        return doc.Project.Solution.Options
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInTypes, declarations)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInMethods, declarations)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInProperties, declarations)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInAccessors, declarations)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInControlBlocks, blocks)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInAnonymousMethods, blocks)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInAnonymousTypes, blocks)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInObjectCollectionArrayInitializers, blocks)
+            .WithChangedOption(CSharpFormattingOptions.NewLinesForBracesInLambdaExpressionBody, blocks)
+            .WithChangedOption(CSharpFormattingOptions.NewLineForElse, blocks)
+            .WithChangedOption(CSharpFormattingOptions.NewLineForCatch, blocks)
+            .WithChangedOption(CSharpFormattingOptions.NewLineForFinally, blocks)
+            .WithChangedOption(CSharpFormattingOptions.IndentSwitchSection, switchCase != "flush");
     }
 
     [JSExport]

@@ -122,6 +122,10 @@ export type BuildResult =
   | { status: 'contract'; message: string; markers: Marker[] }
   | { status: 'ok'; role: PluginRole; unit: DeductionUnit | null; entryType: string; image: string; markers: Marker[] };
 
+/** How the formatter lays out code (the editor settings 整形での括弧の位置 and switch 文の case の位置). */
+export interface FormatStyle { braceStyle: 'kr' | 'attach' | 'allman'; switchCaseIndent: 'flush' | 'indented' }
+export interface TextChange { start: number; end: number; text: string }
+
 const COMPILER_TIMEOUT = 120_000;
 
 export class CompilerClient {
@@ -129,8 +133,13 @@ export class CompilerClient {
   async diagnose(source: string): Promise<Marker[]> {
     return JSON.parse(await this.worker.call<string>('Diagnose', [source], COMPILER_TIMEOUT));
   }
-  format(source: string): Promise<string> {
-    return this.worker.call<string>('Format', [source], COMPILER_TIMEOUT);
+  /** The whole source formatted in the editor's style (where braces go, and whether case labels are indented). */
+  format(source: string, style: FormatStyle): Promise<string> {
+    return this.worker.call<string>('Format', [source, style.braceStyle, style.switchCaseIndent], COMPILER_TIMEOUT);
+  }
+  /** The changes that format the text between the offsets `start` and `end` (in offsets of `source`). */
+  async formatRange(source: string, start: number, end: number, style: FormatStyle): Promise<TextChange[]> {
+    return JSON.parse(await this.worker.call<string>('FormatRange', [source, start, end, style.braceStyle, style.switchCaseIndent], COMPILER_TIMEOUT));
   }
   async complete(source: string, offset: number): Promise<Completion> {
     return JSON.parse(await this.worker.call<string>('Complete', [source, offset], COMPILER_TIMEOUT));

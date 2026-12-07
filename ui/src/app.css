@@ -296,8 +296,10 @@ dialog.modal header h2 { flex: 1; margin: 0; font-size: 16px; }
 dialog.modal footer { display: flex; justify-content: flex-end; gap: 8px; padding: 10px 18px 14px; border-top: 1px solid #e1e9e6; background: #f8fbfa; }
 .studio-side > .studio-reference { flex: 1 1 auto; }
 .studio-center { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.studio-center > .code { flex: 1 1 auto; min-height: 200px; display: flex; flex-direction: column; border: 0; border-radius: 0; }
-.studio-center .editor-area { flex: 1 1 auto; min-height: 60px; position: relative; display: flex; flex-direction: column; }
+.studio-center > .code { flex: 1 1 auto; min-height: 200px; display: flex; flex-direction: column; border: 0; border-radius: 0; overflow: visible; }
+/* The editor is clipped here rather than by .code, so the toolbar's popups (the jump menu, the editor settings) can
+   reach down over the bottom pane. */
+.studio-center .editor-area { flex: 1 1 auto; min-height: 60px; position: relative; display: flex; flex-direction: column; overflow: hidden; }
 .studio-center .monaco { flex: 1 1 auto; height: auto; min-height: 0; }
 /* Cmd/Ctrl+S: a quiet "saved automatically" notice at the editor's bottom right that fades out */
 .save-notice { position: absolute; right: 18px; bottom: 12px; z-index: 5; display: flex; align-items: center; gap: 5px; padding: 3px 11px 3px 7px;
@@ -506,3 +508,36 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 .jump-menu-item[aria-selected="true"]::before { content: "✓"; position: absolute; left: 0.55rem; color: var(--accent); }
 /* The toolbar: the jump menu at the left, the build and run buttons at the right. */
 .actions .toolbar-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+
+/* The editor's scrollbars as in the C/C++ Playground: 8px, a rounded slider, shown only while the text does not fit
+   (Monaco options in monaco.ts; the slider colours come from the editor themes there). */
+.monaco .monaco-scrollable-element > .scrollbar > .slider { border-radius: 4px; }
+/* The ↵ marks at line ends (setting 改行記号の表示). */
+.monaco .newline-mark { color: var(--vscode-editorWhitespace-foreground, #b8c4c0); }
+
+/* The editor settings: the ⚙ button right of the jump menu (as the Playground's settings button) and its panel. */
+.editor-settings { position: relative; flex: none; }
+.editor-settings-btn {
+  display: flex; align-items: center; justify-content: center; width: 30px; height: 30px; padding: 0;
+  border: none; border-radius: 8px; background: transparent; color: var(--muted); transition: color .2s, background-color .2s;
+}
+.editor-settings-btn:hover:enabled { filter: none; color: var(--ink); background: var(--soft); }
+.editor-settings-btn[aria-expanded="true"] { color: var(--accent); }
+.settings-panel {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 260px; max-height: calc(100dvh - 10rem); overflow-y: auto;
+  display: grid; gap: .9rem; padding: 1rem; background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 14px 32px rgba(28, 49, 54, 0.2); font-size: 13px;
+}
+.settings-field { display: grid; gap: .45rem; }
+.settings-field label { display: flex; align-items: center; gap: .35rem; font-size: 12px; color: var(--muted); }
+.settings-field label svg { flex: none; }
+.settings-field select, .settings-field input:not([type=checkbox]) { width: 100%; padding: 4px 8px; font-size: 13px; }
+.settings-check-label { cursor: pointer; }
+.settings-check-label input[type=checkbox] { width: auto; margin: 0 .35rem 0 0; cursor: pointer; }
+.number-with-unit { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .5rem; color: var(--muted); }
+.settings-panel-footer { border-top: 1px solid var(--line); margin: 0 -1rem -.75rem; padding: .25rem 0; }
+.panel-menu-btn {
+  display: flex; align-items: center; gap: .5rem; width: 100%; padding: .5rem 1rem; border: none; border-radius: 0;
+  background: none; color: var(--muted); font-weight: normal; font-size: 13px; text-align: left; transition: background-color .15s, color .15s;
+}
+.panel-menu-btn:hover:enabled { filter: none; background: var(--soft); color: var(--ink); }
