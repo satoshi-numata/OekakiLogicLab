@@ -66,11 +66,40 @@
                     <p class="history-status" role="status" aria-live="polite"></p>
                 </div>
                 <p class="no-result" hidden>該当する履歴がありません。別のキーワードで検索してください。</p>
-                <section id="v1-2-1" class="release">
+                <section id="v1-2-2" class="release">
                     <details open>
                         <summary>
                             <h2>
-                                <span class="release-meta"><span class="release-version">1.2.1</span> <span class="latest-badge">最新</span><time datetime="2026-12-07">2026年12月7日</time></span>
+                                <span class="release-meta"><span class="release-version">1.2.2</span> <span class="latest-badge">最新</span><time datetime="2026-12-08">2026年12月8日</time></span>
+                                <span class="release-title">実行記録のクリアと、ファイルの種類の変更</span>
+                            </h2>
+                        </summary>
+                        <div class="release-body">
+                            <div class="entry">
+                                <h3>実験広場</h3>
+                                <ul>
+                                    <li>実行記録の見出しに「クリア」ボタンを付けました。確認のあと、保存されている実行記録をすべて削除します。実行中の推論はそのまま続きます。</li>
+                                    <li>「開始盤面を編集」「この盤面から分岐」「問題の初期盤面に戻す」のボタンをなくしました。</li>
+                                </ul>
+                            </div>
+                            <div class="entry">
+                                <h3>プラグインの開発</h3>
+                                <ul>
+                                    <li>ファイルの種類（親クラス）を、作った後でも変えられるようにしました。エディターの上の「親クラス」で選びます。ソースはそのままで、次のビルドで新しい種類としてコンパイルされます。新しい種類に合わない実行の設定（推論の並び・完成判定・選択戦略）からは外れます。</li>
+                                    <li>ヘルパー関数をまとめたクラスをプラグインとして作ってしまい、ほかのプラグインから使えないときは、「親クラス」を「なし（一般クラス）」に変えれば使えるようになります。そのようなファイルをビルドしたときにも、そう案内するようにしました。</li>
+                                    <li>ファイルの種類とソースの親クラスが食い違うときのビルドのメッセージに、両方の種類と、「親クラス」で種類を変えられることを示すようにしました。</li>
+                                    <li>一般クラスを作ったり、種類を変えたりしたとき、開いているファイルのエラー表示がすぐに更新されるようにしました。</li>
+                                </ul>
+                            </div>
+                        </div>
+                    </details>
+                </section>
+
+                <section id="v1-2-1" class="release">
+                    <details>
+                        <summary>
+                            <h2>
+                                <span class="release-meta"><span class="release-version">1.2.1</span> <time datetime="2026-12-07">2026年12月7日</time></span>
                                 <span class="release-title">アプリの紹介とプラグインの書き方を説明するトップページ</span>
                             </h2>
                         </summary>
