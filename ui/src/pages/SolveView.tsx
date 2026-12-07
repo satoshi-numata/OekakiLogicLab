@@ -43,7 +43,9 @@ export function SolveView({ params }: { params: URLSearchParams }) {
   const trace = state.trace;
   const last = trace?.steps.length ?? 0;
   const revision = trace ? Math.min(viewRevision ?? last, last) : 0;
-  const operation = trace && revision > 0 ? viewOperation : undefined;
+  // Following the newest step while 実行 shows its writes one at a time: show as many as it has shown.
+  const following = viewRevision === null && state.shownOperation !== null;
+  const operation = trace && revision > 0 ? (following ? state.shownOperation! : viewOperation) : undefined;
   // The board and tags shown: the start board, or the record replayed up to the selected step (and operation).
   const snapshot = useMemo(() => {
     if (trace) return snapshotAt(trace, revision, operation);

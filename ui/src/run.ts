@@ -5,7 +5,7 @@
 // that run. The record therefore names plugins by ID only.
 import type { Database } from './db';
 import { ExecutionError, WatchdogError, WorkerStoppedError, type CompilerClient, type ExecutionClient, type TryResult } from './dotnet';
-import { initialRows, newId, now, puzzleBody } from './model';
+import { initialRows, newId, now, operationsOf, puzzleBody } from './model';
 import { buildPlugin, classSources, needsBuild } from './pluginBuild';
 import { boardAt, hostTermination, isTerminal as terminal } from './trace';
 import { refOf } from './builds';
@@ -31,20 +31,30 @@ export interface RunState {
   notice: string | null;
   /** Counts the builds made before runs, so views of the plugins can reload. */
   builds: number;
+  /** While 実行 shows the newest step one write at a time: how many of its writes are shown. null: all of them. */
+  shownOperation: number | null;
 }
+
+/** How 実行 paces what it shows: the wait after each step, and between the writes inside a step (ms). */
+export interface Pacing { stepMs: number; operationMs: number }
 
 const CHUNK_STEPS = 50;
 const CHUNK_BUDGET_MS = 100;
 const STOP_GRACE_MS = 600;
+export const DEFAULT_PACING: Pacing = { stepMs: 700, operationMs: 200 };
 
 export class RunController {
   state: RunState = {
     puzzle: null, startRows: null, startTags: null, phase: 'idle', busy: false, trace: null, statistics: [], computeMs: null,
-    error: null, savedRunId: null, preview: null, notice: null, builds: 0,
+    error: null, savedRunId: null, preview: null, notice: null, builds: 0, shownOperation: null,
   };
+  /** The pacing of 実行. With no waits at all, it runs in chunks as fast as it can (automated checks set this). */
+  pacing: Pacing = { ...DEFAULT_PACING };
   private listeners = new Set<() => void>();
   private pauseRequested = false;
   private stopRequested = false;
+  /** Ends the current pacing wait early (Pause, Stop). */
+  private wake: (() => void) | null = null;
   /** Increments whenever a session is started, so a delayed action can tell that its run is gone. */
   private session = 0;
   /** The compiled code of each plugin of the live run (plugin ID → artifact hash), for Try. */
@@ -98,6 +108,7 @@ export class RunController {
     if (!uses()) return false;
     if (this.state.busy) {
       this.pauseRequested = true;
+      this.wake?.();
       await new Promise<void>(resolve => {
         const off = this.subscribe(() => { if (!this.state.busy) { off(); resolve(); } });
       });
@@ -194,7 +205,7 @@ export class RunController {
       this.pauseRequested = false;
       this.stopRequested = false;
       const status = this.state.trace?.status;
-      this.set({ busy: false, phase: terminal(status) ? 'done' : this.state.trace ? 'paused' : 'idle' });
+      this.set({ busy: false, shownOperation: null, phase: terminal(status) ? 'done' : this.state.trace ? 'paused' : 'idle' });
       if (terminal(status) && !this.state.savedRunId) await this.save();
     }
   }
@@ -228,17 +239,58 @@ export class RunController {
     if (this.state.busy) return;
     if (!(await this.ensureSession())) return;
     this.pauseRequested = false;
+    const { stepMs, operationMs } = this.pacing;
+    const paced = stepMs > 0 || operationMs > 0;
     await this.guarded(async () => {
       this.set({ phase: 'running' });
+      let first = true;
       while (this.active && !this.pauseRequested && !this.stopRequested) {
-        await this.chunk(CHUNK_STEPS);
-        await new Promise(resolve => setTimeout(resolve, 0)); // let the page paint and accept Pause / Stop
+        if (paced) {
+          if (!first && !(await this.wait(stepMs))) break;
+          await this.pacedStep(operationMs);
+        } else {
+          await this.chunk(CHUNK_STEPS);
+          await new Promise(resolve => setTimeout(resolve, 0)); // let the page paint and accept Pause / Stop
+        }
+        first = false;
       }
     });
   }
 
+  /**
+   * One step of a paced 実行: its writes are shown one at a time, `operationMs` apart, and the step's outcome (a
+   * terminal status, the logs after it) once all of them are shown. Pause and Stop show the rest of the step at once.
+   */
+  private async pacedStep(operationMs: number) {
+    const trace = this.state.trace!;
+    const snapshot = await this.exec.step(1, CHUNK_BUDGET_MS, this.watchdog());
+    const next = withLogs({
+      ...trace, status: snapshot.status, termination: snapshot.termination, steps: [...trace.steps, ...snapshot.steps],
+    }, snapshot.logs);
+    const writes = snapshot.steps.length ? operationsOf(snapshot.steps[snapshot.steps.length - 1]).length : 0;
+    if (writes > 1) {
+      this.set({ trace: withLogs({ ...trace, steps: next.steps }, undefined), shownOperation: 1, statistics: snapshot.statistics, computeMs: snapshot.computeMs, preview: null });
+      for (let shown = 2; shown <= writes && await this.wait(operationMs); shown++) {
+        if (shown < writes) this.set({ shownOperation: shown });
+      }
+    }
+    this.set({ trace: next, shownOperation: null, statistics: snapshot.statistics, computeMs: snapshot.computeMs, preview: null });
+  }
+
+  /** Waits `ms`; false if Pause or Stop came first (then it returns at once). */
+  private wait(ms: number): Promise<boolean> {
+    if (this.pauseRequested || this.stopRequested) return Promise.resolve(false);
+    return new Promise(resolve => {
+      const timer = setTimeout(() => { this.wake = null; resolve(true); }, ms);
+      this.wake = () => { clearTimeout(timer); this.wake = null; resolve(false); };
+    });
+  }
+
   pause() {
-    if (this.state.phase === 'running') this.pauseRequested = true;
+    if (this.state.phase === 'running') {
+      this.pauseRequested = true;
+      this.wake?.();
+    }
   }
 
   /** Stop: between steps the engine records CANCELLED; a busy Worker (plugin not returning) is terminated. */
@@ -248,6 +300,7 @@ export class RunController {
       // The run loop cancels at its next pause point. If the Worker is still inside a plugin after a grace
       // period, it is terminated and the run is recorded as CANCELLED here.
       this.stopRequested = true;
+      this.wake?.();
       const generation = this.exec.worker.generation;
       const session = this.session;
       setTimeout(() => {
@@ -287,7 +340,7 @@ export class RunController {
       else this.set({ error: error instanceof Error ? error.message : String(error) });
     } finally {
       const status = this.state.trace?.status;
-      this.set({ busy: false, phase: terminal(status) ? 'done' : this.state.phase });
+      this.set({ busy: false, shownOperation: null, phase: terminal(status) ? 'done' : this.state.phase });
       if (terminal(status) && !this.state.savedRunId) await this.save();
     }
   }

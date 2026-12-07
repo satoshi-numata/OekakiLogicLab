@@ -333,8 +333,11 @@ async page => {
     await go('lab');
     await reset();
     await only('Endless');
+    // 300 steps at the paced speed of 実行 (0.7 s a step) would take minutes: run without the waits.
+    await tab.evaluate(() => { window.__lab.run.pacing = { stepMs: 0, operationMs: 0 }; });
     await button('実行').click();
     await tab.waitForFunction(() => /LIMIT_REACHED|TIMEOUT/.test(document.querySelector('[data-testid=run-status]')?.textContent), null, { timeout: 30000 });
+    await tab.evaluate(() => { window.__lab.run.pacing = { stepMs: 700, operationMs: 200 }; });
     check('A05 tags that never settle end by the step limit', (await status()).includes('LIMIT_REACHED') && (await meta()).startsWith('300 手'), { status: await status(), meta: await meta() });
     await go('settings');
     await tab.getByLabel('最大手数').fill('');

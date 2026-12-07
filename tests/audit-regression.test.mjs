@@ -378,3 +378,54 @@ test('building a plugin the live run uses resets that run; a run that does not u
   assert.equal(controller.state.trace, null);
   assert.match(controller.state.notice, /p をビルドし直したため、推論をリセットしました/);
 });
+
+// A step of the fixture: `writes` cell writes in order (bookkeeping only).
+const stepOf = (index, writes) => ({
+  stepIndex: index, pluginId: 'p', assignments: [], explanation: '',
+  operations: Array.from({ length: writes }, (_, x) => ({ op: 'cell', x, y: 0, state: 'black' })),
+});
+const running = steps => ({ status: 'RUNNING', revision: 0, steps, termination: null, computeMs: 0, statistics: [] });
+
+test('実行 shows the writes of a step one at a time, waits between steps, and shows the outcome after the last write', async () => {
+  const exec = fakeExecution();
+  const controller = new RunController(fakeDb([{ id: 'p', draft: 'class p {}', build: builtP() }]), fakeCompiler(compiled), exec, withP);
+  controller.pacing = { stepMs: 120, operationMs: 40 };
+  controller.setPuzzle(puzzle);
+  const shown = [];
+  controller.subscribe(() => {
+    const { trace, shownOperation } = controller.state;
+    const entry = `${trace?.steps.length ?? 0}:${shownOperation ?? 'all'}:${trace?.status ?? '-'}`;
+    if (shown.at(-1) !== entry) shown.push(entry);
+  });
+  const started = Date.now();
+  const running1 = controller.run();
+  await until(() => exec.pending.length === 1);
+  exec.pending[0].resolve(running([stepOf(1, 3)]));
+  await until(() => exec.pending.length === 0);
+  while (exec.pending.length === 0 && Date.now() - started < 2000) await new Promise(resolve => setTimeout(resolve, 5));
+  const firstStepShown = Date.now() - started;
+  exec.pending[0].resolve({ ...solved, steps: [stepOf(2, 1)] });
+  await running1;
+  assert.ok(firstStepShown >= 80 + 120 - 10, `two write gaps and a step gap before the next step (${firstStepShown} ms)`);
+  assert.deepEqual(shown.filter(e => !e.startsWith('0:')), ['1:1:RUNNING', '1:2:RUNNING', '1:all:RUNNING', '2:all:SOLVED']);
+  assert.equal(controller.state.shownOperation, null);
+});
+
+test('Pause during the writes of a step shows the rest of it at once and stops before the next step', async () => {
+  const exec = fakeExecution();
+  const controller = new RunController(fakeDb([{ id: 'p', draft: 'class p {}', build: builtP() }]), fakeCompiler(compiled), exec, withP);
+  controller.pacing = { stepMs: 5000, operationMs: 5000 };
+  controller.setPuzzle(puzzle);
+  const run = controller.run();
+  await until(() => exec.pending.length === 1);
+  exec.pending[0].resolve(running([stepOf(1, 4)]));
+  await until(() => controller.state.shownOperation === 1);
+  const paused = Date.now();
+  controller.pause();
+  await run;
+  assert.ok(Date.now() - paused < 500);
+  assert.equal(controller.state.phase, 'paused');
+  assert.equal(controller.state.shownOperation, null);
+  assert.equal(controller.state.trace.steps.length, 1);
+  assert.equal(exec.pending.length, 0);
+});
