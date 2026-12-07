@@ -525,6 +525,12 @@ body.is-resizing-rows, body.is-resizing-rows * { cursor: row-resize !important; 
 /* The editor's scrollbars as in the C/C++ Playground: 8px, a rounded slider, shown only while the text does not fit
    (Monaco options in monaco.ts; the slider colours come from the editor themes there). */
 .monaco .monaco-scrollable-element > .scrollbar > .slider { border-radius: 4px; }
+/* The bounce past the top and bottom (rubberBand.ts sets the properties): the text and line numbers move, and the
+   slider shortens from the pulled end. `translate` and `scale`, since Monaco sets `transform` on these itself. */
+.monaco-editor .overflow-guard > .margin, .monaco-editor .lines-content { translate: 0 var(--rubber-band-offset, 0px); }
+.monaco-editor .monaco-scrollable-element > .scrollbar.vertical > .slider {
+  scale: 1 var(--rubber-band-scale, 1); transform-origin: var(--rubber-band-origin, top);
+}
 /* The ↵ marks at line ends (setting 改行記号の表示). */
 .monaco .newline-mark { color: var(--vscode-editorWhitespace-foreground, #b8c4c0); }
 

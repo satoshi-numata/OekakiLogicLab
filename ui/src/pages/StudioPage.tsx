@@ -4,6 +4,7 @@ import type { Marker } from '../dotnet';
 import { now, puzzleJson } from '../model';
 import { buildPlugin, needsBuild } from '../pluginBuild';
 import { applyEditorSettings, editorOptions, formatOnPaste, monaco, setMarkers } from '../monaco';
+import { rubberBand } from '../rubberBand';
 import { useEditorSettings } from '../editorSettings';
 import { pluginTemplate } from '../samples';
 import { kindLabels, kindOf, puzzleKindOf, roleOfKind, type PluginBuild, type PluginRecord } from '../types';
@@ -218,7 +219,9 @@ export function StudioPage({ params }: { params: URLSearchParams }) {
       cursorTimer = window.setTimeout(() => lookup.current(false), 250);
     });
     formatOnPaste(instance);
+    const bounce = rubberBand(instance);
     return () => {
+      bounce.dispose();
       clearTimeout(cursorTimer);
       clearTimeout(saveTimer.current);
       clearTimeout(diagnoseTimer.current);

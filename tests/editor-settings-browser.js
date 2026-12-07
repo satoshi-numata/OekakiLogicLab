@@ -83,6 +83,54 @@ async page => {
     const sticky = await tab.evaluate(() => document.querySelectorAll('.monaco-editor .sticky-widget .sticky-line-content').length);
     check('no enclosing lines stick to the top while scrolling', sticky === 0, sticky);
 
+    // The bounce past the ends (as in the C/C++ Playground): at the top (and then at the bottom), scrolling further moves
+    // the text and line numbers by up to three lines and shortens the slider from that end; let go, they come back
+    // and the scroll stays at that end. It ends at the bottom, where the bottom room checks below expect the editor.
+    {
+      const bounce = () => tab.evaluate(() => {
+        const editor = document.querySelector('.code .monaco-editor');
+        const slider = getComputedStyle(editor.querySelector('.scrollbar.vertical > .slider'));
+        const shift = element => Number(getComputedStyle(element).translate.split(' ')[1]?.replace('px', '') ?? 0);
+        return {
+          text: shift(editor.querySelector('.lines-content')), numbers: shift(editor.querySelector('.overflow-guard > .margin')),
+          scale: Number(slider.scale.split(' ')[1] ?? 1), origin: slider.transformOrigin, top: editor.querySelector('.lines-content').style.top,
+        };
+      });
+      const lineHeight = await tab.evaluate(() => parseFloat(document.querySelector('.monaco-editor .view-line').style.height));
+      const pull = async dy => {
+        for (let i = 0; i < 6; i++) await tab.mouse.wheel(0, dy);
+        return bounce();
+      };
+      // The caret's move to the first line leaves the top padding scrolled away: the first events scroll to the very top.
+      await editor.focus();
+      await tab.keyboard.press(toTop);
+      await tab.waitForTimeout(300);
+      const pulledDown = await pull(-40);
+      await tab.waitForTimeout(700);
+      const backDown = await bounce();
+      check('pulled past the top, the text and line numbers move down and the slider shortens from its top',
+        pulledDown.text > lineHeight && pulledDown.text <= 3 * lineHeight && pulledDown.numbers === pulledDown.text
+          && pulledDown.scale < 1 && pulledDown.origin.split(' ')[1] === '0px'
+          && backDown.text === 0 && backDown.scale === 1 && backDown.top === '0px', { pulledDown, backDown, lineHeight });
+      // To the very bottom (below the last line, the bottom room), and wait until hitting it has bounced back.
+      // (Monaco scrolls a fixed step for each of these events, so scroll until the position stops changing.)
+      for (let last = '', i = 0; i < 200; i++) {
+        await tab.mouse.wheel(0, 2000);
+        const now = (await bounce()).top;
+        if (now === last) break;
+        last = now;
+      }
+      await tab.waitForTimeout(700);
+      const bottom = await bounce();
+      const pulledUp = await pull(40);
+      await tab.waitForTimeout(700);
+      const backUp = await bounce();
+      check('pulled past the bottom, the text and line numbers move up and the slider shortens from its bottom',
+        pulledUp.text < -lineHeight && pulledUp.text >= -3 * lineHeight && pulledUp.numbers === pulledUp.text
+          && pulledUp.scale < 1 && pulledUp.origin.split(' ')[1] !== '0px'
+          && backUp.text === 0 && backUp.scale === 1 && backUp.top === bottom.top, { bottom, pulledUp, backUp, lineHeight });
+    }
+
     // ---- The panel ------------------------------------------------------------------------------------------------------
     await openPanel();
     const labels = await panel.locator('.settings-field label').allInnerTexts();
@@ -100,7 +148,7 @@ async page => {
         await tab.mouse.wheel(0, 2000);
         await tab.waitForTimeout(50);
       }
-      await tab.waitForTimeout(300);
+      await tab.waitForTimeout(700); // until the bounce past the bottom has come back
       return tab.evaluate(() => {
         const top = document.querySelector('.code .monaco').getBoundingClientRect().top;
         return Math.max(...[...document.querySelectorAll('.monaco-editor .view-line')].map(l => l.getBoundingClientRect().bottom)) - top;
